@@ -2,6 +2,7 @@
  * Three kernel features (app/dravo/kernel.js): "ai-model" and "ai-bim" register the tools the AI may use, "ai-chat" is the
  * panel. One request is one undo step; the conversation is kept with the project; files can be attached. */
 import { dravo } from './dravo/kernel.js';
+import { dravoNames } from './dravo/brand.js';
 import { foldSteps } from './addon-tools-mc.js';
 import { MODEL_PROMPT, MODEL_TOOLS } from './dravo/ai/model-tools.js';
 import { BIM_PROMPT, bimToolSchemas } from './dravo/ai/bim-tools.js';
@@ -256,10 +257,10 @@ function setSelection(mc, sel) {
   }
 }
 
-// ---- the whole project, past the sketch: 3DGEN (BIM, the architect agent, drawings, cost, package) and the realistic render ----
+// ---- the whole project, past the sketch: Dravo BIM (BIM, the architect agent, drawings, cost, package) and the realistic render ----
 const SYSTEM_TOOL_LABELS = {
-  bim_status: 'BIM vəziyyəti', bim_read_sketch: 'Eskiz oxunur', bim_design_house: '3DGEN plan variantları', bim_build: '3DGEN BIM qurur',
-  bim_architect: '3DGEN memarı', bim_cost: 'Smeta', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
+  bim_status: 'BIM vəziyyəti', bim_read_sketch: 'Eskiz oxunur', bim_design_house: 'Plan variantları', bim_build: 'Dravo BIM qurur',
+  bim_architect: 'Dravo memarı', bim_cost: 'Smeta', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
   bim_export_ifc: 'IFC', render_realistic: 'Realistik render', studio_view: 'Görünüş',
 };
 const isSystemTool = (name) => name in SYSTEM_TOOL_LABELS;
@@ -269,7 +270,7 @@ const clipJson = (r, max = 14000) => { const j = JSON.stringify(r); return j.len
 async function runSystemTool(name, input = {}) {
   try {
     if (name === 'render_realistic') {
-      const R = window.dravoRealistic;
+      const R = dravo.use('realistic');
       if (!R) return { ok: false, error: 'Realistik modul hələ yüklənməyib.' };
       if (input.on === false) { R.disable(); return { ok: true, on: false }; }
       if (R.isEnabled()) R.disable();
@@ -277,12 +278,12 @@ async function runSystemTool(name, input = {}) {
       return { ok: true, on: true, sky: input.sky || 'daylight', note: 'Render started: WebGPU path tracing to 64 samples with the OIDN denoiser (about 10-20 s).' };
     }
     if (name === 'studio_view') {
-      const S = window.dravoBimStudio;
+      const S = dravo.use('studio');
       if (!S || !S.state.present) return { ok: false, error: 'Səhnədə BIM binası yoxdur: əvvəlcə bim_build.' };
       await S.setMode(input.view, input.cad_view);
-      return { ok: true, view: S.state.mode, cad_view: S.cadWindow?.()?.dravoCad?.view?.() || null, sketchChanged: !!(S.state.sketchSig && S.sketchSig() !== S.state.sketchSig) };
+      return { ok: true, view: S.state.mode, cad_view: S.state.mode === 'cad' ? S.cadView() : null, sketchChanged: !!(S.state.sketchSig && S.sketchSig() !== S.state.sketchSig) };
     }
-    const B = window.dravoBim?.ai;
+    const B = dravo.use('bim')?.ai;
     if (!B) return { ok: false, error: 'BIM paneli hələ yüklənməyib.' };
     const run = {
       bim_status: () => B.status(),
@@ -296,9 +297,9 @@ async function runSystemTool(name, input = {}) {
       bim_package: () => B.package(),
       bim_export_ifc: () => B.ifc(),
     }[name];
-    return { ok: true, ...(await run()) };
+    return dravoNames({ ok: true, ...(await run()) });   // the engine's own words, under Dravo's name
   } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
+    return { ok: false, error: dravoNames(err?.message || String(err)) };
   }
 }
 
@@ -1136,7 +1137,7 @@ dravo.feature({
               system: dravo.ai.prompt.text() ? [dravo.ai.prompt.text()] : [],
               tools: dravo.ai.tools.schemas(),
               messages: turn,
-              scene: { ...buildSceneContext(mc), bim: window.dravoBim?.ai?.brief?.() || null, view: dravo.views.current() },
+              scene: { ...buildSceneContext(mc), bim: dravo.use('bim')?.ai?.brief?.() || null, view: dravo.views.current() },
             }),
           });
           let data;
@@ -1202,7 +1203,16 @@ dravo.feature({
 
     formEl.addEventListener('submit', (e) => { e.preventDefault(); sendPrompt(inputEl.value); });
 
-    window.dravoAi = { send: sendPrompt, open: () => setOpen(true), stop: () => run?.ctrl.abort(), addFiles, busy: () => !!run };
+    // what the other features use: api.use('ai-chat') (the BIM studio's "Memar AI" puts a start in the box)
+    api.provide({
+      send: sendPrompt, open: () => setOpen(true), stop: () => run?.ctrl.abort(), addFiles, busy: () => !!run,
+      draft(text) {
+        setOpen(true);
+        inputEl.value = String(text || '');
+        inputEl.focus();
+        inputEl.setSelectionRange?.(inputEl.value.length, inputEl.value.length);
+      },
+    });
     return () => {
       run?.ctrl.abort();
       offFresh();
@@ -1210,7 +1220,6 @@ dravo.feature({
       window.removeEventListener('dravo-close-ai', onClose);
       document.removeEventListener('keydown', onKey);
       drawer.remove();
-      delete window.dravoAi;
     };
   },
 });

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * dravo-bim-concept.js: a Dravo sketch as a 3DGEN concept (docs/plans/dravo-bim-plan.md, phase A). No DOM: the tests run it in Node.
+ * dravo-bim-concept.js: a Dravo sketch as a Dravo BIM concept (docs/plans/dravo-bim-plan.md, phase A). No DOM: the tests run it in Node.
  *
  * THE MAPPING. Every top-level group or component that is not hidden (or only the selected ones) is read by its tag, else
  * by its name (Azerbaijani, English or Russian words, case ignored):
@@ -8,7 +8,7 @@
  *   Qapı / Door / Дверь                       → a door at the middle of its box (width: its longer side; height: its own)
  *   Pəncərə / Window / Окно                   → a window (the sill: its base above its storey's floor)
  *   Sütun / Column / Колонна                  → a column at the middle of its box
- *   BIM                                       → left out (a building 3DGEN made earlier and Dravo imported)
+ *   BIM                                       → left out (a building Dravo BIM made earlier, "BIM — Dravo" or, in older files, "BIM — 3DGEN")
  *   anything else                             → building mass
  * The masses are cut every `floorHeight` from the lowest base: at each storey the largest outline is its footprint, the others
  * its facade projections (`extrusions`). A flat shape drawn on the ground (no height) counts as a mass `floors` storeys high.
@@ -17,15 +17,15 @@
  *
  *   conceptFromModel(model, { iids, floorHeight, floors, roof, name }) -> { concept, origin {x, y, z}, report }
  *     concept = { name, roof, storeys [{ name, height, footprint [[x, y]], extrusions [{ points }], zones [{ name, points }],
- *                 openings [{ kind, x, y, width, height, sill? }], columns [[x, y]] }] }  (what 3DGEN's /api/concept/build reads)
+ *                 openings [{ kind, x, y, width, height, sill? }], columns [[x, y]] }] }  (what the BIM engine's /api/concept/build reads)
  *     report  = { masses, zones, openings, columns, skipped [names], notes [codes: 'no-mass', 'flat', 'loops'] }
- *   orthogonal(points) -> true when every side runs along x or y (3DGEN's room planner takes such an outline)
+ *   orthogonal(points) -> true when every side runs along x or y (the BIM engine's room planner takes such an outline)
  *   roleOf(text) -> 'zone' | 'door' | 'window' | 'column' | 'bim' | 'mass'
  */
 import { placementTris } from './print-solid.js';
 import { sectionAt } from './massing/solid.js';
 
-export const DEFAULT_STOREY_HEIGHT = 3.2;   // metres: 3DGEN's own default floor to floor
+export const DEFAULT_STOREY_HEIGHT = 3.2;   // metres: the BIM engine's own default floor to floor
 export const ROOFS = ['hip', 'gable', 'flat', 'shed', 'mansard', 'barrel'];
 
 const ROLES = [

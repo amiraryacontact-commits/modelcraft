@@ -1,4 +1,4 @@
-/* Dravo CAD: the 3DGEN studio in Dravo's look (inlined into its page by devshell/serve.mjs). */
+/* Dravo CAD: the Dravo BIM drawing studio in Dravo's look (inlined into its page by devshell/serve.mjs). */
 :root.dravo-cad, :root.dravo-cad[data-accent="orange"] {
   --accent: #D97757; --accent-rgb: 217,119,87; --accent-ink: #1a0f0a; --accent-hover: #c4664a;
   --accent-on-light: #b65a3c; --accent-on-dark: #DF7F5F;

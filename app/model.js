@@ -2500,6 +2500,7 @@ export class Model {
       this.redoStack = [];
       this.dirty = true;
       this.gcSoon();
+      modelChanged(this);
     }
     return r;
   }
@@ -2514,6 +2515,7 @@ export class Model {
     if (s.side) s.side.undo(); else this.restore(s.b);
     this.redoStack.push(s);
     this.bumpSafe(); this.dirty = true;
+    modelChanged(this);
     return s.label;
   }
   /**
@@ -2537,6 +2539,7 @@ export class Model {
     if (s.side) s.side.redo(); else this.restore(s.a);
     this.undoStack.push(s);
     this.bumpSafe(); this.dirty = true;
+    modelChanged(this);
     return s.label;
   }
   /** FX.1192: take back `step` when it is still the newest, as if it never happened (no redo step; `wasDirty` is the unsaved mark from before it). */
@@ -3709,6 +3712,13 @@ export function cleanExt(raw) {
     out[k] = JSON.parse(s);
   }
   return out;
+}
+/** Dravo: tell the page a model changed (a step made, undone or redone), once per task however many steps it made. */
+const changedSoon = new Set();
+function modelChanged(model) {
+  if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent !== 'function' || changedSoon.has(model)) return;
+  changedSoon.add(model);
+  queueMicrotask(() => { changedSoon.delete(model); globalThis.dispatchEvent(new CustomEvent('cc-model-changed', { detail: { model } })); });
 }
 /** Dravo: tell the page a model is new or freshly opened (after the call that made it has finished). */
 function modelFresh(model) {

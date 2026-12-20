@@ -11,7 +11,7 @@
  *   api.mc          the app (window.modelcraft: model, host, view, tools)
  *   api.bus         on(type, fn) → off · emit(type, detail): 'feature.active', 'project.fresh', 'view.changed', 'ai.run.*', …
  *   api.project     get() / set(value) / update(fn): this feature's data in the open file (model.ext[id]), outside undo
- *   api.views       register({ id, label, order, enter, leave }) · set(id) · current() · list()
+ *   api.views       register({ id, label, order, enter, leave }) · set(id, opts) · current() · list()   (opts.already: only say so)
  *   api.ai.tools    register({ name, description, input_schema, label, group, confirm?, run(input, ctx) })
  *   api.ai.prompt   add(text, order?): a part of the system prompt, sent while this feature is active
  *   api.notify      (text, { kind: 'info'|'ok'|'warn'|'error', ms })
@@ -19,6 +19,11 @@
  *   api.storage     get(key, fallback) / set(key, value): this feature's preferences (localStorage, "dravo:<id>:<key>")
  *   api.t           (key, vars, fallback): Dravo's strings in the page language (dravo/i18n.js)
  *   api.z           the layer scale: { hud, dock, panel, drawer, overlay, modal, toast } (also CSS --dv-z-*)
+ *   api.provide(x)  what this feature offers the others; api.use(id) → that feature's offer while it is active, else null
+ *   api.listen(target, type, fn, opts)   an event listener taken away when the feature stops; api.onStop(fn) likewise
+ *   api.slots.header.add(el, order)      a button in the header's Dravo group, in order (welcome 10, realistic 20, bim 30…)
+ *
+ * The bus also carries 'model.changed' (a step made, undone or redone; at most once per task) and 'project.fresh'.
  *
  * Node-safe: nothing touches the DOM until the kernel is used in a page (tests build one with createKernel()).
  */
@@ -82,8 +87,10 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
       const next = views.get(id);
       if (!next) throw new Error(`dravo: no view "${id}"`);
       const prev = view && views.get(view);
-      if (prev && view !== id) await prev.leave?.(opts);
-      await next.enter?.(opts);
+      if (!opts.already) {   // { already: true }: the owner is in that view already (it says so; nothing is entered or left)
+        if (prev && view !== id) await prev.leave?.(opts);
+        await next.enter?.(opts);
+      }
       const from = view; view = id;
       bus.emit('view.changed', { from, to: id, opts });
       return id;
@@ -134,11 +141,56 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
     set(key, value) { try { win?.localStorage?.setItem(`dravo:${id}:${key}`, JSON.stringify(value)); } catch {} },
   });
 
+  // ---- slots: places in the page features put things into, in a stable order ----
+  const slots = {
+    header: {
+      el: null,
+      host() {
+        const doc = win?.document;
+        if (!doc) return null;
+        if (this.el?.isConnected) return this.el;
+        const bar = doc.querySelector('header.app-bar');
+        if (!bar) return null;
+        this.el = doc.createElement('div');
+        this.el.className = 'dv-slot dv-slot-header';
+        const quick = bar.querySelector('.sg-quick-controls');
+        if (quick) bar.insertBefore(this.el, quick); else bar.appendChild(this.el);
+        return this.el;
+      },
+      add(el, order = 100) {
+        const host = this.host();
+        if (!host) return () => {};
+        el.dataset.dvOrder = String(order);
+        const next = [...host.children].find((c) => Number(c.dataset.dvOrder) > order);
+        host.insertBefore(el, next || null);
+        return () => el.remove();
+      },
+    },
+  };
+
+  // ---- model.changed: the model says when it changed (model.js, at most once per task however many steps); passed on as it is ----
+  // (no animation frame: a page in a background tab, where frames stop, must still hear it, e.g. while the AI works)
+  if (win?.addEventListener) win.addEventListener('cc-model-changed', (e) => {
+    if (e.detail?.model && mc()?.model && e.detail.model !== mc().model) return;
+    bus.emit('model.changed', {});
+  });
+
   // ---- features ----
   const feats = new Map();
   const state = (id) => feats.get(id)?.state || null;
+  const use = (other) => { const g = feats.get(other); return g && g.state === 'active' ? g.offer : null; };
   const apiFor = (id) => Object.freeze({
-    id, get mc() { return mc(); }, bus, z: Z,
+    id, get mc() { return mc(); }, bus, z: Z, slots,
+    provide(x) { const f = feats.get(id); if (f) f.offer = x; return x; },
+    use,
+    listen(target, type, fn, opts) {
+      if (!target?.addEventListener) return () => {};
+      target.addEventListener(type, fn, opts);
+      const off = () => target.removeEventListener(type, fn, opts);
+      feats.get(id)?.disposers.push(off);
+      return off;
+    },
+    onStop(fn) { feats.get(id)?.disposers.push(fn); },
     project: project(id), views: viewsApi, storage: storage(id), notify, confirm,
     t: (key, vars, fallback) => i18nT(key, vars, fallback),
     ai: Object.freeze({
@@ -166,6 +218,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
           bus.emit('feature.active', { id: f.id });
         } catch (e) {
           f.state = 'failed'; f.error = e?.message || String(e);
+          for (const d of f.disposers.splice(0).reverse()) { try { d(); } catch {} }
           log.error(`dravo: feature "${f.id}" failed to start:`, e);
           bus.emit('feature.failed', { id: f.id, error: f.error });
         }
@@ -175,13 +228,13 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   }
 
   const kernel = {
-    Z, bus, views: viewsApi, ai, notify, confirm,
+    Z, bus, views: viewsApi, ai, notify, confirm, slots, use,
     get mc() { return mc(); },
     feature(def) {
       if (!def || !ID.test(def.id || '')) throw new Error('dravo: a feature needs an id (lower-case word)');
       if (feats.has(def.id)) throw new Error(`dravo: feature "${def.id}" is registered twice`);
       if (typeof def.activate !== 'function') throw new Error(`dravo: feature "${def.id}" needs activate(api)`);
-      feats.set(def.id, { id: def.id, requires: [...(def.requires || [])], activate: def.activate, state: 'waiting', error: null, cleanup: null });
+      feats.set(def.id, { id: def.id, requires: [...(def.requires || [])], activate: def.activate, state: 'waiting', error: null, cleanup: null, offer: null, disposers: [] });
       queueMicrotask(pump);
       return def.id;
     },
@@ -190,6 +243,8 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
       if (!f || f.state !== 'active') return;
       for (const g of feats.values()) if (g.requires.includes(id)) await kernel.stop(g.id);   // what needs it goes first
       try { await f.cleanup?.(); } catch (e) { log.error(`dravo: feature "${id}" did not stop cleanly:`, e); }
+      for (const d of f.disposers.splice(0).reverse()) { try { d(); } catch (e) { log.error(`dravo: feature "${id}" did not stop cleanly:`, e); } }
+      f.offer = null;
       f.state = 'off';
       bus.emit('feature.off', { id });
     },

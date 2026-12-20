@@ -3,6 +3,8 @@
  * - Bottom: Recent Projects grid with live 3D WebGL thumbnail previews (auto-saved in localStorage)
  * - Replaces the old bottom-right tour toast
  */
+import { dravo } from './dravo/kernel.js';
+
 const RECENT_KEY = 'dravo-recent-projects-v1';
 const MAX_RECENT = 6;
 
@@ -88,12 +90,8 @@ function captureThumbnail(mc) {
   return '';
 }
 
-function initDravoWelcome() {
-  const mc = window.modelcraft;
-  if (!mc || !mc.model || !mc.ui) {
-    setTimeout(initDravoWelcome, 150);
-    return;
-  }
+function activateWelcome(api) {
+  const mc = api.mc;
 
   // Hide old start hint & tour toast cleanly
   if (mc.ui.hint) mc.ui.hint.hidden = true;
@@ -160,6 +158,7 @@ function initDravoWelcome() {
     </div>
   `;
   document.body.appendChild(backdrop);
+  api.onStop(() => backdrop.remove());
 
   const recentsEl = backdrop.querySelector('[data-wl-recents]');
   const recoverySec = backdrop.querySelector('[data-wl-recovery]');
@@ -183,12 +182,10 @@ function initDravoWelcome() {
     // Translate buttons cleanly & auto-close Welcome modal when a project is recovered
     ul.querySelectorAll('[data-autosave-recover]').forEach((btn) => {
       btn.innerHTML = `<i class="ti ti-arrow-back-up"></i> Bərpa et`;
+      // the recovered project opens as a fresh model: then the welcome screen goes
       btn.addEventListener('click', () => {
-        setTimeout(() => {
-          if (mc.model?.root?.faces?.size || mc.model?.root?.edges?.size || mc.model?.root?.insts?.size) {
-            closeWelcome();
-          }
-        }, 450);
+        const off = api.bus.on('project.fresh', () => { off(); closeWelcome(); });
+        api.onStop(off);
       });
     });
     ul.querySelectorAll('[data-autosave-discard]').forEach((btn) => {
@@ -227,6 +224,7 @@ function initDravoWelcome() {
     }
   });
   bodyObs.observe(document.body, { childList: true, subtree: true });
+  api.onStop(() => bodyObs.disconnect());
 
   function saveCurrentSnapshot(customName) {
     const def = mc.model.context([]).def;
@@ -333,17 +331,13 @@ function initDravoWelcome() {
     }
     if (tpl.realistic) {
       // Enable full Realistic WebGPU Visualization (Real Sky, PBR Ground, Natural Lighting, Soft Shadows, WebGPU Path Tracing)
-      const activateRealistic = () => {
-        if (window.dravoRealistic) {
-          window.dravoRealistic.enable({ sky: 'daylight', ground: 'brushed_concrete_04', rayTracing: true });
-        } else {
-          setTimeout(activateRealistic, 120);
-        }
-      };
-      activateRealistic();
-      mc.print?.('Realistik Vizuallaşdırma (WebGPU PBR, Real Səma və Təbii Kölgələr) aktivləşdirildi.');
+      const R = api.use('realistic');
+      if (R) {
+        R.enable({ sky: 'daylight', ground: 'brushed_concrete_04', rayTracing: true });
+        mc.print?.('Realistik Vizuallaşdırma (WebGPU PBR, Real Səma və Təbii Kölgələr) aktivləşdirildi.');
+      } else mc.print?.('Realistik görünüş bu səhifədə yüklənmədi.');
     } else {
-      window.dravoRealistic?.disable?.();
+      api.use('realistic')?.disable?.();
       mc.print?.(`${tpl.title} iş sahəsi açıldı.`);
     }
     closeWelcome();
@@ -382,8 +376,7 @@ function initDravoWelcome() {
   });
 
   // Add a compact Home / Welcome button in the Top Header so user can reopen Welcome anytime
-  const controls = document.querySelector('.sg-quick-controls');
-  if (controls && !controls.querySelector('[data-wl-home]')) {
+  {
     const homeBtn = document.createElement('button');
     homeBtn.type = 'button';
     homeBtn.className = 'sg-chip-btn';
@@ -394,12 +387,12 @@ function initDravoWelcome() {
       saveCurrentSnapshot();
       openWelcome();
     });
-    controls.prepend(homeBtn);
+    api.onStop(api.slots.header.add(homeBtn, 10));
   }
 
   // Auto-capture thumbnail to Recent Projects when user saves or leaves page
-  window.addEventListener('beforeunload', () => saveCurrentSnapshot());
-  document.addEventListener('keydown', (e) => {
+  api.listen(window, 'beforeunload', () => saveCurrentSnapshot());
+  api.listen(document, 'keydown', (e) => {
     if (!backdrop.hidden && e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -409,10 +402,7 @@ function initDravoWelcome() {
 
   // Show Welcome Modal on startup (clean SketchUp experience)
   openWelcome();
+  api.provide({ open: openWelcome, close: closeWelcome });
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => setTimeout(initDravoWelcome, 250));
-} else {
-  setTimeout(initDravoWelcome, 250);
-}
+if (typeof document !== 'undefined') dravo.feature({ id: 'welcome', activate: activateWelcome });

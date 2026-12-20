@@ -89,3 +89,7 @@
 }
 .sg-ai-drop[hidden] { display: none; }
 .sg-ai-msg-text code { font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; padding: 0 3px; border-radius: 4px; background: var(--sg-accent-soft); }
+
+/* the header slot of the kernel (dravo/kernel.js slots.header): Dravo buttons in a stable order */
+.dv-slot-header { display: inline-flex; align-items: center; gap: 3px; }
+.dv-slot-header > .sg-chip-btn + .sg-rt-header-btn { margin-left: 3px; }

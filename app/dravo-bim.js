@@ -1,35 +1,39 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * dravo-bim.js: Dravo's BIM panel (docs/plans/dravo-bim-plan.md). The sketch goes to the 3DGEN studio through the dev server's
+ * dravo-bim.js: Dravo's BIM panel (docs/plans/dravo-bim-plan.md). The sketch goes to the Dravo BIM engine through the dev server's
  * /api/bim/* proxy; what comes back (the building as GLB, plans, elevations, sections, sheets, the cost estimate, IFC) is shown
  * here and gathered into one project package.
  *
  *   Qur        read the sketch (dravo-bim-concept.js), then either
- *              - Avto-ev: 3DGEN plans the rooms inside the footprint (POST dravo/design → variants → house/build), or
+ *              - Avto-ev: Dravo BIM plans the rooms inside the footprint (POST dravo/design → variants → house/build), or
  *              - Konsept: the person's own zones, doors, windows and columns (POST concept/build);
- *              the result comes into the model as the group "BIM — 3DGEN" (tag BIM) where the sketch stands; the sketch is hidden.
- *   Çertyojlar plans per storey, four elevations, sections A-A and 1-1 (3DGEN's drawings as SVG), plan PDF
+ *              the result comes into the model as the group "BIM — Dravo" (tag BIM) where the sketch stands; the sketch is hidden.
+ *   Çertyojlar plans per storey, four elevations, sections A-A and 1-1 (Dravo BIM's drawings as SVG), plan PDF
  *   Smeta      the estimate by chapters (AZN, VAT), CSV
  *   Paket      sheets with title blocks for every view; a ZIP with IFC, GLB, PDFs, SVGs, the estimate, a render and a summary
  */
 import { conceptFromModel, orthogonal, ROOFS, DEFAULT_STOREY_HEIGHT } from './dravo-bim-concept.js';
 import { connected } from './model.js';
 import { bimSignature, makeEditable } from './dravo/bim-editable.js';
+import { dravo } from './dravo/kernel.js';
+import { dravoName } from './dravo/brand.js';
 
-const BIM_NAME = 'BIM — 3DGEN';
+const BIM_NAME = 'BIM — Dravo';
+/** The building's group: BIM_NAME (a file from before the rename has "BIM — 3DGEN"). */
+const isBimName = (name) => /^BIM — (Dravo|3DGEN)\b/.test(String(name || ''));
 const BIM_TAG = 'BIM';
 const API = '/api/bim/';
 const ROOF_LABEL = { hip: 'Dördyamaclı', gable: 'İkiyamaclı', flat: 'Düz', shed: 'Biryamaclı', mansard: 'Mansard', barrel: 'Tağlı' };
 const ELEVATIONS = [['south', 'Cənub fasadı'], ['north', 'Şimal fasadı'], ['east', 'Şərq fasadı'], ['west', 'Qərb fasadı']];
 const SECTIONS = [['AA', 'Kəsik A-A'], ['11', 'Kəsik 1-1']];
-// The estimate's chapters in Azerbaijani: 3DGEN's own names (cost.py CHAPTERS_AZ, sent as library.chapters) first, these if it sends none
+// The estimate's chapters in Azerbaijani: the BIM engine's own names (cost.py CHAPTERS_AZ, sent as library.chapters) first, these if it sends none
 const CHAPTERS = {
   Demolition: 'Sökülmə işləri', Earthworks: 'Torpaq işləri', Foundations: 'Bünövrə', Structure: 'Konstruksiya (karkas)', Walls: 'Divarlar',
   Roof: 'Dam', 'Doors and windows': 'Qapı və pəncərələr', 'Finishes and insulation': 'Bəzək və izolyasiya', Installations: 'Mühəndis sistemləri',
   'Site works': 'Meydança işləri', Other: 'Digər',
 };
 
-// 3DGEN's plan previews (house_designer.preview_svg) carry classes its own page styles: the same look, inside the picture
+// the BIM engine's plan previews (house_designer.preview_svg) carry classes its own page styles: the same look, inside the picture
 const PREVIEW_CSS = '.pv-room{fill:#f4f2ee}.pv-living,.pv-sales,.pv-office,.pv-meeting{fill:#f6dccf}.pv-bedroom{fill:#dbe6f4}'
   + '.pv-kitchen,.pv-dining{fill:#f9e6cf}.pv-bath,.pv-wc{fill:#d6eef0}.pv-balcony{fill:#e1ecd8}.pv-circulation{fill:#ececec}'
   + '.pv-ext{stroke:#1f2328;stroke-width:3;stroke-linecap:square}.pv-int{stroke:#57606a;stroke-width:1.4}.pv-win{stroke:#4a9fdc;stroke-width:3}'
@@ -55,7 +59,7 @@ async function api(path, body) {
 }
 const bytesOf = async (path) => new Uint8Array(await (await api(path)).arrayBuffer());
 
-/** A 3DGEN drawing (pens of segments in metres, texts in paper mm at its scale) as an SVG document. */
+/** A Dravo BIM drawing (pens of segments in metres, texts in paper mm at its scale) as an SVG document. */
 export function drawingSvg(d, { title = '' } = {}) {
   const k = (Number(d.scale) || 50) / 1000;   // paper mm → metres
   const [bx0, by0, bx1, by1] = d.bounds || [0, 0, 10, 10];
@@ -98,11 +102,9 @@ function download(data, name, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 
-function initDravoBim() {
-  const mc = window.modelcraft;
-  const header = document.querySelector('header.app-bar');
-  if (!mc || !mc.model || !mc.view || !header) { setTimeout(initDravoBim, 200); return; }
-  if (window.dravoBim) return;
+/** The BIM feature (dv: the kernel's feature api; `api` below is the Dravo BIM engine's bridge). */
+function activateBim(dv) {
+  const mc = dv.mc;
 
   const state = {
     up: null, busy: false, mode: 'auto', last: null, variants: null, built: null, storeys: [], drawings: new Map(),
@@ -114,16 +116,9 @@ function initDravoBim() {
   btn.type = 'button';
   btn.className = 'sg-rt-header-btn sg-bim-header-btn';
   btn.dataset.bimToggle = '1';
-  btn.title = 'BIM: eskizdən memarlıq, konstruksiya, IFC, çertyojlar və smeta (3DGEN)';
+  btn.title = 'Dravo BIM: eskizdən memarlıq, konstruksiya, IFC, çertyojlar və smeta';
   btn.innerHTML = '<i class="ti ti-building"></i><span>BIM</span>';
-  const placeBtn = () => {
-    const rt = header.querySelector('[data-rt-toggle]');
-    const home = header.querySelector('[data-wl-home]');
-    const after = rt || home;
-    if (after?.parentNode) after.parentNode.insertBefore(btn, after.nextSibling); else header.appendChild(btn);
-  };
-  placeBtn();
-  setTimeout(() => { if (!btn.previousElementSibling?.matches?.('[data-rt-toggle]') && header.querySelector('[data-rt-toggle]')) placeBtn(); }, 1500);
+  dv.onStop(dv.slots.header.add(btn, 30));
 
   // ---- the panel ----
   const panel = document.createElement('aside');
@@ -132,8 +127,8 @@ function initDravoBim() {
   panel.setAttribute('aria-label', 'BIM paneli');
   panel.innerHTML = `
     <div class="sg-bim-head">
-      <div class="sg-bim-title"><i class="ti ti-building"></i> BIM <span class="sg-bim-sub">3DGEN</span></div>
-      <span class="sg-bim-dot" data-bim-dot title="3DGEN"></span>
+      <div class="sg-bim-title"><i class="ti ti-building"></i> BIM <span class="sg-bim-sub">Dravo</span></div>
+      <span class="sg-bim-dot" data-bim-dot title="Dravo BIM"></span>
       <button type="button" class="sg-bim-x" data-bim-close title="Bağla"><i class="ti ti-x"></i></button>
     </div>
     <nav class="sg-bim-tabs" role="tablist">
@@ -145,7 +140,7 @@ function initDravoBim() {
     <div class="sg-bim-status" data-bim-status></div>
     <section class="sg-bim-body" data-bim-page="build">
       <div class="sg-bim-seg" data-bim-mode>
-        <button type="button" data-mode="auto" class="is-on" title="3DGEN otaqları, qapı-pəncərələri, pilləkəni və karkası özü yerləşdirir">Avto-ev</button>
+        <button type="button" data-mode="auto" class="is-on" title="Dravo BIM otaqları, qapı-pəncərələri, pilləkəni və karkası özü yerləşdirir">Avto-ev</button>
         <button type="button" data-mode="concept" title="Sizin çəkdiyiniz otaq zonaları, qapılar, pəncərələr və sütunlar">Konsept</button>
       </div>
       <div class="sg-bim-grid">
@@ -189,9 +184,10 @@ function initDravoBim() {
       <div data-bim-sheetlist></div>
     </section>`;
   document.body.appendChild(panel);
+  dv.onStop(() => panel.remove());
   const $ = (s) => panel.querySelector(s);
   const status = $('[data-bim-status]');
-  const say = (text, kind = '') => { status.textContent = text; status.dataset.kind = kind; };
+  const say = (text, kind = '') => { status.textContent = dravoName(text); status.dataset.kind = kind; };   // the engine's errors too
 
   // ---- options ----
   for (const el of panel.querySelectorAll('[data-opt]')) {
@@ -219,14 +215,14 @@ function initDravoBim() {
   };
   panel.querySelector('.sg-bim-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-bim-tab]'); if (b) showTab(b.dataset.bimTab); });
 
-  // ---- 3DGEN status ----
+  // ---- the BIM engine's status ----
   async function checkUp() {
     try {
       const s = await (await fetch(API + '_status', { cache: 'no-store' })).json();
       state.up = s.up;
       $('[data-bim-dot]').dataset.up = s.up ? '1' : '0';
-      $('[data-bim-dot]').title = s.up ? '3DGEN qoşulub' : s.autostart ? '3DGEN ilk sorğuda başladılacaq' : '3DGEN işləmir: .env-də DRAVO_BIM_DIR verin';
-      if (!state.busy && !status.textContent) say(s.up ? '3DGEN hazırdır.' : s.autostart ? '3DGEN ilk sorğuda avtomatik başladılacaq (təxminən 10 s).' : '3DGEN işləmir: .env faylında DRAVO_BIM_DIR verin.', s.up || s.autostart ? '' : 'err');
+      $('[data-bim-dot]').title = s.up ? 'Dravo BIM qoşulub' : s.autostart ? 'Dravo BIM ilk sorğuda başladılacaq' : 'Dravo BIM işləmir: .env-də DRAVO_BIM_DIR verin';
+      if (!state.busy && !status.textContent) say(s.up ? 'Dravo BIM hazırdır.' : s.autostart ? 'Dravo BIM ilk sorğuda avtomatik başladılacaq (təxminən 10 s).' : 'Dravo BIM işləmir: .env faylında DRAVO_BIM_DIR verin.', s.up || s.autostart ? '' : 'err');
     } catch { $('[data-bim-dot]').dataset.up = '0'; }
   }
   async function refreshState() {
@@ -271,7 +267,7 @@ function initDravoBim() {
     r.ortho = orthogonal(r.concept.storeys[0].footprint);
     r.read = sel && sel.length ? sel : [...mc.model.root.insts.keys()].filter((id) => {
       const i = mc.model.root.insts.get(id);
-      return !i.hidden && !String(i.name || '').startsWith(BIM_NAME);
+      return !i.hidden && !isBimName(i.name);
     });
     state.last = r;
     return r;
@@ -305,12 +301,12 @@ function initDravoBim() {
     try { return await fn(); } catch (e) { say(e.message || String(e), 'err'); if (rethrow) throw e; } finally { state.busy = false; panel.classList.remove('is-busy'); checkUp(); }
   }
 
-  /** Auto-house: room plans inside the sketch's footprint (variants, kept by 3DGEN until one is built). */
+  /** Auto-house: room plans inside the sketch's footprint (variants, kept by the BIM engine until one is built). */
   async function designHouse() {
     const r = readSketch();
     out.innerHTML = sketchSummary(r);
     if (!r.ortho) throw new Error('Kontur ortoqonal deyil: Avto-ev yalnız düzbucaqlı konturla işləyir, Konsept rejimindən istifadə edin.');
-    say('3DGEN otaq planını hesablayır (10–40 s)…', 'busy');
+    say('Dravo BIM otaq planını hesablayır (10–40 s)…', 'busy');
     const kitchen = state.opts.kitchen === 'auto' ? null : state.opts.kitchen === 'open';
     const d = await api('dravo/design', {
       outline: r.concept.storeys[0].footprint, storeys: Math.min(3, r.concept.storeys.length), storey_height: r.concept.storeys[0].height,
@@ -324,13 +320,13 @@ function initDravoBim() {
   async function buildConcept() {
     const r = readSketch();
     out.innerHTML = sketchSummary(r);
-    say('3DGEN binanı qurur…', 'busy');
+    say('Dravo BIM binanı qurur…', 'busy');
     const res = await api('concept/build', r.concept);
     await afterBuild({ kind: 'concept', res }, r);
     return res;
   }
   async function buildVariant(id) {
-    say('3DGEN evi qurur: divarlar, pilləkən, karkas, dam…', 'busy');
+    say('Dravo BIM evi qurur: divarlar, pilləkən, karkas, dam…', 'busy');
     const res = await api('house/build', { id, roof: state.opts.roof, frame: true });
     await afterBuild({ kind: 'house', res }, state.last);
     return res;
@@ -355,7 +351,7 @@ function initDravoBim() {
   out.addEventListener('click', (e) => {
     const b = e.target.closest('[data-bim-pick]');
     if (!b) return;
-    busy('3DGEN evi qurur: divarlar, pilləkən, karkas, dam…', () => buildVariant(b.dataset.bimPick));
+    busy('Dravo BIM evi qurur: divarlar, pilləkən, karkas, dam…', () => buildVariant(b.dataset.bimPick));
   });
 
   async function afterBuild({ kind, res }, r) {
@@ -374,25 +370,25 @@ function initDravoBim() {
     out.closest('.sg-bim-body').scrollTop = 0;
     out.insertAdjacentHTML('afterbegin', `<div class="sg-bim-done"><b>BIM hazırdır</b>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}<div class="sg-bim-hint">${rep.faces} üz Dravo-ya gəldi · Çertyojlar, Smeta və Paket bölmələrinə baxın.</div></div>`);
     say('BIM modeli quruldu və Dravo-ya gətirildi.', 'ok');
-    // the studio bar (dravo-bim-studio.js): which sketch this building came from, to tell when the sketch changed
-    window.dispatchEvent(new CustomEvent('dravo-bim-built', { detail: { kind, version: res.version, read: r?.read || [] } }));
+    // the studio (dravo-bim-studio.js): which sketch this building came from, to tell when the sketch changed (it keeps that with the file)
+    dv.bus.emit('bim.built', { kind, version: res.version, read: r?.read || [] });
   }
 
-  /** Whether the building in the scene was changed in Dravo since it came from 3DGEN (model.ext.bim.sig, kept with the file). */
+  /** Whether the building in the scene was changed in Dravo since it came from the BIM engine (model.ext.bim.sig, kept with the file). */
   function editedInDravo() {
     const model = mc.model;
-    const old = [...model.root.insts.values()].find((i) => String(i.name || '').startsWith(BIM_NAME));
-    const kept = model.ext?.bim?.sig;
+    const old = [...model.root.insts.values()].find((i) => isBimName(i.name));
+    const kept = dv.project.get()?.sig;
     return !!(old && kept && bimSignature(model, model.defs.get(old.def)) !== kept);
   }
 
   /**
-   * The building as GLB into the model: one group "BIM — 3DGEN" (tag BIM) placed where the sketch's origin was; the old one
+   * The building as GLB into the model: one group "BIM — Dravo" (tag BIM) placed where the sketch's origin was; the old one
    * replaced. Its elements come in as push/pull geometry (dravo/bim-editable.js), so every sketch and modify tool works on them.
    */
   async function importBim(r) {
-    if (editedInDravo() && !(await (window.dravo?.confirm || ((q) => Promise.resolve(confirm(q))))(
-      'BIM binasında Dravo-da edilmiş dəyişikliklər var. 3DGEN-in yeni versiyası onları əvəz edəcək (Ctrl+Z ilə geri qaytarmaq olar). Davam edilsin?',
+    if (editedInDravo() && !(await dv.confirm(
+      'BIM binasında Dravo-da edilmiş dəyişikliklər var. BIM mühərrikinin yeni versiyası onları əvəz edəcək (Ctrl+Z ilə geri qaytarmaq olar). Davam edilsin?',
       { ok: 'Əvəz et', danger: true }))) {
       throw new Error('Yeni BIM versiyası gətirilmədi: binada Dravo-da edilmiş dəyişikliklər saxlanıldı.');
     }
@@ -401,11 +397,11 @@ function initDravoBim() {
     const { translation } = await import('./vec.js');
     const scene = await readGltfFile(bytes);
     const model = mc.model;
-    const old = [...model.root.insts.values()].find((i) => String(i.name || '').startsWith(BIM_NAME));
+    const old = [...model.root.insts.values()].find((i) => isBimName(i.name));
     const o = r?.origin || (old ? { x: old.m[12], y: old.m[13], z: old.m[14] } : { x: 0, y: 0, z: 0 });
     let defId = null, editable = null;
     const x = model.change(BIM_NAME, (m) => {
-      for (const [iid, inst] of [...m.root.insts]) if (String(inst.name || '').startsWith(BIM_NAME)) m.root.insts.delete(iid);
+      for (const [iid, inst] of [...m.root.insts]) if (isBimName(inst.name)) m.root.insts.delete(iid);
       const made = importGltfScene(m, scene, BIM_NAME);
       const iid = m.place(m.root, made.def.id, translation([o.x, o.y, o.z]));   // placed first: making it editable tidies away what is not placed
       editable = makeEditable(m, made.def);
@@ -417,8 +413,7 @@ function initDravoBim() {
       defId = made.def.id;
       return made;
     }, [model.root.id]);
-    if (!model.ext) model.ext = Object.create(null);
-    model.ext.bim = { ...(model.ext.bim || {}), sig: bimSignature(model, model.defs.get(defId)), version: r?.version ?? model.ext.bim?.version ?? null, elements: editable?.elements || 0 };
+    dv.project.update((b) => ({ ...(b || {}), sig: bimSignature(model, model.defs.get(defId)), version: r?.version ?? b?.version ?? state.built?.version ?? null, elements: editable?.elements || 0 }));
     mc.host.changed();
     const bb = model.bbox();
     if (bb) mc.cam.fit(bb);
@@ -486,7 +481,7 @@ function initDravoBim() {
       costBox.innerHTML = `
         <table class="sg-bim-table sg-bim-cost"><thead><tr><th>Kod</th><th>İş</th><th>Həcm</th><th>Qiymət</th><th>${esc(cur)}</th></tr></thead><tbody>${chapters}</tbody>
         <tfoot><tr><td colspan="4">Birbaşa xərclər</td><td>${num(T.direct)}</td></tr><tr><td colspan="4">ƏDV ${num(est.settings?.vat, 0)}%</td><td>${num(T.vat)}</td></tr><tr class="sg-bim-total"><td colspan="4">Cəmi</td><td>${num(T.total)} ${esc(cur)}</td></tr></tfoot></table>
-        ${!T.total ? `<p class="sg-bim-note">Həcmlər hesablanıb, amma qiymət siyahısı boşdur (${esc(est.lists?.[0]?.name || '')}): 3DGEN-də qiymətləri doldurun və ya CSV-ni öz qiymətlərinizlə tamamlayın.</p>` : ''}
+        ${!T.total ? `<p class="sg-bim-note">Həcmlər hesablanıb, amma qiymət siyahısı boşdur (${esc(est.lists?.[0]?.name || '')}): Dravo BIM-də qiymətləri doldurun və ya CSV-ni öz qiymətlərinizlə tamamlayın.</p>` : ''}
         ${unpriced ? `<p class="sg-bim-hint">${unpriced} element növü qiymət sətrinə bağlanmayıb.</p>` : ''}
         <div class="sg-bim-row"><button type="button" class="sg-bim-btn" data-bim-csv><i class="ti ti-file-spreadsheet"></i> Smeta CSV</button></div>`;
       costBox.querySelector('[data-bim-csv]').addEventListener('click', async () => download(await bytesOf('cost/estimate.csv'), 'smeta.csv', 'text/csv'));
@@ -524,7 +519,7 @@ function initDravoBim() {
     const numbers = new Set((s.sheets || []).map((x) => x.number));
     let made = 0;
     for (const v of views) {
-      // 3DGEN may name the sheet "<view> (plan)": that one is the view's sheet too
+      // the BIM engine may name the sheet "<view> (plan)": that one is the view's sheet too
       if (have.has(v.name) || [...have].some((n) => n.startsWith(v.name + ' ('))) { ++count[v.kind]; continue; }
       let num3;
       do num3 = `A-${100 * order[v.kind] + ++count[v.kind]}`; while (numbers.has(num3));   // A-101… plans, A-201… sections, A-301… elevations
@@ -601,7 +596,7 @@ function initDravoBim() {
   }
 
   function summaryText(project, est, skipped) {
-    const L = [`${project}`, `Dravo + 3DGEN layihə paketi · ${new Date().toLocaleString('az-AZ')}`, ''];
+    const L = [`${project}`, `Dravo layihə paketi · ${new Date().toLocaleString('az-AZ')}`, ''];
     L.push('Mərtəbələr:');
     for (const s of state.storeys) L.push(`  ${s.name}: səviyyə ${num(s.elevation)} m, hündürlük ${num(s.height)} m`);
     if (est?.totals) L.push('', `Smeta: cəmi ${num(est.totals.total)} ${est.settings?.currency || 'AZN'} (ƏDV ${num(est.settings?.vat, 0)}% daxil)`);
@@ -661,16 +656,16 @@ function initDravoBim() {
     if (!state.built) throw new Error('Hələ BIM modeli yoxdur: əvvəlcə bim_build çağırın.');
   };
   const ai = {
-    /** What the AI is told with every request: is 3DGEN up, is there a building, which variants wait to be built. */
+    /** What the AI is told with every request: is the BIM engine up, is there a building, which variants wait to be built. */
     brief: () => ({
       up: state.up, built: !!state.built, kind: state.built?.kind || null,
-      inScene: [...mc.model.root.insts.values()].some((i) => String(i.name || '').startsWith(BIM_NAME)),
+      inScene: [...mc.model.root.insts.values()].some((i) => isBimName(i.name)),
       storeys: state.storeys.map((x) => x.name),
       variants: (state.variants?.variants || []).map((v, i) => ({ id: v.id, n: i + 1, openKitchen: v.openKitchen, totalArea_m2: v.totalArea, score: v.score })),
       opts: { ...state.opts },
     }),
     async status() {
-      await refreshState();   // starts 3DGEN when it is not up
+      await refreshState();   // starts the BIM engine when it is not up
       await checkUp();
       let sketch = null;
       try { sketch = sketchBrief(readSketch()); } catch (e) { sketch = { error: e.message }; }
@@ -678,14 +673,14 @@ function initDravoBim() {
     },
     async readSketch(o) { setOpts(o); open(true); showTab('build'); const r = readSketch(); out.innerHTML = sketchSummary(r); return sketchBrief(r); },
     design(o = {}) {
-      return busy('3DGEN otaq planını hesablayır…', async () => {
+      return busy('Dravo BIM otaq planını hesablayır…', async () => {
         setOpts(o); open(true); showTab('build');
         const d = await designHouse();
         return { area_m2: d.area, seconds: d.seconds, notes: d.notes, variants: d.variants.map(variantBrief) };
       }, { rethrow: true });
     },
     build(o = {}) {
-      return busy('3DGEN binanı qurur…', async () => {
+      return busy('Dravo BIM binanı qurur…', async () => {
         setOpts(o); open(true); showTab('build');
         let res;
         if (o.variant_id) res = await buildVariant(String(o.variant_id));
@@ -695,7 +690,7 @@ function initDravoBim() {
       }, { rethrow: true });
     },
     architect({ request = '' } = {}) {
-      return busy('3DGEN memarı işləyir…', async () => {
+      return busy('Dravo memarı işləyir…', async () => {
         if (!String(request).trim()) throw new Error('request boşdur');
         open(true); showTab('build');
         const res = await api('chat', { message: String(request) });
@@ -707,7 +702,7 @@ function initDravoBim() {
           current = null;
           if (res.version) await importBim(null);
         }
-        say('3DGEN memarı: ' + String(res.reply || '').slice(0, 160), 'ok');
+        say('Dravo memarı: ' + dravoName(String(res.reply || '')).slice(0, 160), 'ok');
         return { reply: res.reply, verified: res.verified || [], imported: changed, provider: res.provider, stopped: res.stopped,
           storeys: (res.storeys || []).map((x) => x.name), choices: res.choices };
       }, { rethrow: true });
@@ -748,24 +743,22 @@ function initDravoBim() {
     },
   };
 
-  /** The building as 3DGEN has it now, brought in again where it was (after an edit in Dravo CAD). */
+  /** The building as the BIM engine has it now, brought in again where it was (after an edit in Dravo CAD). */
   async function reimport() {
     const s = await api('state');
-    if (!s.has_model) return { ok: false, error: '3DGEN-də model yoxdur' };
+    if (!s.has_model) return { ok: false, error: 'Dravo BIM-də model yoxdur' };
     state.storeys = s.storeys || state.storeys;
     state.built = { ...(state.built || { kind: 'existing' }), version: s.version };
     state.drawings.clear();
     current = null;
     const rep = await importBim(null);
-    window.dispatchEvent(new CustomEvent('dravo-bim-imported', { detail: { version: s.version } }));
+    dv.bus.emit('bim.imported', { version: s.version });
     return { ok: true, version: s.version, faces: rep.faces };
   }
   const version = async () => { try { return (await api('state')).version; } catch { return null; } };
 
-  window.dravoBim = { open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, BIM_NAME, showTab };
+  // what the other features use: dv.use('bim') (the BIM studio, the AI)
+  dv.provide({ saved: () => dv.project.get() || null, open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, BIM_NAME, isBim: isBimName, showTab });
 }
 
-if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(initDravoBim, 300));
-  else setTimeout(initDravoBim, 300);
-}
+if (typeof document !== 'undefined') dravo.feature({ id: 'bim', activate: activateBim });

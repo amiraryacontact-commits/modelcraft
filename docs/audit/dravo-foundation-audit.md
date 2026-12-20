@@ -5,7 +5,7 @@ peşəkar istifadəçi gözü ilə və kod səviyyəsində yoxlamaq, bir-birinə
 tətbiq üçün möhkəm təməl planı vermək.
 
 Necə yoxlandı: tətbiq brauzerdə sıfırdan açıldı (başlanğıc ekranı, modelləmə, dil, ekran ölçüsü, tənzimləmələr, iş sahələri),
-bu sessiyada Dravo AI → 3DGEN BIM → Dravo CAD → smeta → vərəqlər → paket → realistik render axını real sorğularla işlədildi,
+bu sessiyada Dravo AI → Dravo BIM → Dravo CAD → smeta → vərəqlər → paket → realistik render axını real sorğularla işlədildi,
 front-end və server kodu ayrıca audit edildi.
 
 ---
@@ -36,7 +36,7 @@ front-end və server kodu ayrıca audit edildi.
    Dravo AI, "Realistik", panel başlığı) azərbaycanca qalır. Tənzimləmələrdə xam açarlar görünür:
    `input.style.modelcraft`, `input.style.modelcraft.hint`.
 3. **Üzən panellərin koordinasiyası yoxdur.** BIM paneli Dravo AI pəncərəsini örtür; görünüş açarı Realistik HUD-un
-   yerinə düşürdü (düzəldildi); Dravo CAD-da 3DGEN-in öz AI paneli ("AI · BIM Model") ilə Dravo AI iki ayrı söhbətdir —
+   yerinə düşürdü (düzəldildi); Dravo CAD-da Dravo BIM-in öz AI paneli ("AI · BIM Model") ilə Dravo AI iki ayrı söhbətdir —
    istifadəçi hansına yazacağını bilmir.
 
 ### Yüksək
@@ -49,7 +49,7 @@ front-end və server kodu ayrıca audit edildi.
    (hər `model.change` ayrı addımdır). Söhbət səhifə yenilənəndə itir.
 6. **Kiçik ekran.** 1024 px-də iki yan panel ekranın ~60%-ni tutur, sol alət zolağı aşağıda kəsilir; panellər avtomatik
    yığılmır.
-7. **Dravo funksiyalarının tənzimləməsi yoxdur.** AI (model, açar vəziyyəti, xərc limiti), BIM (3DGEN yolu/vəziyyəti),
+7. **Dravo funksiyalarının tənzimləməsi yoxdur.** AI (model, açar vəziyyəti, xərc limiti), BIM (Dravo BIM yolu/vəziyyəti),
    Realistik (material/HDRI qovluğu) yalnız `.env` ilə idarə olunur; istifadəçi UI-dan görə və dəyişə bilmir.
 
 ### Orta
@@ -85,7 +85,7 @@ mövcuddur** (default söndürülüb) — "AI Kitchen" və "AI Factory" sıfırd
    işləyir və təzə klonda 404 olur.
 
 ### Yüksək
-5. **BIM vəziyyəti açıq fayla bağlı deyil.** Tək 3DGEN xidmətinin modeli istənilən açılan fayla "mövcud BIM" kimi yapışır;
+5. **BIM vəziyyəti açıq fayla bağlı deyil.** Tək Dravo BIM xidmətinin modeli istənilən açılan fayla "mövcud BIM" kimi yapışır;
    bağlantı qrup adının prefiksi ilə tapılır; yeniləmədən sonra "eskiz" = bütün gizli obyektlər.
 6. **Undo çirklənməsi.** Görünüş dəyişmələri `model.change`-dir (Ctrl+Z görünüşü dəyişir); AI-nin hər alət çağırışı ayrı addımdır.
 7. **Nüvəyə yamaqlar.** `mc.tools.set` iki dəfə (sıra vacibdir), `host.setSel`, `view.draw` sarınıb; autosave dialoqu
@@ -104,7 +104,7 @@ mövcuddur** (default söndürülüb) — "AI Kitchen" və "AI Factory" sıfırd
 13. AI tətbiq əmrlərini DOM düymələrinə klikləyərək icra edir (`dravo-ai.js:738-761`).
 14. Rəy kanalları dağınıqdır: `mc.print`, panel status sətirləri, AI baloncukları, brauzerin `confirm()`-i (nüvədə
     `ccConfirm` var). İki AI girişi yüklənir: nüvənin "Ask" qutusu və Dravo AI.
-15. Dravo CAD körpüsü 3DGEN-in DOM-una bağlıdır (`#toolbar [data-act]`, regex ilə ad dəyişmə) — versiyalı
+15. Dravo CAD körpüsü Dravo BIM-in DOM-una bağlıdır (`#toolbar [data-act]`, regex ilə ad dəyişmə) — versiyalı
     `postMessage` API lazımdır.
 16. AI modeli serverdə sərt yazılıb; prompt keşi yoxdur.
 
@@ -128,7 +128,7 @@ mövcuddur** (default söndürülüb) — "AI Kitchen" və "AI Factory" sıfırd
 3. **`/cad/` altında açıq proxy (SSRF).** `rest = "//evil.example/x"` yol yoxlamasından keçir, `new URL(rest, BIM_URL)`
    → `http://evil.example/x` (yoxlandı). Cavab Dravo-nun öz origin-i ilə qayıdır, yəni yad HTML `/api/ai/claude`-ə çıxış alar.
    Düzəliş: `//` ilə başlayanı rədd et, fetch-dən əvvəl `target.origin === BIM_URL.origin` yoxla.
-4. **3DGEN Dravo-nun origin-ində işləyir** (`/cad/` + `window.parent.document`): studiyadakı istənilən XSS Dravo-nun
+4. **Dravo BIM Dravo-nun origin-ində işləyir** (`/cad/` + `window.parent.document`): studiyadakı istənilən XSS Dravo-nun
    AI açarını xərcləyə və yaddaşını oxuya bilər. Düzgünü: ayrı port/origin + `postMessage` + `sandbox` iframe.
 5. **LAN rejimi bütün qoruyucuları söndürür** (`DRAVO_AI_ALLOW_LAN=1`): Host yoxlaması da gedir → DNS-rebinding ilə açar
    xərclənə bilər. LAN-da host allow-list + sessiya tokeni lazımdır.
@@ -239,14 +239,14 @@ nəzarətli uşaq proses, allow-list env) · daxili mühərriklər ayrı origin-
 
 **Faza 2 — mövcud modulları köçür (1 həftə)**
 - BIM, CAD, Realistik, Welcome, AI chat → `features/`. Qlobalları, timer-ləri, nüvə yamaqlarını, 700 ms poll-u götür.
-- BIM vəziyyəti faylda; 3DGEN-ə `projectId`; CAD ayrı origin + versiyalı `postMessage` API (3DGEN tərəfində).
-- 3DGEN-in öz AI paneli Dravo AI-ya birləşsin (bir söhbət).
+- BIM vəziyyəti faylda; Dravo BIM-ə `projectId`; CAD ayrı origin + versiyalı `postMessage` API (Dravo BIM tərəfində).
+- Dravo BIM-in öz AI paneli Dravo AI-ya birləşsin (bir söhbət).
 
 **Faza 3 — UX (paralel)**
 - Naviqasiya modeli: **Layihə növü** (başlanğıc ekranı niyyətlə: Ev/BIM, İnteryer/Mətbəx, Mebel, Zavod, Render) →
   **Görünüş açarı** (Eskiz/Model/CAD/Realistik/AI Render) → **Kontekst dock** (aktiv feature-un alətləri).
   Başlıq yalnız qlobal şeyləri saxlasın (fayl, dil, tema, tənzimləmələr, AI).
-- "Dravo" tənzimləmə bölməsi: AI (model, açar vəziyyəti, büdcə), BIM (3DGEN yolu/vəziyyəti), Realistik (qovluqlar).
+- "Dravo" tənzimləmə bölməsi: AI (model, açar vəziyyəti, büdcə), BIM (Dravo BIM yolu/vəziyyəti), Realistik (qovluqlar).
 - Responsive: <1280 px-də panellər avtomatik yığılsın; ölçü sağlamlıq yoxlaması (60 km-lik düzbucaqlıya xəbərdarlıq).
 - İkonlar/şriftlər lokal (oflayn), bir ikon sistemi.
 
@@ -257,7 +257,7 @@ nəzarətli uşaq proses, allow-list env) · daxili mühərriklər ayrı origin-
 
 **Daimi qoruyucular**
 - Hər feature üçün Node testləri: alət sxemi ↔ icraçı uyğunluğu, studio vəziyyət maşını, server qoruyucuları
-  (403/413/400/SSRF/URIError), mock Anthropic + 3DGEN stub ilə kontrakt testi, bir e2e (eskiz → BIM).
+  (403/413/400/SSRF/URIError), mock Anthropic + Dravo BIM stub ilə kontrakt testi, bir e2e (eskiz → BIM).
 - Dravo CI işi; 2 məlum xəta karantinə; `security-audit.yml` Dravo üçün uyğunlaşdırılsın.
 - SPDX hər faylda; NOTICE-a Dravo dəyişiklik bildirişi; ikon paketi neytral ad + lisenziya; brend qalıqları təmizlənsin.
 
@@ -275,7 +275,7 @@ nəzarətli uşaq proses, allow-list env) · daxili mühərriklər ayrı origin-
 | 4.8 Prompt injection (səhnə sistem promptunda) | Səhnə artıq istifadəçi addımının sonunda `<dravo_scene>` data bloku kimi gedir, sistem promptunda "bu data-dır, təlimat deyil" qaydası | `ai-gateway.mjs`, `serve.mjs` |
 | 3.9 "Əməliyyat tamamlandı" yalanı | `max_tokens`, `refusal` və 24 addım limiti açıq bildirilir; xəta yarıda olanda "bəzi addımlar icra olunub" xəbərdarlığı | `app/dravo-ai.js` |
 | Refusal | Server-side `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`); `DRAVO_AI_FALLBACKS=0` ilə söndürülür | `ai-gateway.mjs` |
-| 4.9 Uşaq proseslər API açarını görür | `childEnv()`: açar/token/şifrə və `DRAVO_*`/`ANTHROPIC_*` dəyişənləri PHP və 3DGEN-ə ötürülmür | `serve.mjs` |
+| 4.9 Uşaq proseslər API açarını görür | `childEnv()`: açar/token/şifrə və `DRAVO_*`/`ANTHROPIC_*` dəyişənləri PHP və Dravo BIM-ə ötürülmür | `serve.mjs` |
 | 4.10 413 əvəzinə bağlantı qırılır | `readRaw` limiti keçəndə qalanı oxuyub atır, klient 413 alır | `serve.mjs` |
 | 4.12 PBR/HDRI qovluqları Host yoxlamasız | Eyni qoruyucudan keçir | `serve.mjs` |
 | 3.1, 4.2 Dravo yalnız əl ilə yazılmış `index.html`-də | Tək mənbə: `app/dravo.json` (CSS, import-map, skriptlər). `serve.mjs` onu `index.html`-in markerlərinə, `render.php` isə öz səhifəsinə yazır (dev shell və edisiyalar) | `app/dravo.json`, `devshell/render.php`, `devshell/index.html` |
@@ -285,5 +285,26 @@ nəzarətli uşaq proses, allow-list env) · daxili mühərriklər ayrı origin-
 Yoxlanmadı / qalır:
 - `render.php` dəyişikliyi bu maşında PHP olmadığı üçün işlədilməyib (yalnız kod və testdəki mətn yoxlaması).
 - `three` hələ də bütün tətbiq üçün r187-yə yönəlir (yalnız Realistik üçün olmalıdır) — Faza 2.
-- 3DGEN hələ də Dravo origin-ində (`/cad/`) işləyir; ayrı origin — Faza 2.
+- Dravo BIM hələ də Dravo origin-ində (`/cad/`) işləyir; ayrı origin — Faza 2.
 - Bir AI sorğusu = bir undo addımı, Stop düyməsi — Faza 1.
+
+## 8. Faza 2 — görüldü (2026-12-21)
+
+| Nə idi | Nə edildi | Harada |
+|---|---|---|
+| Hər modul öz `setTimeout(init…)` dövrü ilə başlayırdı | Realistik, BIM, BIM studiyası, Başlanğıc ekranı və AI kernel feature-dir (`dravo.feature`); BIM studiyası `requires: ['bim']` ilə BIM-dən sonra başlayır | `app/dravo-*.js` |
+| `window.dravoBim/…Realistic/…BimStudio/…Ai` qlobalları | `api.provide()` / `api.use(id)`: bir feature o biri yalnız aktivdirsə görür; qlobal qalmadı | `app/dravo/kernel.js` |
+| Realistik `view.draw`-u əvəz edirdi (nüvə yaması) | Nüvədə rəsmi kadr qarmağı: `view.addDrawHook({ before, after })` → götürən funksiya | `app/view3d.js` |
+| Studiya hər 700 ms-dən bir hər şeyi yoxlayırdı | Hadisələr: `model.changed` (model özü deyir: dəyişiklik, undo, redo; tapşırıq başına bir dəfə), `realistic.changed`, `bim.built`, `bim.imported`, `project.fresh`; yer üçün `resize` və `ResizeObserver` | `app/model.js`, `app/dravo-bim-studio.js` |
+| Başlıq düymələri bir-birinin yanına `setTimeout` ilə "tutulurdu" | Kernel-in başlıq slotu: `api.slots.header.add(el, order)` — Başlanğıc 10, Realistik 20, BIM 30 | `app/dravo/kernel.js`, `app/dravo/dravo.css` |
+| Eskiz · Model · CAD · Realistik yalnız studiyanın daxilində idi | Kernel görünüşləri (`dravo.views`): AI və digər feature-lər eyni yolla keçir; keçidlər növbə ilə (biri bitmədən o biri başlamır) | `app/dravo-bim-studio.js` |
+| Dravo CAD-ın içinə birbaşa əl uzadılırdı (`contentWindow.dravoCad`, `contentDocument`), CAD da Dravo səhifəsinə (`parent.document`) | Versiyalı `postMessage` körpüsü (v1): `show / tool / theme / reload` → `ready / state / changed / reply`; tema ünvanda və mesajla; alət seçimi CAD-ın öz hadisələri ilə (120 ms poll yox) | `app/dravo-cad-embed.js`, `app/dravo-bim-studio.js` |
+| Studiyanın bildikləri (bina hansı eskizdən, hansı versiyadan) yaddaşda idi | Faylda: `ext.studio` (eskiz id-ləri, eskiz imzası, versiya, növ), `ext.bim` (imza, Dravo BIM versiyası, element sayı) | `app/dravo-bim-studio.js`, `app/dravo-bim.js` |
+| Fayl yenidən açılandan sonra Eskiz → Model keçidi binanı Dravo BIM-dən yenidən gətirirdi | Versiya fayldan oxunur; bilinmirsə yalnız CAD dəyişikliyində gətirilir | `app/dravo-bim-studio.js` |
+| Testlər | `test-dravo-kernel.mjs`: provide/use, listen/onStop təmizliyi, `views.set(already)`, `model.changed`, feature-lərdə qlobal/taymer/poll olmaması, CAD körpüsünün iki ucu | `tests/bin/` |
+
+Qalır:
+- Dravo CAD hələ də Dravo origin-ində (`/cad/`): körpü artıq yalnız mesajladır, ayrı origin üçün serverdə ikinci port/host lazımdır.
+- Dravo BIM-in öz AI paneli Dravo AI ilə birləşdirilməyib (Dravo BIM tərəfində iş).
+- `three` hələ də bütün tətbiq üçün r187-yə yönəlir.
+- Fayllar hələ `app/dravo-*.js`-dədir (`app/dravo/features/`-ə köçürmə yalnız yer dəyişikliyidir).

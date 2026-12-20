@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { dravo } from './dravo/kernel.js';
 
 const PBR_BASE = '/assets/dravo-pbr';
 const OIDN_WEIGHTS_URL = '/assets/dravo-rt/oidn/rt_hdr_alb_nrm.tza';
@@ -547,13 +548,8 @@ class DravoPathTracer {
 /* ============================================================================
  * Main Dravo Realistic Studio Controller
  * ============================================================================ */
-function initDravoRealistic() {
-  const mc = window.modelcraft;
-  if (!mc || !mc.view || !mc.model || !mc.cam) {
-    setTimeout(initDravoRealistic, 180);
-    return;
-  }
-  if (window.dravoRealistic) return;
+function activateRealistic(api) {
+  const mc = api.mc;
 
   const view = mc.view;
   const state = {
@@ -730,11 +726,11 @@ function initDravoRealistic() {
     view.hemi.intensity = p.hemiIntensity;
   }
 
-  // Hook into View3D.draw() so every frame keeps Realistic Sky, Ground, Natural Lighting & PBR materials active
-  const origDraw = view.draw.bind(view);
+  // Every frame keeps the realistic sky, ground, light and PBR materials on (the view's own draw hook, not a replaced draw())
   let lastCamSig = '';
   let lastModelVer = -1;
-  view.draw = function (...args) {
+  api.onStop(view.addDrawHook({ before: beforeFrame, after: afterFrame }));
+  function beforeFrame() {
     if (state.enabled) {
       skyDome.visible = true;
       realGround.visible = true;
@@ -744,8 +740,8 @@ function initDravoRealistic() {
       skyDome.visible = false;
       realGround.visible = false;
     }
-    const res = origDraw(...args);
-
+  }
+  function afterFrame() {
     // Sync camera & edits to WebGPU Path Tracer if active
     if (state.enabled && state.rayTracing && state.pt) {
       const camSig = JSON.stringify(mc.cam.toJSON());
@@ -768,8 +764,7 @@ function initDravoRealistic() {
         }, 160);
       }
     }
-    return res;
-  };
+  }
 
   function pausePtAndRebuild() {
     if (!state.pt) return;
@@ -845,12 +840,14 @@ function initDravoRealistic() {
       savedToneMapping = view.renderer.toneMapping;
       savedExposure = view.renderer.toneMappingExposure;
     }
+    const was = state.enabled;
     state.enabled = true;
     document.documentElement.classList.add('sg-realistic-on');
     applyGroundPreset(ground);
     applySkyPreset(sky);
     hud.hidden = false;
     view.invalidate();
+    if (!was) api.bus.emit('realistic.changed', { on: true });   // after the bar is shown: what sits under it moves
     if (rayTracing) {
       hasWebGPU().then((ok) => {
         state.webgpuSupported = ok;
@@ -872,6 +869,7 @@ function initDravoRealistic() {
   }
 
   function disableRealistic() {
+    const was = state.enabled;
     state.enabled = false;
     state.rayTracing = false;
     state.pt?.stop();
@@ -894,6 +892,7 @@ function initDravoRealistic() {
     view.invalidate();
     hud.hidden = true;
     updateHudState();
+    if (was) api.bus.emit('realistic.changed', { on: false });
   }
 
   // Apply a Polyhaven 1K PBR material from sketch-render-ai library
@@ -932,11 +931,7 @@ function initDravoRealistic() {
   toggleBtn.dataset.rtToggle = '1';
   toggleBtn.title = 'Realistik Vizuallaşdırma (WebGPU PBR & Ray Tracing)';
   toggleBtn.innerHTML = `<i class="ti ti-sparkles"></i><span>Realistik</span>`;
-  if (header) {
-    const homeBtn = header.querySelector('[data-wl-home]');
-    if (homeBtn && homeBtn.parentNode) homeBtn.parentNode.insertBefore(toggleBtn, homeBtn.nextSibling);
-    else header.appendChild(toggleBtn);
-  }
+  if (header) api.onStop(api.slots.header.add(toggleBtn, 20));
   toggleBtn.addEventListener('click', () => {
     if (state.enabled) disableRealistic();
     else enableRealistic({ sky: state.skyKey, ground: state.groundId, rayTracing: true });
@@ -981,6 +976,7 @@ function initDravoRealistic() {
     </div>
   `;
   document.body.appendChild(hud);
+  api.onStop(() => hud.remove());
 
   const statusEl = hud.querySelector('[data-rt-status]');
   const ptBtn = hud.querySelector('[data-rt-pt-btn]');
@@ -1115,20 +1111,25 @@ function initDravoRealistic() {
     updateHudState();
   });
 
-  // Expose public API for Welcome Modal & other modules
-  window.dravoRealistic = {
+  // what the other features use: api.use('realistic') (the welcome screen, the BIM studio, the AI)
+  api.provide({
     enable: enableRealistic,
     disable: disableRealistic,
     setSky: applySkyPreset,
     setGround: applyGroundPreset,
     isEnabled: () => state.enabled,
     isTracing: () => state.rayTracing,
+    /** Where the realistic bar is on screen (null while it is hidden): what sits under it moves down. */
+    hudBox: () => (hud.hidden || !hud.getClientRects().length ? null : hud.getBoundingClientRect()),   // fixed: no offsetParent
     state,
+  });
+  return () => {
+    if (state.enabled) disableRealistic();
+    clearTimeout(state.ptTimer);
+    try { state.pt?.dispose?.(); } catch {}
+    view.scene.remove(skyDome, realGround);
+    view.invalidate();
   };
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => setTimeout(initDravoRealistic, 260));
-} else {
-  setTimeout(initDravoRealistic, 260);
-}
+dravo.feature({ id: 'realistic', activate: activateRealistic });

@@ -109,7 +109,7 @@ async function fetchVendor(v, file) {
 
 /**
  * The environment a child process gets: this one without secrets (API keys, tokens, passwords) and without Dravo's own
- * settings, so PHP or the 3DGEN studio never sees the Claude key; `extra` is added on top.
+ * settings, so PHP or the Dravo BIM engine never sees the Claude key; `extra` is added on top.
  */
 export function childEnv(extra = {}, env = process.env) {
   const secret = /(^|_)(API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)($|_)|^ANTHROPIC_|^DRAVO_/i;
@@ -286,7 +286,7 @@ function readJsonBody(req, limit = 512 * 1024) {
   });
 }
 
-// ---- Dravo BIM: the 3DGEN studio (3dgen-ai) as a local service behind /api/bim/* (docs/plans/dravo-bim-plan.md) ----
+// ---- Dravo BIM: the BIM engine (its code: the 3dgen-ai folder) as a local service behind /api/bim/* (docs/plans/dravo-bim-plan.md) ----
 // The studio binds 127.0.0.1 and refuses requests a page of another site sends, so the browser reaches it through here.
 const BIM_URL = new URL(process.env.DRAVO_BIM_URL || 'http://127.0.0.1:8080');
 const BIM_DIR = process.env.DRAVO_BIM_DIR ? path.resolve(process.env.DRAVO_BIM_DIR) : '';
@@ -336,7 +336,7 @@ function bimRefusal(req) {
   return guardRefusal(req, { what: 'BIM', origin: 'writes', navigate: true });
 }
 
-// ---- Dravo CAD: the 3DGEN studio page itself, same-origin under /cad/ (an iframe in Dravo) ----
+// ---- Dravo CAD: the BIM engine's drawing studio page itself, same-origin under /cad/ (an iframe in Dravo) ----
 // Its own absolute requests (/api/…, /vendor/…, /logos/…) are told apart by their Referer (a page under /cad/), so the
 // studio runs unchanged. The HTML gets the Dravo CAD look and name (app/dravo-cad-embed.{css,js}, inlined).
 
@@ -393,7 +393,7 @@ async function proxyCad(req, res, u, rest) {
   if (u.pathname === '/cad') { req.resume(); res.writeHead(302, { Location: '/cad/' + u.search }); return res.end(); }
   const target = /^\/[\w./@%+-]*$/.test(rest) ? studioUrl(rest, u.search) : null;
   if (!target) { req.resume(); return fail(400, 'Bad path'); }
-  if (!(await ensureBim())) { req.resume(); return fail(503, 'Dravo CAD: the 3DGEN studio did not start (set DRAVO_BIM_DIR in .env)'); }
+  if (!(await ensureBim())) { req.resume(); return fail(503, 'Dravo CAD: Dravo BIM did not start (set DRAVO_BIM_DIR in .env)'); }
   let body;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     try { body = await readRaw(req); } catch (e) { return fail(e.status || 400, e.message); }
@@ -416,7 +416,7 @@ async function proxyCad(req, res, u, rest) {
     res.writeHead(r.status, { ...head, 'Content-Length': buf.length });
     res.end(req.method === 'HEAD' ? undefined : buf);
   } catch (e) {
-    if (!res.headersSent) fail(502, 'Dravo CAD: the 3DGEN studio did not answer: ' + (e.message || e));
+    if (!res.headersSent) fail(502, 'Dravo CAD: Dravo BIM did not answer: ' + (e.message || e));
   }
 }
 
@@ -437,7 +437,7 @@ async function proxyBim(req, res, u) {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') { req.resume(); return fail(405, 'GET or POST only'); }
   if (!(await ensureBim())) {
     req.resume();
-    return fail(503, BIM_DIR ? 'The 3DGEN studio did not start (see the server log)' : 'The 3DGEN studio is not running: start it, or set DRAVO_BIM_DIR in .env');
+    return fail(503, BIM_DIR ? 'Dravo BIM did not start (see the server log)' : 'Dravo BIM is not running: start it, or set DRAVO_BIM_DIR in .env');
   }
   let body;
   if (req.method === 'POST') {
@@ -456,7 +456,7 @@ async function proxyBim(req, res, u) {
     res.writeHead(r.status, { ...head, 'Content-Length': buf.length });
     res.end(buf);
   } catch (e) {
-    if (!res.headersSent) fail(502, 'The 3DGEN studio did not answer: ' + (e.message || e));
+    if (!res.headersSent) fail(502, 'Dravo BIM did not answer: ' + (e.message || e));
   }
 }
 

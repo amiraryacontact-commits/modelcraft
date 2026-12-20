@@ -1154,8 +1154,15 @@ float ccInk(float kind, vec2 q) {
       if (grow) r.setSize(this.w, this.h, false); else r.setViewport(0, 0, this.w, this.h);
     }
   }
+  /** Dravo: work of a feature around each frame, without replacing draw(): `{ before(), after() }` → a function that takes it away. */
+  addDrawHook(h) {
+    (this.drawHooks ||= new Set()).add(h);
+    this.invalidate?.();
+    return () => { this.drawHooks.delete(h); this.invalidate?.(); };
+  }
   draw() {
     const t0 = this.onFrame ? performance.now() : 0;   // 0.13 MW.117: the Speed meter's hook; unset = one check
+    if (this.drawHooks?.size) for (const h of this.drawHooks) h.before?.();
     const u = this.ui();
     this.softCheck?.();   // 0.14 MW.237: the Soften preview follows a model that changed under it
     const key = this.model.version + '|' + u.path.join('/') + '|' + JSON.stringify(this.style) + '|' + u.sel.map((s) => s.t + s.id).join(',') + '|' + this.c.bg + '|' + !!u.present + '|' + !!u.hideRest + '|' + !!u.showHidden + '|' + !!u.softDashed + '|' + (this.softRev || 0) + '|' + (this.seeCut?.sig || '');
@@ -1180,6 +1187,7 @@ float ccInk(float kind, vec2 q) {
       ? this.lod?.apply((def) => (!!this.meshEditState && (def.mesh === this.meshEditState.mesh || def.shown === this.meshEditState.mesh)) || this.uvPreview?.defId === def.id) : null;
     try { this.drawScene(tc); } finally { lodBack?.(); }
     this.drawOverlay(u);
+    if (this.drawHooks?.size) for (const h of this.drawHooks) h.after?.();
     this.onFrame?.(t0, performance.now());
   }
 

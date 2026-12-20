@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * test-dravo-server.mjs — the dev server's Dravo routes and the AI gateway, offline (no 3DGEN, no Claude API calls):
+ * test-dravo-server.mjs — the dev server's Dravo routes and the AI gateway, offline (no Dravo BIM engine, no Claude API calls):
  * the shared guard, the studio URL check (no open proxy), the CAD routing, child-process environments, the page's Dravo
  * layer from app/dravo.json, a malformed URL, and the gateway's request shape, retries, errors and replies.
  *   node bin/test-dravo-server.mjs [--verbose]

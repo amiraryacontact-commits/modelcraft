@@ -2,7 +2,7 @@
 /**
  * dravo/bim-editable.js — the BIM building as the same kind of geometry as the sketch, so every tool works on it.
  *
- * 3DGEN sends the building as glTF: every element (wall, slab, column, window…) a triangle mesh, under Project › Building ›
+ * The Dravo BIM engine sends the building as glTF: every element (wall, slab, column, window…) a triangle mesh, under Project › Building ›
  * storey. Meshes are not push/pull geometry: Line, Push/Pull, Offset, Follow Me and the face tools do not work inside them.
  *
  *   makeEditable(model, def)   inside model.change(): the wrapper groups with one child (Project, Building) are lifted

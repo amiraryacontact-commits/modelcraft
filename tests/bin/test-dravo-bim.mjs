@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * test-dravo-bim.mjs — Dravo's sketch as a 3DGEN concept (dravo-bim-concept.js, docs/plans/dravo-bim-plan.md):
+ * test-dravo-bim.mjs — Dravo's sketch as a Dravo BIM concept (dravo-bim-concept.js, docs/plans/dravo-bim-plan.md):
  * storeys cut from the masses, footprints, a projection, room zones, doors, windows, columns, a flat sketch, the origin.
  *   node bin/test-dravo-bim.mjs [--verbose]
  */
@@ -38,7 +38,7 @@ const area = (P) => { let s = 0; for (let i = 0; i < P.length; i++) { const a = 
 
 section('roles');
 ok(C.roleOf('Qonaq otağı') === 'zone' && C.roleOf('Room 2') === 'zone' && C.roleOf('Qapı 1') === 'door' && C.roleOf('Pəncərə') === 'window'
-  && C.roleOf('Sütun') === 'column' && C.roleOf('BIM — 3DGEN') === 'bim' && C.roleOf('Kütlə') === 'mass' && C.roleOf('') === 'mass', 'names map to roles');
+  && C.roleOf('Sütun') === 'column' && C.roleOf('BIM — Dravo') === 'bim' && C.roleOf('BIM — 3DGEN') === 'bim' && C.roleOf('Kütlə') === 'mass' && C.roleOf('') === 'mass', 'names map to roles');
 
 section('an L-shaped house of two storeys');
 {
@@ -74,8 +74,8 @@ section('an L-shaped house of two storeys');
   const ev = [...model.root.insts].find(([, i]) => (i.name || model.def(i.def).name) === 'Ev')[0];
   const only = C.conceptFromModel(model, { iids: [ev], floorHeight: 3.2 });
   ok(only.concept.storeys.length === 2 && only.concept.storeys[0].extrusions.length === 0 && only.report.zones === 0, 'only the selection is read');
-  // a building Dravo imported from 3DGEN earlier is not read again
-  block(model, 'BIM — 3DGEN', rect(100, 50, 30, 30), 0, 20);
+  // a building Dravo BIM made earlier is not read again
+  block(model, 'BIM — Dravo', rect(100, 50, 30, 30), 0, 20);
   ok(C.conceptFromModel(model, { floorHeight: 3.2 }).concept.storeys.length === 2, 'a BIM group is skipped');
 }
 
@@ -98,7 +98,7 @@ section('nothing to build');
   ok(!C.orthogonal([[0, 0], [4, 0], [2, 3]]), 'a triangle is not orthogonal');
 }
 
-section('3DGEN drawings as SVG');
+section('Dravo BIM drawings as SVG');
 {
   const { drawingSvg } = await import(path.join(APP, 'dravo-bim.js'));
   const svg = drawingSvg({

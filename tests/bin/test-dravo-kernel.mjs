@@ -119,6 +119,90 @@ section('views');
   ok(threw, 'an unknown view is an error');
 }
 
+section('features offer each other an api, and clean up after themselves');
+{
+  const k = createKernel({ win: null, appReady: Promise.resolve(true), log: quiet });
+  const target = new EventTarget();
+  let heard = 0, stopped = 0;
+  k.feature({ id: 'realistic', activate(a) {
+    a.provide({ isOn: () => true });
+    a.listen(target, 'ping', () => heard++);
+    a.onStop(() => stopped++);
+  } });
+  let seen = null;
+  k.feature({ id: 'studio', requires: ['realistic'], activate(a) { seen = a.use('realistic'); a.onStop(() => stopped++); } });
+  await tick();
+  ok(seen?.isOn?.() === true && k.use('realistic') === seen, 'use(id) gives what that feature provided');
+  ok(k.use('nobody') === null, 'a feature that is not there is null');
+  target.dispatchEvent(new Event('ping'));
+  ok(heard === 1, 'listen() hears while the feature is on');
+  await k.stop('realistic');
+  target.dispatchEvent(new Event('ping'));
+  ok(heard === 1 && stopped === 2, 'stopping takes its listeners away and runs onStop, the dependent one first', { heard, stopped });
+  ok(k.use('realistic') === null && k.state('studio') === 'off', 'a stopped feature offers nothing');
+  let undone = 0;
+  k.feature({ id: 'broken', activate(a) { a.onStop(() => undone++); throw new Error('boom'); } });
+  await tick();
+  ok(k.state('broken') === 'failed' && undone === 1, 'a feature that fails to start undoes what it set up');
+}
+
+section('views: an owner says where it is');
+{
+  const k = createKernel({ win: null, appReady: Promise.resolve(true), log: quiet });
+  let entered = 0;
+  k.views.register({ id: 'model', enter: () => entered++ });
+  await k.views.set('model', { already: true });
+  ok(k.views.current() === 'model' && entered === 0, '{ already: true } sets current() without entering');
+}
+
+section('model.changed: from the model, through the kernel');
+{
+  const m = new Model();
+  const win = new EventTarget();
+  win.modelcraft = { model: m };
+  const k = createKernel({ win, appReady: Promise.resolve(true), log: quiet });
+  let n = 0;
+  k.bus.on('model.changed', () => n++);
+  const hadDispatch = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (e) => win.dispatchEvent(e);   // the page's window, here
+  try {
+    m.change('a', (mm) => { mm.root.verts.set(1, [0, 0, 0]); });
+    m.change('b', (mm) => { mm.root.verts.set(2, [1, 0, 0]); });
+    await tick();
+    ok(n === 1, 'two steps in one task are one event', n);
+    m.change('nothing', () => {}); await tick();
+    ok(n === 1, 'a change that makes no undo step is not heard', n);
+    m.undo(); await tick();
+    m.redo(); await tick();
+    ok(n === 3, 'undo and redo are heard too', n);
+    const other = new Model();
+    other.change('elsewhere', (mm) => { mm.root.verts.set(1, [0, 0, 0]); }); await tick();
+    ok(n === 3, "another model's change (a scratch model) is not the app's", n);
+  } finally {
+    if (hadDispatch) globalThis.dispatchEvent = hadDispatch; else delete globalThis.dispatchEvent;
+  }
+}
+
+section('the Dravo features: no globals, no start-up timers, no polling, no reaching into Dravo CAD');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const files = ['app/dravo-realistic.js', 'app/dravo-bim.js', 'app/dravo-bim-studio.js', 'app/dravo-welcome.js', 'app/dravo-ai.js'];
+  for (const p of files) {
+    const src = read(p);
+    ok(/dravo\.feature\(\{\s*id: '[a-z-]+'/.test(src), `${p} is a kernel feature`);
+    ok(!/window\.dravo(Bim|BimStudio|Realistic|Ai)\b/.test(src), `${p} sets and reads no window.dravo… global`);
+    ok(!/setInterval\(/.test(src) && !/setTimeout\(init/.test(src), `${p} has no polling and no start-up timer`);
+  }
+  ok(!/view\.draw = /.test(read('app/dravo-realistic.js')), 'Realistik does not replace the view\'s draw() (it uses its draw hook)');
+  const studio = read('app/dravo-bim-studio.js'), embed = read('app/dravo-cad-embed.js');
+  ok(!/contentDocument|contentWindow\.(dravoCad|document|location)/.test(studio), 'the studio does not reach into the Dravo CAD page');
+  ok(!/parent\.document|parent\.MutationObserver/.test(embed), 'the Dravo CAD page does not reach into the Dravo page');
+  const proto = (src) => Number(/(?:CAD_PROTO|PROTO) = (\d+)/.exec(src)?.[1]);
+  ok(proto(studio) === 1 && proto(embed) === 1, 'both ends of the Dravo CAD bridge speak version 1');
+  for (const cmd of ['show', 'tool', 'theme', 'reload']) ok(embed.includes(`d.cmd === '${cmd}'`) && studio.includes(`cmd: '${cmd}'`), `the bridge's "${cmd}" is sent and handled`);
+  for (const type of ['ready', 'state', 'changed', 'reply']) ok(embed.includes(`type: '${type}'`) && studio.includes(`d.type === '${type}'`), `the bridge's "${type}" is sent and handled`);
+}
+
 section('project data: in the file, outside undo');
 {
   ok(Object.keys(cleanExt({ 'ai-chat': { a: 1 }, Bad: 1, ['x'.repeat(41)]: 1, fn: () => 1, ...JSON.parse('{"__proto__": {"x": 1}}') })).join() === 'ai-chat', 'only lower-case ids and JSON values', cleanExt({ 'ai-chat': { a: 1 }, Bad: 1, fn: () => 1 }));
@@ -195,7 +279,7 @@ section('the BIM building as editable geometry');
   const m = new Model();
   let top, storey, wallIid, built;
   m.change('import', (mm) => {
-    top = mm.newDef('group', 'BIM — 3DGEN');
+    top = mm.newDef('group', 'BIM — Dravo');
     const proj = mm.newDef('group', 'Project'), bld = mm.newDef('group', 'Building');
     storey = mm.newDef('group', '1-ci mərtəbə');
     const wall = meshDef(mm, box(4, 0.3, 3), 'Divar');
@@ -229,6 +313,24 @@ section('the BIM building as editable geometry');
   ok(BE.bimSignature(m, top) !== sig, 'moving a part inside changes it');
   m.undo();
   ok(BE.bimSignature(m, m.defs.get(top.id)) === sig, 'undo brings it back');
+}
+
+section('one name: Dravo');
+{
+  const { dravoName, dravoNames } = await imp('app/dravo/brand.js');
+  ok(dravoName('3DGEN memarı: hazır · 3DGEN.studio') === 'Dravo BIM memarı: hazır · Dravo CAD', "the engine's own words come under Dravo's name");
+  const r = dravoNames({ ok: true, reply: '3DGEN built it', list: ['3dgen'], n: 2, 'key-3DGEN': 1 });
+  ok(r.reply === 'Dravo BIM built it' && r.list[0] === 'Dravo BIM' && r.n === 2 && 'key-3DGEN' in r, 'every string in a tool result, keys left alone');
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const userFacing = ['app/dravo-bim.js', 'app/dravo-bim-studio.js', 'app/dravo-ai.js', 'app/dravo/ai/bim-tools.js', 'app/dravo/ai/model-tools.js',
+    ...['az', 'en', 'ru', 'tr'].map((l) => `app/dravo/lang/${l}.json`)];
+  for (const p of userFacing) {
+    // what may still say it: the pattern that knows an old file's building ("BIM — 3DGEN") and comments about it
+    const lines = read(p).split('\n').filter((l) => /3DGEN/i.test(l) && !/isBimName|BIM — \(Dravo\|3DGEN\)|before the rename/.test(l));
+    ok(!lines.length, `${p} says Dravo, not 3DGEN`, lines[0]);
+  }
+  const C = await imp('app/dravo-bim-concept.js');
+  ok(C.roleOf('BIM — Dravo') === 'bim' && C.roleOf('BIM — 3DGEN') === 'bim', "the building's group is known by its new name and in older files by the old one");
 }
 
 section("Dravo's language files");
