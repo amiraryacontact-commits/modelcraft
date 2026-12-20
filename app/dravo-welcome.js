@@ -10,8 +10,12 @@
  */
 import { dravo } from './dravo/kernel.js';
 import { REGIONS, regionFor, unitFor, regionTerms } from './dravo/regions.js';
+import { DRAVO_MARK } from './dravo/loader.js';
 
 const RECENT_KEY = 'dravo-recent-projects-v1';
+/** The Dravo mark (dravo/loader.js's), in the current colour, w pixels wide. */
+const MARK_PATH = /\sd="([^"]+)"/.exec(DRAVO_MARK)?.[1] || '';
+const MARK = (w) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="3350 1600 4910 3500" width="${w}" height="${Math.round(w * 0.713)}"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="${MARK_PATH}"/></svg>`;
 const MAX_RECENT = 6;
 
 /** The kinds of project. after(api): what opens once the units and the light are set. */
@@ -32,28 +36,37 @@ const KINDS = [
     unit: 'mm',
     shadows: false,
     title: 'İnteryer / Mətbəx',
-    subtitle: 'Otaq və mətbəx: divarlar boyu şkaflar, kəsim siyahısı, çertyoj və qiymət',
+    subtitle: 'Dravo Kitchen: mətbəx layihəsi, modullar, istehsal siyahısı, çertyoj və qiymət',
     badge: 'mm',
     icon: 'ti-tools-kitchen-2',
     preview: 'linear-gradient(135deg, #f5f6f8 0%, #e5e8ee 100%)',
-    addons: ['cabinetcraft'],
+    // Dravo Kitchen when Dravo Factory is set up on this server; else the cabinet add-on, as before
+    after: async (api) => {
+      const F = api.use('factory');
+      if (F && (await F.available())) return F.open('kitchen');
+      window.ccAddons?.loader?.setEnabled?.('cabinetcraft', true);
+    },
   },
   {
     id: 'furniture',
     unit: 'mm',
     shadows: false,
     title: 'Mebel',
-    subtitle: 'Dəqiq hissələr, birləşmələr və ölçülü çertyojlar',
+    subtitle: 'Dravo Factory: qapı, pəncərə, fasad, pilləkən, mebel — istehsal, çertyoj, qiymət, sifariş',
     badge: 'mm',
     icon: 'ti-armchair',
     preview: 'linear-gradient(135deg, #f8f7f4 0%, #edeae3 100%)',
+    after: async (api) => {
+      const F = api.use('factory');
+      if (F && (await F.available())) return F.open('factory');
+    },
   },
   {
     id: 'factory',
     unit: 'm',
     shadows: true,
-    title: 'Zavod / Sex',
-    subtitle: 'Dəzgahların yerləşməsi, material axını və sexin canlı vəziyyəti',
+    title: 'Metal fabrik',
+    subtitle: 'Metal emalı: dəzgahlar, kəsim, qaynaq və boya xətti, material axını, sexin canlı vəziyyəti',
     badge: 'm',
     icon: 'ti-building-factory-2',
     preview: 'linear-gradient(135deg, #f1f3f2 0%, #dfe5e2 100%)',
@@ -63,15 +76,32 @@ const KINDS = [
     id: 'render',
     unit: 'mm',
     shadows: true,
-    realistic: true,
-    title: 'Render',
-    subtitle: 'Günəş, səma, PBR materiallar və ray tracing ilə təqdimat',
-    badge: 'PBR',
+    title: 'Render Studio',
+    subtitle: 'Dravo Render: model real dünyada (şəhər, meşə, dağ, dəniz), real-vaxt WebGPU və AI render',
+    badge: 'AI',
     icon: 'ti-sparkles',
     preview: 'linear-gradient(135deg, #2b2420 0%, #4b3126 55%, #d97757 100%)',
     darkCard: true,
+    // Dravo Render Studio (the model in a real world). Realistik stays the 3D model's own view (the view switch);
+    // only where Dravo Render is not set up on this server does this card turn it on instead
+    after: async (api) => {
+      await api.use('factory')?.available?.();
+      if (api.views.list().some((v) => v.id === 'renderstudio')) return api.views.set('renderstudio');
+      const R = api.use('realistic');
+      if (R) R.enable({ sky: 'daylight', ground: 'brushed_concrete_04', rayTracing: true });
+      api.notify('Dravo Render Studio bu serverdə quraşdırılmayıb: model Realistik görünüşdə açıldı.', { kind: 'warn', ms: 7000 });
+    },
   },
 ];
+/** The cards' line drawings (the Dravo Render start page's style): one stroke colour, drawn on a dark stage. */
+const ART = {
+  house: '<path d="M14 84h132M40 84V52l26-20 26 20v32M34 56l32-26 32 26M58 84V66h16v18M80 56h8v8h-8zM104 84V60h24v24M104 60l12-10 12 10M112 70h8v6h-8z"/><circle cx="132" cy="28" r="6"/><path d="M22 84c0-8 4-14 8-14s8 6 8 14"/>',
+  kitchen: '<path d="M14 84h132M24 84V58h70v26M94 84V58h30v26M24 58h100M30 66h26M62 66h26M100 66h18M24 30h70v16H24zM48 30v16M72 30v16M102 22h16l6 14h-28z"/><path d="M106 58v-6M118 58v-6"/><circle cx="140" cy="76" r="4"/><path d="M140 80v4M134 84h12"/>',
+  furniture: '<path d="M14 84h132M30 84V60c0-4 3-6 6-6h44c3 0 6 2 6 6v24M30 70h56M36 54v-12c0-4 3-6 6-6h32c3 0 6 2 6 6v12M100 84V24h34v60M104 28h26v52h-26zM124 54h2"/>',
+  factory: '<path d="M14 84h132M22 84V38h116v46M22 38l12-14h92l12 14M30 30h100M44 30v8M116 30v8M70 30v14M66 44h8M30 84V62h22v22M60 84V70l8-8h16v22M60 70h24M104 84V66h26v18M108 66V58h18v8"/><path d="M112 74h14M94 54l-4 6M98 56l-6 2M96 52l-2-5"/><circle cx="91" cy="60" r="1.5"/>',
+  render: '<path d="M14 80l66-18 66 18M80 62v22M38 70l42 14 42-14M58 52l22-8 22 8-22 8zM58 52v14l22 8 22-8V52M80 60v14"/><circle cx="128" cy="24" r="7"/><path d="M128 10v4M128 34v4M114 24h4M138 24h4"/>',
+};
+
 /** A blank project: only the settings above the cards. */
 const BLANK = { id: 'blank', unit: 'mm', shadows: false, title: 'Boş layihə' };
 /** The units the start screen offers ('auto': the kind's own, in the country's measuring system). */
@@ -124,41 +154,32 @@ function activateWelcome(api) {
   const backdrop = document.createElement('div');
   backdrop.className = 'sg-welcome-backdrop';
   backdrop.innerHTML = `
-    <div class="sg-welcome-modal sg-start-page" role="dialog" aria-modal="true" aria-label="Dravo — Başlanğıc">
-      <header class="sg-welcome-head sg-start-top">
-        <div class="sg-welcome-brand">
-          <span class="sg-welcome-logo" aria-hidden="true">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="3350 1600 4910 3500" width="24" height="17"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M3453.94 2744.83l2035.73 2055.08c49.29,179.89 1343.61,541.49 1369.56,-595.4l0.04 -154.65 0.37 -1175.28 810.71 1.04c-31.23,68.49 -433.23,450.67 -538.03,556.56 -173.16,174.97 -150.33,132.39 -144.02,481.35 64.48,-35.91 1135.5,-1107.18 1170.17,-1168.71 -158.35,-178.55 -354.72,-354.96 -527.34,-529.28 -579.56,-585.35 -419.67,-520.02 -839.48,-520.04l-2262.53 -0.28c-54.31,-0.02 -469.28,442.99 -538.59,510.92 -179.78,176.2 -368.02,355.89 -536.59,538.68zm1788 -114.69c376.17,-27.11 426.83,114.69 564.41,206.28 74.07,-48.94 107.58,-110.85 222.23,-161.35 118.23,-52.09 201.58,-55.56 341.66,-44.56 -32.41,-63.85 -497.34,-527.45 -563.89,-565.94 -64.09,36.38 -532.51,503.85 -564.41,565.57zm2426.46 -10.71c-48.38,-78.49 -455.08,-467.84 -577.7,-593.33 -106.14,-108.57 -119.45,-76.61 -317.31,-76.46l-701.32 0.52 550.66 562.19c150.92,150.62 111.57,108.83 460.86,108.81 194.06,0 391.23,3.88 584.81,-1.72zm-3726.34 -0.3l696.53 2.18c184.39,-0.22 215.83,32.37 315.11,-72.47 155.55,-164.3 482.97,-462.74 586.93,-596.63l-830.26 -3.28c-139.26,-1.27 -127.09,12.78 -196.91,86.65 -105.56,111.7 -524.22,503.33 -571.41,583.54zm1991.59 1994.91c157.88,164.07 511.45,92.31 650.92,-171.78 14.4,-27.26 14.82,-64.38 20.11,-102.72 22.98,-166.48 20.07,-402.67 0.44,-609.41 0.47,-348.84 75.08,-756.06 -248.61,-841.74 -149.48,-39.59 -297.4,29.35 -364.01,133.89 -80.56,126.42 -58.96,320.31 -58.92,488.9l0.06 1102.87zm-255.24 -0.58l-2.05 -1429.88c-36.94,-374.87 -669.47,-506.83 -668.93,145.12l-2.41 431.09c-355.13,-322.63 -235.18,-215.59 -251.52,-814.26l-3.84 -69.59 -807.24 -0.71c32.76,69.2 1253.76,1277.3 1504.63,1524.44 40.34,39.74 68.64,54.96 112.6,106.14 44.18,51.42 57.15,76.4 118.74,107.65z"/></svg>
-          </span>
-          <div>
-            <div class="sg-welcome-title">Dravo 3D Studio</div>
-            <div class="sg-welcome-sub">Yeni layihəyə başlayın və ya son işinizdən davam edin</div>
-          </div>
+    <div class="sg-welcome-modal sg-start-page dv-start" role="dialog" aria-modal="true" aria-label="Dravo — Başlanğıc">
+      <div class="dv-start-art" data-wl-art aria-hidden="true"></div>
+      <header class="sg-welcome-head sg-start-top dv-start-bar">
+        <div class="sg-welcome-brand dv-start-brand">
+          <span class="sg-welcome-logo" aria-hidden="true">${MARK(22)}</span>
+          <span class="dv-start-name">Dravo<span>- 3dgen.studio</span></span>
         </div>
+        <nav class="sg-start-nav dv-start-tabs" data-wl-nav aria-label="Başlanğıc bölmələri"></nav>
         <div class="sg-welcome-head-acts">
+          <div class="dv-start-langs" data-wl-langs role="group" aria-label="Dil"></div>
           <button type="button" class="sg-fm-ghost" data-wl-open-file><i class="ti ti-folder-open" aria-hidden="true"></i> Fayl aç…</button>
-          <button type="button" class="sg-fm-ghost sg-start-go" data-wl-close title="Studiyaya keç (Esc)"><i class="ti ti-arrow-right" aria-hidden="true"></i> Studiyaya keç</button>
+          <button type="button" class="dv-start-go" data-wl-close title="Studiyaya keç (Esc)">Studiyaya keç <i class="ti ti-arrow-right" aria-hidden="true"></i></button>
         </div>
       </header>
 
-      <div class="sg-start-body">
-        <nav class="sg-start-nav" data-wl-nav aria-label="Başlanğıc bölmələri"></nav>
-        <div class="sg-start-main" data-wl-main>
+      <div class="sg-start-body dv-start-body">
+        <div class="sg-start-main dv-start-main" data-wl-main>
 
-          <section class="sg-welcome-section sg-start-sec" data-wl-sec="new" data-wl-title="Yeni layihə" data-wl-icon="ti-plus" data-order="10">
-            <div class="sg-welcome-sec-label">Nə layihələndirirsiniz?</div>
-            <div class="sg-welcome-templates">
+          <section class="sg-welcome-section sg-start-sec dv-start-new" data-wl-sec="new" data-wl-title="Yeni layihə" data-wl-icon="ti-plus" data-order="10">
+            <h2 class="dv-start-cap">Nə layihələndirirsiniz?</h2>
+            <div class="sg-welcome-templates dv-start-cards" role="list">
           ${KINDS.map(
             (tpl) => `
-            <button type="button" class="sg-tpl-card ${tpl.darkCard ? 'is-dark-card' : ''}" data-wl-tpl="${tpl.id}">
-              <div class="sg-tpl-preview" style="background: ${tpl.preview}">
-                <span class="sg-tpl-badge">${tpl.badge}</span>
-                <i class="ti ${tpl.icon}" aria-hidden="true"></i>
-              </div>
-              <div class="sg-tpl-meta">
-                <div class="sg-tpl-name">${tpl.title}</div>
-                <div class="sg-tpl-desc">${tpl.subtitle}</div>
-              </div>
+            <button type="button" class="sg-tpl-card dv-start-card" data-wl-tpl="${tpl.id}" role="listitem">
+              <span class="dv-start-card-art"><svg viewBox="0 0 160 100" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ART[tpl.id] || ''}</svg><i class="dv-start-card-line"></i><span class="sg-tpl-badge">${tpl.badge}</span></span>
+              <span class="dv-start-card-text"><b class="sg-tpl-name">${tpl.title}</b><small class="sg-tpl-desc">${tpl.subtitle}</small></span>
             </button>
           `
           ).join('')}
@@ -167,6 +188,12 @@ function activateWelcome(api) {
               <button type="button" class="sg-wl-link" data-wl-tpl="blank">+ Boş layihə</button>
               <span data-wl-summary></span>
               <button type="button" class="sg-wl-link" data-wl-goto="setup">dəyiş</button>
+            </div>
+            <div class="dv-start-hero">
+              <span class="dv-start-hero-mark" aria-hidden="true">${MARK(64)}</span>
+              <h1 class="dv-start-title">Dravo <span>3D Studio</span></h1>
+              <p class="dv-start-line">Eskizdən təhvilə · real-vaxt və AI</p>
+              <p class="dv-start-tag">Eskiz, BIM, Dravo CAD, mebel fabriki, mətbəx və real-vaxt render: bir layihə, bir Dravo AI.</p>
             </div>
           </section>
 
@@ -194,6 +221,10 @@ function activateWelcome(api) {
           <button type="button" data-wl-theme="paper"><i class="ti ti-sun" aria-hidden="true"></i> Açıq</button>
           <button type="button" data-wl-theme="model"><i class="ti ti-moon" aria-hidden="true"></i> Tünd</button>
         </div>
+        <div class="sg-wl-seg" role="group" aria-label="İş rejimi">
+          <button type="button" class="is-on" aria-pressed="true" title="Bütün alətlər və panellər"><i class="ti ti-layout-dashboard" aria-hidden="true"></i> Advanced</button>
+          <button type="button" disabled aria-pressed="false" title="Tezliklə: tam ekran səhnə və yalnız Dravo AI paneli; alətləri AI açıb bağlayır"><i class="ti ti-sparkles" aria-hidden="true"></i> Minimal · tezliklə</button>
+        </div>
         <label><span>Ölkə</span><select data-wl-country aria-label="Ölkə">${Object.entries(REGIONS).map(([id, r]) => `<option value="${id}">${r.name}</option>`).join('')}</select></label>
         <label><span>Vahid</span><select data-wl-unit aria-label="Ölçü vahidi">${UNITS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
         <div class="sg-wl-terms" data-wl-terms></div>
@@ -211,6 +242,7 @@ function activateWelcome(api) {
           </section>
 
         </div>
+        <aside class="dv-start-studios" data-wl-studios aria-label="Dravo studiyaları"></aside>
       </div>
     </div>
   `;
@@ -403,13 +435,15 @@ function activateWelcome(api) {
       if (!e) { off.push(a); continue; }
       if (e.state !== 'active') { try { if (!(await loader.setEnabled(a, true))) off.push(a); } catch { off.push(a); } }
     }
-    try { tpl.after?.(api); } catch (e) { console.warn('Dravo welcome:', e); }
+    try { Promise.resolve(tpl.after?.(api)).catch((e) => console.warn('Dravo welcome:', e)); } catch (e) { console.warn('Dravo welcome:', e); }
     mc.print?.(`${tpl.title}: ${units}, ${REGIONS[p.country]?.name || ''} (${regionTerms(p.country).standard}).` + (off.length ? ` Bu əlavələr açılmadı: ${off.join(', ')} (Tənzimləmələr › Əlavələr).` : ''));
   }
 
   function openWelcome() {
     renderRecents();
     paintSetup();
+    paintLangs();
+    paintStudios();
     paintRefs();
     buildNav();
     backdrop.hidden = false;
@@ -461,6 +495,112 @@ function activateWelcome(api) {
       paintSetup();
     });
   }
+  // ---- the bar's language buttons: the header's one language system (it stores the choice and loads the page in it) ----
+  const langsEl = backdrop.querySelector('[data-wl-langs]');
+  function paintLangs() {
+    const head = document.querySelector('.sg-lang-select');
+    langsEl.hidden = !head;
+    if (!head) return;
+    const cur = head.value || document.documentElement.getAttribute('lang') || 'az';
+    langsEl.replaceChildren(...[...head.options].map((o) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = o.value.toUpperCase();
+      b.title = o.textContent;
+      b.setAttribute('aria-pressed', String(o.value === cur));
+      b.addEventListener('click', () => {
+        if (head.value === o.value) return;
+        head.value = o.value;
+        head.dispatchEvent(new Event('change'));
+      });
+      return b;
+    }));
+  }
+
+  // ---- the opening picture: Dravo Render's own (served from its folder when it is set up), else Dravo's dark stage ----
+  {
+    const art = backdrop.querySelector('[data-wl-art]');
+    const img = new Image();
+    img.decoding = 'async';
+    img.alt = '';
+    img.addEventListener('load', () => { art.appendChild(img); requestAnimationFrame(() => img.classList.add('is-in')); }, { once: true });
+    img.src = '/api/studio/render/art/opening-hero.png';
+  }
+
+  // ---- the studios: every Dravo studio, in the order a project goes through them ----
+  const STEPS = [
+    ['Başla', [
+      { id: 'model', name: '3D Studio', note: 'Eskiz və 3D model: buradan başlayır' },
+      { id: 'ai', name: 'AI', note: 'Layihəni bir dəfə təsvir edin: Dravo AI bütün studiyaları idarə edir' },
+    ]],
+    ['Layihələndir', [
+      { id: 'bim', name: 'BIM', note: 'Bina: memarlıq, konstruksiya, IFC, smeta' },
+      { id: 'cad', name: 'CAD', note: 'Planlar, fasadlar, kəsiklər, vərəqlər (bina ilə)' },
+    ]],
+    ['İstehsal et', [
+      { id: 'factory', name: 'Factory', note: 'Qapı, pəncərə, fasad, pilləkən, mebel: istehsal və qiymət' },
+      { id: 'kitchen', name: 'Kitchen', note: 'Mətbəx: modullar, istehsal siyahısı, qiymət' },
+    ]],
+    ['Təqdim et', [
+      { id: 'render', name: 'Realistik', note: 'Günəş, səma, PBR və ray tracing: modelin özündə' },
+      { id: 'renderstudio', name: 'Render Studio', note: 'Real dünya içində real-vaxt WebGPU və AI render' },
+    ]],
+  ];
+  const studiosEl = backdrop.querySelector('[data-wl-studios]');
+  function studioState(id) {
+    const views = api.views.list().map((v) => v.id);
+    if (id === 'model') return { on: true, here: true };
+    if (id === 'ai') return { on: !!api.use('ai-chat') };
+    if (id === 'bim') return { on: !!api.use('bim') };
+    if (id === 'cad') return { on: views.includes('cad'), why: 'Dravo CAD bina ilə açılır: əvvəlcə Dravo BIM-də bina qurun.' };
+    return { on: views.includes(id), why: 'Bu studiya bu serverdə quraşdırılmayıb (Tənzimləmələr › Dravo).' };
+  }
+  function goStudio(id) {
+    const s = studioState(id);
+    if (!s.on) { api.notify(s.why || 'Bu studiya indi açılmır.', { kind: 'warn' }); return; }
+    closeWelcome();
+    if (id === 'ai') return api.use('ai-chat')?.open?.();
+    if (id === 'bim') return api.use('bim')?.open?.();
+    api.views.set(id).catch(() => {});
+  }
+  function paintStudios() {
+    const head = document.createElement('h2');
+    head.textContent = 'Studiyalar';
+    const out = [head];
+    STEPS.forEach(([step, items], i) => {
+      const cap = document.createElement('div');
+      cap.className = 'dv-start-step-cap';
+      cap.innerHTML = `<b>${i + 1}</b>`;
+      cap.append(step);
+      const ul = document.createElement('ul');
+      for (const it of items) {
+        const s = studioState(it.id);
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'dv-start-studio' + (s.here ? ' is-here' : '') + (s.on ? '' : ' is-off');
+        b.dataset.wlStudio = it.id;
+        b.title = s.on ? it.note : `${it.note}. ${s.why || ''}`;
+        b.innerHTML = `<i class="dv-start-dot" aria-hidden="true"></i><span><span class="dv-start-studio-by">Dravo</span> ${it.name}</span>`
+          + (s.here ? '<em>BURADASINIZ</em>' : '<i class="ti ti-arrow-up-right" aria-hidden="true"></i>');
+        b.addEventListener('click', () => goStudio(it.id));
+        li.appendChild(b);
+        ul.appendChild(li);
+      }
+      out.push(cap, ul);
+    });
+    const key = document.createElement('div');
+    key.className = 'dv-start-key';
+    key.innerHTML = '<span><i class="dv-start-dot"></i> Hazırdır</span><span><i class="dv-start-dot is-off"></i> Hələ açılmır</span>';
+    out.push(key);
+    studiosEl.replaceChildren(...out);
+  }
+  // the studios that come later (Dravo Factory, Kitchen, Render: once the server says they are set up; CAD: with a building)
+  api.onStop(api.bus.on('view.changed', () => { if (!backdrop.hidden) paintStudios(); }));
+  const later = () => Promise.resolve(api.use('factory')?.available?.()).then(() => { if (!backdrop.hidden) paintStudios(); }, () => {});
+  api.onStop(api.bus.on('feature.active', later));
+  later();
+
   const refList = backdrop.querySelector('[data-wl-ref-list]');
   function paintRefs() {
     const R = api.use('references');

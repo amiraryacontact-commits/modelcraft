@@ -288,6 +288,8 @@ export async function dravoStatus(env = process.env) {
   return {
     ai: { key: keyFrom !== 'none' && keyFrom !== 'file-missing' && !!readClaudeApiKey(env), keyFrom, model: cfg.model, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs, retries: cfg.retries, fallbacks: cfg.fallbacks, lan: env.DRAVO_AI_ALLOW_LAN === '1' },
     bim: { set: !!BIM_DIR, url: BIM_URL.origin, up: await bimUp(), autostart: !!BIM_DIR },
+    factory: { set: !!STUDIO_SERVERS.factory.dir, missing: studioMissing('factory'), up: await studioUp('factory'), url: studioAt('factory') },
+    render: { set: !!STUDIO_SERVERS.render.dir, missing: studioMissing('render'), up: await studioUp('render'), url: studioAt('render') },
     realistic: { pbr: folderCount(DRAVO_PBR_DIR), hdri: folderCount(DRAVO_HDRI_DIR), pbrSet: !!DRAVO_PBR_DIR, hdriSet: !!DRAVO_HDRI_DIR },
     offline: {
       rt: fs.existsSync(path.join(VENDOR, 'dravo-rt', 'three', 'build', 'three.module.js')),
@@ -360,6 +362,74 @@ function ensureBim() {
 }
 process.on('exit', () => { try { bimChild?.kill(); } catch {} });
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => process.exit(0));
+
+// ---- Dravo's studios: Dravo Factory (3DGEN-Factory: doors, windows, facades, stairs, furniture, Dravo Kitchen) and
+// Dravo Render (3DGEN Render Studio: the real-time WebGPU world and the AI render) ----
+// Each runs its own Vite dev server, started from its folder on first use, on this computer only and on its own origin
+// (its /textures, /assets, /ui never meet Dravo's). Dravo's Vite config for it (devshell/<id>/vite.dravo.mjs) reads the
+// studio's own and adds the Dravo look and name; the studio's folder is only read, nothing is written or built there.
+const studioDir = (key) => (process.env[key] ? path.resolve(process.env[key]) : '');
+export const STUDIO_SERVERS = {
+  factory: { name: 'Dravo Factory', dir: studioDir('DRAVO_FACTORY_DIR'), env: 'DRAVO_FACTORY_DIR', port: Number(process.env.DRAVO_FACTORY_PORT || 8766), needs: ['index.html', 'vite.config.js'] },
+  render: { name: 'Dravo Render', dir: studioDir('DRAVO_RENDER_DIR'), env: 'DRAVO_RENDER_DIR', port: Number(process.env.DRAVO_RENDER_PORT || 8767), needs: ['index.html', 'vite.config.js', 'src/main.js'] },
+};
+export const FACTORY_PORT = STUDIO_SERVERS.factory.port;
+export const studioAt = (id) => `http://127.0.0.1:${STUDIO_SERVERS[id].port}/`;
+export const factoryUrl = () => studioAt('factory');
+const studioRun = {};   // id → { child, starting }
+let hostPort = 8765;
+
+function studioUp(id, timeout = 800) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port: STUDIO_SERVERS[id].port });
+    const done = (v) => { sock.destroy(); resolve(v); };
+    sock.setTimeout(timeout, () => done(false));
+    sock.once('connect', () => done(true));
+    sock.once('error', () => done(false));
+  });
+}
+const factoryUp = (timeout) => studioUp('factory', timeout);
+
+/** What a studio needs to start: its folder, its own Vite, its page. Null when it can be started, else why not. */
+export function studioMissing(id, dir = STUDIO_SERVERS[id]?.dir) {
+  const s = STUDIO_SERVERS[id];
+  if (!s) return 'unknown';
+  if (!dir) return 'not-set';
+  if (!s.needs.every((f) => fs.existsSync(path.join(dir, f)))) return 'not-a-studio';
+  if (!fs.existsSync(path.join(dir, 'node_modules', 'vite', 'bin', 'vite.js'))) return 'no-node-modules';
+  return null;
+}
+export const factoryMissing = (dir = STUDIO_SERVERS.factory.dir) => studioMissing('factory', dir);
+
+/** Start a studio once, when it is not running; resolves true when it answers. */
+function ensureStudio(id) {
+  const s = STUDIO_SERVERS[id], run = (studioRun[id] ||= {});
+  if (run.starting) return run.starting;
+  run.starting = (async () => {
+    if (await studioUp(id)) return true;
+    if (studioMissing(id)) return false;
+    const hosts = [`http://localhost:${hostPort}`, `http://127.0.0.1:${hostPort}`].join(',');
+    run.child = spawn(process.execPath, [path.join(s.dir, 'node_modules', 'vite', 'bin', 'vite.js'),
+      '--config', path.join(HERE, id, 'vite.dravo.mjs'), '--host', '127.0.0.1', '--port', String(s.port), '--strictPort'], {
+      cwd: s.dir,
+      env: childEnv({ [s.env]: s.dir, DRAVO_STUDIO_DIR: s.dir, DRAVO_APP_DIR: APP_DIR, DRAVO_UI_DIR: path.join(VENDOR, 'dravo-ui'), DRAVO_HOST_ORIGINS: hosts, BROWSER: 'none' }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const log = (d) => { for (const line of String(d).split(/\r?\n/)) if (line.trim()) console.log(`[${id}] ` + line); };
+    run.child.stdout.on('data', log);
+    run.child.stderr.on('data', log);
+    run.child.on('exit', (code) => { console.log(`[${id}] studio stopped (` + code + ')'); run.child = null; run.starting = null; });
+    for (let i = 0; i < 120; i++) {
+      if (await studioUp(id)) return true;
+      if (!run.child) return false;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return false;
+  })();
+  run.starting.then((ok) => { if (!ok) run.starting = null; });
+  return run.starting;
+}
+process.on('exit', () => { for (const r of Object.values(studioRun)) try { r.child?.kill(); } catch {} });
 
 /** The same guard as the AI proxy, for any method: this computer, this page; a POST only as JSON. */
 function bimRefusal(req) {
@@ -493,6 +563,7 @@ async function proxyBim(req, res, u) {
 
 export function start(opts = {}) {
   const o = { ...parseArgs([]), ...opts };
+  hostPort = o.port;
   const isolate = (() => {
     try { return JSON.parse(fs.readFileSync(path.join(APP_DIR, 'manifest.json'), 'utf8')).isolate || ''; } catch { return ''; }
   })();
@@ -519,6 +590,27 @@ export function start(opts = {}) {
       res.writeHead(refused ? 403 : req.method === 'GET' ? 200 : 405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(refused ? { error: refused } : req.method === 'GET' ? await dravoStatus() : { error: 'GET only' }));
       return;
+    }
+    const art = /^\/api\/studio\/render\/art\/(opening-hero\.png)$/.exec(u.pathname);
+    if (art) {   // the start page's picture: Dravo Render's own, read from its folder (never copied into Dravo)
+      const dir = STUDIO_SERVERS.render.dir;
+      const file = dir && path.join(dir, 'public', 'ui', art[1]);
+      req.resume();
+      if (!file || !fs.existsSync(file)) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=3600' });
+      return fs.createReadStream(file).pipe(res);
+    }
+    const studioStart = /^\/api\/(factory|studio\/(factory|render))\/start$/.exec(u.pathname);
+    if (studioStart) {   // a Dravo studio (Factory, Render): start it (first use), say where it is
+      const id = studioStart[2] || 'factory', s = STUDIO_SERVERS[id];
+      const refused = guardRefusal(req, { what: s.name });
+      req.resume();
+      const send = (status, o) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+      if (refused) return send(403, { error: refused });
+      if (req.method !== 'GET') return send(405, { error: 'GET only' });
+      const missing = studioMissing(id);
+      if (missing) return send(503, { ok: false, missing });
+      return send(200, (await ensureStudio(id)) ? { ok: true, url: studioAt(id) } : { ok: false, error: `${s.name} did not start (see the server log)` });
     }
     if (u.pathname.startsWith('/api/bim/')) { await proxyBim(req, res, u); return; }
     const cadRest = cadTarget(req, u);

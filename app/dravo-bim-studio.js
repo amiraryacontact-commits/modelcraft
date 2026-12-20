@@ -160,7 +160,7 @@ function activateStudio(dv) {
   sw.addEventListener('click', (e) => {
     const b = e.target.closest('[data-view], [data-bim-tool="sync"], [data-bim-tool="panel"]');
     if (!b) return;
-    if (b.dataset.view) go(b.dataset.view);
+    if (b.dataset.view) (viewOff.has(b.dataset.view) ? go(b.dataset.view) : dv.views.set(b.dataset.view).catch(() => {}));
     else runTool(b.dataset.bimTool);
   });
 
@@ -177,6 +177,17 @@ function activateStudio(dv) {
     dv.views.set(st.mode, { already: true });
   }
   dv.onStop(() => { for (const off of viewOff.values()) off(); viewOff.clear(); });
+  // other features' views in the same switch (Dravo Factory, Dravo Kitchen…): their own kernel views, their own button
+  const extViews = new Set();
+  function addView({ id, ico, label, title }) {
+    const b = btn({ id: 'view:' + id, ico, label, title, cls: 'sg-bvs-btn sg-bvs-ext', text: true });
+    b.dataset.view = id;
+    sw.insertBefore(b, bimBtn);
+    extViews.add(id);
+    paint();
+    return () => { b.remove(); extViews.delete(id); };
+  }
+  dv.onStop(dv.bus.on('view.changed', () => paint()));
   const go = (id, opts = {}) => (viewOff.has(id) ? dv.views.set(id, opts) : Promise.resolve(null));
 
   // ---------------------------------------------------------------- Dravo CAD
@@ -426,8 +437,9 @@ function activateStudio(dv) {
 
   // ---------------------------------------------------------------- on screen
   function paint() {
+    const cur = extViews.has(dv.views.current()) ? dv.views.current() : st.mode;
     for (const b of sw.querySelectorAll('[data-view]')) {
-      const on = b.dataset.view === st.mode;
+      const on = b.dataset.view === cur;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', String(on));
     }
@@ -538,7 +550,7 @@ function activateStudio(dv) {
   refresh();
 
   // what the other features use: dv.use('studio') (the AI's studio_view)
-  dv.provide({ setMode: (mode, sub) => go(mode, { sub }), runTool, state: st, cadView: () => st.cadView, sketchSig });
+  dv.provide({ setMode: (mode, sub) => go(mode, { sub }), runTool, state: st, cadView: () => st.cadView, sketchSig, addView, place: () => place() });
   return () => { cadClose(); for (const done of readyWaiters.splice(0)) done(false); for (const w of viewWaiters.slice()) w.done(false); };
 }
 

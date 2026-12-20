@@ -17,7 +17,25 @@ import { dravo } from './dravo/kernel.js';
 /** The header buttons that go into the menu (the core's own classes). */
 const MORE = ['app-bar-calc', 'app-bar-reasons', 'app-bar-lessons', 'app-bar-suggest', 'app-bar-activity', 'app-bar-ask', 'app-bar-fields', 'app-bar-engines', 'app-bar-docinfo'];
 
+/** The one AI moves between Dravo's views itself (the same views the switch shows). */
+export const VIEW_TOOL = {
+  name: 'dravo_view',
+  description: "Switch Dravo's view. Ids: model (the 3D model), render (Realistik, photo-real), sketch and cad (Dravo CAD: plans, facades, sections, sheets) while there is a BIM building, factory (Dravo Factory: doors, windows, facades, stairs, furniture with production lists, drawings, prices, orders) and kitchen (Dravo Kitchen) when Dravo Factory is set up. renderstudio (Dravo Render: the model in a real world, real-time WebGPU and AI render) when Dravo Render is set up. Returns the view now on screen and the views there are.",
+  input_schema: { type: 'object', properties: { view: { type: 'string', description: 'The view id.' }, sub: { type: 'string', description: 'For cad: plan, facade, section, karkas, interior, 3d or sheets.' } }, required: ['view'] },
+};
+
 function activateShell(api) {
+  api.onStop(api.ai.tools.register({
+    ...VIEW_TOOL,
+    group: 'read',
+    label: () => 'Görünüş',
+    run: async ({ view, sub } = {}) => {
+      const ids = api.views.list().map((v) => v.id);
+      if (!ids.includes(view)) return { ok: false, error: `No view "${view}" now. Views: ${ids.join(', ')}`, views: ids };
+      await api.views.set(view, sub ? { sub } : {});
+      return { ok: true, view: api.views.current(), views: ids };
+    },
+  }));
   const header = document.querySelector('header.app-bar');
   if (header) headerMenu(api, header);
   const dlg = document.querySelector('dialog[data-app-settings]');
@@ -79,6 +97,7 @@ function dravoSettings(api, dlg, pane) {
   const SECS = [
     ['ai', 'Dravo AI'],
     ['bim', 'Dravo BIM'],
+    ['factory', 'Dravo Factory və Kitchen'],
     ['realistic', 'Realistik'],
     ['project', 'Layihə: ölkə və normativlər'],
     ['offline', 'Oflayn iş'],
@@ -119,6 +138,14 @@ function dravoSettings(api, dlg, pane) {
       row(b.up ? true : b.autostart ? null : false, b.up ? 'Dravo BIM mühərriki işləyir' : b.autostart ? 'Dravo BIM dayanıb: ilk sorğuda özü başlayacaq (≈10 s)' : 'Dravo BIM qovluğu təyin edilməyib',
         b.autostart ? '' : '.env-də DRAVO_BIM_DIR verin və serveri yenidən başladın.'),
       row(null, `Ünvan: ${esc(b.url)} · çertyojlar Dravo CAD-da, model 3D səhnədə`),
+    ].join('');
+    const f = st.factory || {};
+    const FWHY = { 'not-set': '.env-də DRAVO_FACTORY_DIR (3DGEN-Factory qovluğu) verin və serveri yenidən başladın.', 'not-a-studio': 'Həmin qovluqda 3DGEN-Factory tapılmadı.', 'no-node-modules': 'Həmin qovluqda bir dəfə "npm install" işlədin.' };
+    list('factory').innerHTML = [
+      row(!f.set || f.missing ? false : f.up ? true : null,
+        !f.set ? 'Dravo Factory qoşulmayıb' : f.missing ? 'Dravo Factory başlaya bilmir' : f.up ? 'Dravo Factory işləyir' : 'Dravo Factory dayanıb: Factory və ya Kitchen açılanda özü başlayacaq',
+        FWHY[f.missing] || ''),
+      row(null, 'Qapı, pəncərə, fasad, pilləkən, mebel və mətbəx: istehsal siyahısı, çertyoj, qiymət, sifariş. Görünüş açarında Factory və Kitchen.'),
     ].join('');
     const r = st.realistic;
     const gpu = typeof navigator !== 'undefined' && !!navigator.gpu;

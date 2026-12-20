@@ -24,6 +24,8 @@
  *   api.provide(x)  what this feature offers the others; api.use(id) → that feature's offer while it is active, else null
  *   api.listen(target, type, fn, opts)   an event listener taken away when the feature stops; api.onStop(fn) likewise
  *   api.slots.header.add(el, order)      a button in the header's Dravo group, in order (welcome 10, realistic 20, bim 30…)
+ *   api.menu.context(fn) → off           items for the model's right-click menu: fn(sel, { path }) → [{ k, icon, label, run }]
+ *                                        (shown after the app's own selection items, while this feature is active)
  *
  * The bus also carries 'model.changed' (a step made, undone or redone; at most once per task) and 'project.fresh'.
  *
@@ -178,6 +180,20 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
     bus.emit('model.changed', {});
   });
 
+  // ---- the right-click menu's Dravo items (context-menu-ui.js asks kernel.contextItems) ----
+  const ctxProviders = new Map();
+  let ctxSeq = 0;
+  function contextItems(sel, info = {}) {
+    const out = [];
+    for (const { owner, fn } of ctxProviders.values()) {
+      if (state(owner) !== 'active') continue;
+      try {
+        for (const x of fn(sel || [], info) || []) if (x && x.label && typeof x.run === 'function') out.push({ k: String(x.k || 'dravo'), icon: x.icon || 'bi-stars', label: String(x.label), run: x.run, off: !!x.off });
+      } catch (e) { log.warn?.(`dravo: ${owner}'s menu items failed:`, e); }
+    }
+    return out;
+  }
+
   // ---- features ----
   const feats = new Map();
   const state = (id) => feats.get(id)?.state || null;
@@ -195,6 +211,15 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
     },
     onStop(fn) { feats.get(id)?.disposers.push(fn); },
     project: project(id), views: viewsApi, storage: storage(id), notify, confirm, busy,
+    menu: Object.freeze({
+      context(fn) {
+        const key = ++ctxSeq;
+        ctxProviders.set(key, { owner: id, fn });
+        const off = () => ctxProviders.delete(key);
+        feats.get(id)?.disposers.push(off);
+        return off;
+      },
+    }),
     t: (key, vars, fallback) => i18nT(key, vars, fallback),
     ai: Object.freeze({
       tools: { register: (def) => ai.tools.register(id, def) },
@@ -235,7 +260,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   }
 
   const kernel = {
-    Z, bus, views: viewsApi, ai, notify, confirm, slots, use, busy,
+    Z, bus, views: viewsApi, ai, notify, confirm, slots, use, busy, contextItems,
     get mc() { return mc(); },
     feature(def) {
       if (!def || !ID.test(def.id || '')) throw new Error('dravo: a feature needs an id (lower-case word)');

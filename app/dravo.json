@@ -60,6 +60,9 @@
     },
     {
       "src": "dravo-bim-studio.js"
+    },
+    {
+      "src": "dravo-factory.js"
     }
   ]
 }

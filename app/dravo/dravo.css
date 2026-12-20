@@ -127,3 +127,161 @@
 
 /* the app's name in the header: "Dravo - 3dgen.studio" */
 .app-bar-name > .app-bar-sep { opacity: 0.5; margin: 0 -2px; }
+
+/* Dravo Factory / Dravo Kitchen over the work area (dravo-factory.js), as Dravo CAD */
+.dv-ext {
+  position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 35;
+  display: flex; flex-direction: column; background: #F6F6F5; border-top: 1px solid var(--sg-border);
+}
+html[data-space="model"] .dv-ext { background: #191919; }
+.dv-ext[hidden] { display: none !important; }
+.dv-ext-head { flex: none; height: 50px; position: relative; }
+/* what goes back to the model, at the band's right (the view switch is in its middle) */
+.dv-ext-send { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; }
+.dv-ext-send button, .dv-pick button {
+  height: 30px; padding: 0 12px; border-radius: 8px; font: 500 12.5px/1 Inter, system-ui, sans-serif; cursor: pointer;
+  color: inherit; background: var(--sg-surface-solid); border: 1px solid var(--sg-border); box-shadow: var(--sg-shadow-sm);
+}
+.dv-ext-send button:hover, .dv-pick button:hover { background: var(--sg-hover); }
+.dv-ext-send button.is-primary, .dv-pick button.is-on { background: var(--sg-accent); border-color: var(--sg-accent); color: #fff; }
+.dv-ext-send button.is-primary:hover { background: var(--sg-accent-hover); }
+.dv-ext-send button:disabled { opacity: .55; cursor: wait; }
+/* Dravo Factory: which product, when the selection's names do not say */
+.dv-pick {
+  position: fixed; left: 50%; top: 30%; transform: translateX(-50%); z-index: var(--dv-z-modal, 80);
+  padding: 14px; border-radius: 12px; background: var(--sg-surface-solid); border: 1px solid var(--sg-border); box-shadow: var(--sg-shadow);
+  font: 500 13px/1.3 Inter, system-ui, sans-serif; min-width: 280px;
+}
+.dv-pick p { margin: 0 0 10px; }
+.dv-pick div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.dv-pick .dv-pick-x { width: 100%; box-shadow: none; }
+.dv-ext-frame { flex: 1; width: 100%; border: 0; background: transparent; border-top: 1px solid var(--sg-border); }
+.dv-ext-frame[hidden] { display: none; }
+body.dv-ext-on .sg-bottom-dock, body.dv-ext-on .sg-bim-dock { display: none !important; }
+
+/* ---- The Dravo starter (app/dravo-welcome.js): one opening screen for Dravo and its studios (Factory, Kitchen, Render),
+   in the Dravo Render opening screen's design: a dark stage with its picture, glass cards with line drawings, the studios
+   on the right, the brand and the start below. Always on the dark stage, in Dravo's accent and font. ---- */
+.sg-welcome-backdrop:has(.dv-start) { background: #080808; }
+.sg-welcome-modal.dv-start {
+  --dv-st-ink: #f4f1ec; --dv-st-ink-2: rgba(244, 241, 236, .72); --dv-st-ink-3: rgba(244, 241, 236, .5);
+  --dv-st-line: rgba(255, 255, 255, .14); --dv-st-acc: #DF7F5F; --dv-st-acc-2: #F2A07F;
+  position: relative; isolation: isolate; color: var(--dv-st-ink); background: #080808; font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+.dv-start-art { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  background: radial-gradient(120% 80% at 70% 30%, #2a1f1a 0%, #120e0c 45%, #080808 80%); }
+.dv-start-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%;
+  opacity: 0; transition: opacity 1400ms ease; animation: dv-st-pan 48s ease-in-out infinite alternate; transform-origin: 62% 55%; }
+.dv-start-art img.is-in { opacity: 1; }
+.dv-start-art::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(0deg, #000 0%, rgba(0,0,0,.92) 16%, rgba(0,0,0,.72) 32%, rgba(0,0,0,.42) 50%, rgba(0,0,0,.18) 68%, rgba(0,0,0,.3) 100%); }
+@keyframes dv-st-pan { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .dv-start-art img { animation: none; } }
+
+/* the bar: glass, the brand, the sections, the languages and the way in */
+.dv-start .dv-start-bar { margin: 10px 12px 0; padding: 8px 10px 8px 14px !important; gap: 14px; border: 1px solid var(--dv-st-line);
+  border-radius: 14px; background: rgba(14, 14, 14, .62); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+.dv-start .dv-start-brand { gap: 10px; min-width: 0; }
+.dv-start .sg-welcome-logo { color: var(--dv-st-acc); background: none; width: auto; height: auto; }
+.dv-start-name { font-weight: 700; font-size: 15px; letter-spacing: .01em; white-space: nowrap; }
+.dv-start-name span { font-weight: 400; color: var(--dv-st-ink-3); margin-left: 4px; }
+.dv-start-step { padding-left: 12px; border-left: 1px solid var(--dv-st-line); font-size: 13px; color: var(--dv-st-ink-2); white-space: nowrap; }
+.dv-start-step b { color: var(--dv-st-acc); font-size: 10px; margin-right: 6px; }
+.dv-start .dv-start-tabs { flex-direction: row; flex: 1; min-width: 0; justify-content: safe center; gap: 2px; padding: 0; border: 0; overflow-x: auto;
+  scrollbar-width: none; -webkit-mask: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); mask: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+.dv-start .dv-start-tabs::-webkit-scrollbar { display: none; }
+.dv-start .dv-start-tabs .sg-start-nav-btn { flex: none; height: 30px; color: var(--dv-st-ink-2); }
+.dv-start .dv-start-tabs .sg-start-nav-btn:hover { color: var(--dv-st-ink); background: rgba(255,255,255,.07); }
+.dv-start .dv-start-tabs .sg-start-nav-btn.is-on { color: var(--dv-st-ink); background: rgba(223,127,95,.18); }
+.dv-start .sg-welcome-head-acts { gap: 8px; }
+.dv-start-langs { display: flex; padding: 3px; gap: 2px; border: 1px solid var(--dv-st-line); border-radius: 999px; }
+.dv-start-langs[hidden] { display: none; }
+.dv-start-langs button { height: 26px; min-width: 32px; padding: 0 8px; border: 0; border-radius: 999px; background: none;
+  color: var(--dv-st-ink-3); font: 600 11.5px/1 var(--font); cursor: pointer; }
+.dv-start-langs button:hover { color: var(--dv-st-ink); }
+.dv-start-langs button[aria-pressed="true"] { color: var(--dv-st-ink); background: rgba(255,255,255,.12); }
+.dv-start .sg-fm-ghost { color: var(--dv-st-ink-2); border-color: var(--dv-st-line); background: transparent; }
+.dv-start .sg-fm-ghost:hover { color: var(--dv-st-ink); background: rgba(255,255,255,.07); }
+.dv-start-go { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 16px; border: 0; border-radius: 999px;
+  background: var(--dv-st-acc); color: #1a0f0a; font: 600 13px/1 var(--font); cursor: pointer; white-space: nowrap; }
+.dv-start-go:hover { background: var(--dv-st-acc-2); }
+.dv-start-go:focus-visible, .dv-start-card:focus-visible, .dv-start-studio:focus-visible { outline: 2px solid var(--dv-st-acc-2); outline-offset: 2px; }
+
+/* the body: the page on the left, the studios on the right */
+.dv-start .dv-start-body { grid-template-columns: minmax(0, 1fr) 290px; gap: 0; }
+.dv-start .dv-start-main { padding: 26px clamp(18px, 5vw, 96px) 64px; gap: 40px; scrollbar-color: rgba(255,255,255,.2) transparent; }
+.dv-start .sg-welcome-section { color: var(--dv-st-ink); }
+.dv-start .sg-welcome-sec-label, .dv-start-cap { margin: 0 0 12px; font-size: 12px; font-weight: 600; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--dv-st-ink); text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.dv-start .sg-start-hint, .dv-start .sg-wl-terms, .dv-start [data-wl-summary] { color: var(--dv-st-ink-3); }
+
+/* the first screen: the cards on top, the brand and the start at the bottom */
+.dv-start-new { min-height: calc(100dvh - 140px); display: flex; flex-direction: column; }
+.dv-start .dv-start-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(8px, 1vw, 14px); max-width: 1080px; }
+.dv-start .dv-start-card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; text-align: left;
+  color: var(--dv-st-ink); font: inherit; cursor: pointer; border: 1px solid rgba(255,255,255,.2); border-radius: 14px;
+  background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04) 45%, rgba(255,255,255,.07));
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 16px 40px -18px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.24); transition: transform .2s ease, border-color .2s ease; }
+.dv-start .dv-start-card:hover { transform: translateY(-2px); border-color: rgba(223,127,95,.7); box-shadow: 0 0 0 1px rgba(223,127,95,.5), 0 16px 40px -18px rgba(0,0,0,.7); }
+.dv-start-card-art { position: relative; display: block; aspect-ratio: 16 / 10; padding: 10px 12px 4px; color: rgba(255,255,255,.82); }
+.dv-start-card-art svg { width: 100%; height: 100%; display: block; }
+.dv-start-card:hover .dv-start-card-art { color: #fff; filter: drop-shadow(0 0 6px rgba(223,127,95,.55)); }
+.dv-start-card-art .sg-tpl-badge { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px;
+  background: rgba(12,12,14,.6); color: var(--dv-st-ink-2); font: 600 10px/1.5 var(--font); letter-spacing: .06em; }
+.dv-start-card-text { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px;
+  background: linear-gradient(90deg, rgba(223,127,95,0), rgba(223,127,95,.85) 18%, rgba(223,127,95,.85) 82%, rgba(223,127,95,0)) center top / calc(100% - 24px) 1px no-repeat; }
+.dv-start-card-text b { font-size: 14px; font-weight: 600; }
+.dv-start-card-text small { font-size: 12px; line-height: 1.4; color: var(--dv-st-ink-3); }
+.dv-start .sg-welcome-blank { margin-top: 12px; color: var(--dv-st-ink-3); }
+.dv-start .sg-wl-link { color: var(--dv-st-acc-2); }
+.dv-start-hero { margin-top: auto; padding-top: 48px; max-width: 680px; }
+.dv-start-hero-mark { display: block; color: var(--dv-st-acc); margin-bottom: 14px; filter: drop-shadow(0 6px 24px rgba(0,0,0,.5)); }
+.dv-start-title { margin: 0; font-size: clamp(30px, 4.2vw, 52px); line-height: .95; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--dv-st-acc); }   /* one plain colour, Dravo's (no gradient) */
+.dv-start-title span { font-weight: 300; }
+.dv-start-line { margin: 16px 0 0; font-size: clamp(12px, 1.2vw, 16px); font-weight: 600; letter-spacing: .4em; text-transform: uppercase; color: var(--dv-st-acc); }
+.dv-start-line::before { content: ''; display: inline-block; width: 2.4em; height: 2px; margin-right: .9em; vertical-align: middle; background: var(--dv-st-acc); }
+.dv-start-tag { margin: 14px 0 0; font-size: 15px; line-height: 1.5; color: var(--dv-st-ink-2); }
+
+/* the other sections: glass panels on the dark stage */
+.dv-start .sg-start-sec:not(.dv-start-new) { padding: 18px 20px; border: 1px solid var(--dv-st-line); border-radius: 16px;
+  background: rgba(14,14,14,.6); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.dv-start .sg-welcome-setup select, .dv-start .sg-wl-seg button, .dv-start .sg-wl-ref-btn, .dv-start .sg-recent-card, .dv-start .sg-wl-ref-chip {
+  color: var(--dv-st-ink); background: rgba(255,255,255,.06); border-color: var(--dv-st-line); }
+.dv-start .sg-welcome-setup select option { color: #111; }
+.dv-start .sg-wl-seg button.is-on { color: #1a0f0a; background: var(--dv-st-acc); }
+.dv-start .sg-welcome-setup label span { color: var(--dv-st-ink-3); }
+
+/* the studios: every Dravo studio, in the order a project goes through them */
+.dv-start-studios { margin: 14px 12px 14px 0; padding: 16px 14px; align-self: start; max-height: calc(100% - 28px); overflow-y: auto;
+  border: 1px solid var(--dv-st-line); border-radius: 16px; background: rgba(14,14,14,.66); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.dv-start-studios h2 { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+.dv-start-step-cap { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--dv-st-ink-3); }
+.dv-start-step-cap::after { content: ''; flex: 1; height: 1px; background: var(--dv-st-line); }
+.dv-start-step-cap b { color: var(--dv-st-acc); }
+.dv-start-studios ul { list-style: none; margin: 0; padding: 0; }
+.dv-start-studio { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 9px;
+  background: none; color: var(--dv-st-ink); font: 500 13.5px/1 var(--font); text-align: left; cursor: pointer; }
+.dv-start-studio > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-start-studio-by { color: var(--dv-st-ink-3); font-weight: 400; }
+.dv-start-studio .ti { color: var(--dv-st-ink-3); font-size: 13px; }
+.dv-start-studio em { font-style: normal; font-size: 9.5px; font-weight: 600; letter-spacing: .1em; color: var(--dv-st-ink-3); }
+.dv-start-studio:hover { background: rgba(255,255,255,.07); }
+.dv-start-studio.is-here { border-color: var(--dv-st-line); background: rgba(255,255,255,.06); }
+.dv-start-studio.is-off { color: var(--dv-st-ink-3); }
+.dv-start-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4fbf85; }
+.dv-start-dot.is-off, .dv-start-studio.is-off .dv-start-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--dv-st-ink-3); }
+.dv-start-key { display: flex; gap: 14px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--dv-st-line); font-size: 11px; color: var(--dv-st-ink-3); }
+.dv-start-key span { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (max-width: 1100px) { .dv-start .dv-start-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dv-start .dv-start-tabs { display: none; } }
+@media (max-width: 860px) {
+  .dv-start .dv-start-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }
+  .dv-start .dv-start-main { overflow: visible; }
+  .dv-start-studios { margin: 0 12px 24px; max-height: none; }
+  .dv-start .dv-start-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dv-start-step, .dv-start-name span { display: none; }
+}

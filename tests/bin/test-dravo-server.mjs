@@ -259,5 +259,60 @@ section('GET /api/dravo/status: what settings show, never the key');
   ok(/'\/api\/dravo\/status'[\s\S]{0,200}guardRefusal\(req/.test(src), 'the route is behind the same guard as the AI');
 }
 
+section('Dravo Factory: its own server, Dravo\'s look and name, nothing written into its folder');
+{
+  ok(S.factoryMissing('') === 'not-set', 'no folder: not set');
+  ok(S.factoryMissing(path.join(REPO, 'no-such-folder')) === 'not-a-studio', 'a folder that is not the studio: said so');
+  ok(S.factoryUrl() === `http://127.0.0.1:${S.FACTORY_PORT}/` && S.FACTORY_PORT === 8766, 'it runs on 127.0.0.1, its own port');
+  const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
+  ok(/\/\^\\\/api\\\/\(factory\|studio\\\/\(factory\|render\)\)\\\/start\$\/[\s\S]{0,260}guardRefusal\(req/.test(src), 'the start route (/api/factory/start, /api/studio/<id>/start) is behind the same guard');
+  ok(/'--host', '127\.0\.0\.1'/.test(src) && /'--strictPort'/.test(src), 'its Vite listens on this computer only, on its port only');
+  ok(/env: childEnv\(\{ \[s\.env\]: s\.dir/.test(src), 'it gets the filtered environment (no Claude key)');
+  process.env.DRAVO_APP_DIR = path.join(REPO, 'app');
+  process.env.DRAVO_HOST_ORIGINS = 'http://localhost:8765,http://127.0.0.1:8765';
+  const V = await import(pathToFileURL(path.join(REPO, 'devshell/factory/vite.dravo.mjs')).href + '?t=1');
+  const page = '<!doctype html>\n<html lang="en" data-theme="dark" data-accent="olive">\n  <head>\n    <title>3DGEN.studio</title>\n  </head>\n  <body></body>\n</html>';
+  const f = V.dravoHtml(page, false), k = V.dravoHtml(page.replace('3DGEN.studio', 'Kitchen Studio · 3DGEN'), true);
+  ok(f.includes('<title>Dravo Factory</title>') && k.includes('<title>Dravo Kitchen</title>'), 'the titles are Dravo Factory and Dravo Kitchen');
+  ok(!/olive/.test(f) && f.includes('data-accent="dravo"') && f.includes('data-dravo="factory"'), "Dravo's accent, not the studio's");
+  ok(['/@dravo/fonts.css', '/@dravo/embed.css', '/@dravo/embed.js', '/@dravo/mark.svg'].every((u) => f.includes(u)), 'the page gets Dravo\'s font, stylesheet, script and mark');
+  const js = V.dravoFile('/@dravo/embed.js');
+  ok(js && js.body.includes('"http://localhost:8765"') && !js.body.includes('__DRAVO_HOSTS__'), 'the script knows which Dravo pages may talk to it');
+  const logo = V.dravoFile('/logos/logo-olive-dark.png');
+  ok(logo?.type === 'image/svg+xml' && /<path fill="#D97757"/.test(logo.body) && logo.body.length > 500, "the studio's logo files are Dravo's mark");
+  ok(V.dravoFile('/@dravo/ui/../../serve.mjs')?.status === 404 && V.dravoFile('/@dravo/ui/..%2F..%2Fserve.mjs')?.status === 404, 'nothing outside Dravo\'s icon and font folder');
+  ok(V.dravoFile('/src/App.jsx') === null, "the studio's own files are the studio's");
+  const fonts = V.dravoFile('/@dravo/fonts.css');
+  ok(fonts.body.includes('/@dravo/ui/inter/') && !fonts.body.includes('/assets/dravo-ui/'), "Inter comes from Dravo's own copy");
+  const cfg = fs.readFileSync(path.join(REPO, 'devshell/factory/vite.dravo.mjs'), 'utf8');
+  ok(/cacheDir: path\.join\(HERE, '\.\.', 'vendor'/.test(cfg) && /fs: \{ strict: true, allow: \[DIR\] \}/.test(cfg), "Vite's cache stays in Dravo; it serves only the studio's folder");
+}
+
+section('Dravo Render: its own server and origin, Dravo\'s look and name, the start page\'s picture read from its folder');
+{
+  ok(S.STUDIO_SERVERS.render.port === 8767 && S.studioAt('render') === 'http://127.0.0.1:8767/', 'it runs on 127.0.0.1, its own port');
+  ok(S.studioMissing('render', '') === 'not-set' && S.studioMissing('render', path.join(REPO, 'no-such-folder')) === 'not-a-studio', 'no folder, or not the studio: said so');
+  ok(S.studioMissing('nothing') === 'unknown', 'an unknown studio: refused');
+  const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
+  ok(/render: \{ set: !!STUDIO_SERVERS\.render\.dir/.test(src), 'the status says whether Dravo Render is set up');
+  ok(/\/\^\\\/api\\\/studio\\\/render\\\/art\\\/\(opening-hero\\\.png\)\$\//.test(src), "the start page's picture: one named file only, from the studio's public/ui");
+  process.env.DRAVO_RENDER_DIR = path.join(REPO, 'no-such-folder');
+  const V = await import(pathToFileURL(path.join(REPO, 'devshell/render/vite.dravo.mjs')).href + '?t=1');
+  const page = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>3DGEN Render Studio · Architectural Realtime & AI</title>\n<link rel="icon" href="logos/x.png">\n<link rel="preconnect" href="https://fonts.googleapis.com">\n<link href="https://fonts.googleapis.com/css2?family=Inter" rel="stylesheet" />\n</head>\n<body><img class="loader-logo" src="logos/3dgenrenderstudio_Images/a.png"><h1>3DGEN Render Studio</h1></body>\n</html>';
+  const h = V.dravoHtml(page);
+  ok(h.includes('<title>Dravo Render</title>') && !/3DGEN/.test(h), 'the title and every name are Dravo Render');
+  ok(!/fonts\.googleapis/.test(h) && h.includes('data-dravo="render"') && h.includes('src="/@dravo/mark.svg"'), "no Google Fonts call; Dravo's mark in the loader");
+  ok(['/@dravo/fonts.css', '/@dravo/embed.css', '/@dravo/embed.js'].every((u) => h.includes(u)) && h.includes('data-studio="render"'), "the page gets Dravo's font, stylesheet and script, as Dravo Render");
+  ok(V.dravoFile('/@dravo/embed.css').body.includes('html[data-dravo="render"]'), "Dravo Render's own stylesheet");
+  ok(V.dravoFile('/logos/3dgenrenderstudio.svg')?.type === 'image/svg+xml' && V.dravoFile('/logos/3dgenrenderstudio_Images/x.png')?.type === 'image/svg+xml', "the studio's logos are Dravo's mark");
+  ok(V.dravoFile('/@dravo/ui/../../serve.mjs')?.status === 404 && V.dravoFile('/src/main.js') === null, "nothing outside Dravo's icons and fonts; the studio's files are its own");
+  const css = '.a{color:#f9a431;border-color:#F69133;background:rgba(246, 145, 51, 0.4)}:root{--tw-aqua-rgb: 246, 145, 51;--sky:#35609e}';
+  const c = V.dravoColours(css);
+  ok(!/f9a431|f69133|246, 145, 51/i.test(c) && c.includes('#DF7F5F') && c.includes('rgba(223, 127, 95,') && c.includes('--tw-aqua-rgb: 223, 127, 95') && c.includes('#35609e'),
+    "the studio's orange and yellow become Dravo's accent; the scene's own colours stay");
+  const cfg = fs.readFileSync(path.join(REPO, 'devshell/render/vite.dravo.mjs'), 'utf8');
+  ok(/cacheDir: path\.join\(HERE, '\.\.', 'vendor', 'render-vite'\)/.test(cfg) && /fs: \{ strict: true, allow:/.test(cfg), "Vite's cache stays in Dravo; strict file serving");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

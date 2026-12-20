@@ -445,5 +445,133 @@ section('one loader: the Dravo mark, on every wait');
   function read(p) { return fs.readFileSync(path.join(REPO, p), 'utf8'); }
 }
 
+section('Dravo Factory and Dravo Kitchen: two views, by message only, in Dravo\'s look');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const F = await imp('app/dravo-factory.js');
+  ok(F.themeOf('model') === 'dark' && F.themeOf('paper') === 'light', "Dravo's space is the studio's theme");
+  ok(F.langOf('az') === 'az' && F.langOf('ru') === 'ru' && F.langOf('tr') === 'az' && F.langOf('ar') === 'en', 'languages the studio has go as they are, others to the nearest');
+  const src = read('app/dravo-factory.js'), embed = read('app/dravo-factory-embed.js'), css = read('app/dravo-factory-embed.css');
+  ok(/dravo\.feature\(\{ id: 'factory', requires: \['studio'\]/.test(src), 'a kernel feature after the studio');
+  ok(!/contentDocument|contentWindow\.(?!postMessage)/.test(src), 'it does not reach into the studio\'s page');
+  ok(/if \(!which \|\| e\.origin !== originOf\(which\)\) return;/.test(src) && /HOSTS\.indexOf\(e\.origin\) < 0/.test(embed), "both ends check where a message comes from (each studio: its own server's origin)");
+  ok(!/parent\.document/.test(embed), 'the studio\'s page does not reach into Dravo');
+  for (const n of ['Dravo Factory', 'Dravo Kitchen']) ok(embed.includes(n) && src.includes(n), n + ' is its name');
+  ok(/--accent: #DF7F5F/.test(css) && /--accent: #D97757/.test(css) && /\.accent-button \{ display: none/.test(css), "one accent, Dravo's, in both themes");
+  ok(css.includes('polygon(22% 12%, 78% 12%, 100% 38%, 50% 88%, 0% 38%)'), "the studio's loader has the Dravo mark's shapes");
+  const studio = read('app/dravo-bim-studio.js');
+  ok(/function addView\(/.test(studio) && /addView,/.test(studio), 'the view switch takes other features\' views');
+  const man = JSON.parse(read('app/dravo.json')).scripts.map((s) => s.src);
+  ok(man.indexOf('dravo-factory.js') > man.indexOf('dravo-bim-studio.js'), 'on the page after the studio');
+  for (const set of ['orange-black', 'orange-white', 'monochrome-black', 'monochrome-white'])
+    for (const ico of ['bim-view-factory', 'bim-view-kitchen']) ok(fs.existsSync(path.join(REPO, 'sketchup-inspired-svg-icon-pack/icons', set, ico + '.svg')), `its icon ${set}/${ico}`);
+}
+
+section('Dravo AI drives Dravo Factory and Dravo Kitchen: tools, prompt, one answer per call');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const F = await imp('app/dravo-factory.js');
+  const names = F.FACTORY_TOOLS.map((t) => t.name);
+  for (const n of ['factory_state', 'factory_set', 'factory_command', 'factory_production', 'factory_materials', 'kitchen_state', 'kitchen_set', 'kitchen_command', 'kitchen_production', 'studio_to_model'])
+    ok(names.includes(n), `the AI has ${n}`);
+  ok(F.FACTORY_TOOLS.every((t) => /^[a-z][a-z0-9_]{0,63}$/.test(t.name) && t.input_schema?.type === 'object' && t.description.length > 30 && ['read', 'edit'].includes(t.group)),
+    'every tool: a name the API takes, an object schema, a description, read or edit');
+  ok(names.every((n) => F.FACTORY_PROMPT.includes(n) || /^factory_(materials)$/.test(n)) && F.FACTORY_PROMPT.includes('dravo_view'), 'the prompt tells the AI how to use them');
+  ok(new Set(names).size === names.length, 'no tool twice');
+  const src = read('app/dravo-factory.js'), embed = read('app/dravo-factory-embed.js');
+  ok(/if \(d\.type === 'result'\) \{ const c = calls\.get\(d\.id\); if \(c && c\.which === which\)/.test(src), 'an answer counts only from the studio it was asked of');
+  ok(/setTimeout\(\(\) => \{ calls\.delete\(id\); reject/.test(src), 'a call the studio never answers ends');
+  ok(/api\.views\.current\(\) !== which\) await api\.views\.set\(which\)/.test(src), 'the studio comes on screen while the AI works in it');
+  ok(/d\.cmd === 'call'\) call\(/.test(embed) && /window\.__dravoStudio/.test(embed), "the studio's page passes calls to the studio's own commands");
+  ok(/model\.change\(name,/.test(src) && /makeEditable\(m, made\.def\)/.test(src), 'a product comes into the model as one undo step, editable like the BIM building');
+  ok(/try \{ return await runTool\(def\.name, input \|\| \{\}\); \}\s*catch \(e\) \{ return \{ ok: false, error:/.test(src), 'a failing tool answers the AI with the error');
+}
+
+section('Dravo Render: a third studio view on its own server; Dravo AI drives it');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const F = await imp('app/dravo-factory.js');
+  const src = read('app/dravo-factory.js'), embed = read('app/dravo-factory-embed.js'), css = read('app/dravo-render-embed.css');
+  ok(/renderstudio: \{ server: 'render', path: '', label: 'Render Studio', name: 'Dravo Render'/.test(src), "its view is 'renderstudio' (Realistik stays the model's own 'render' view)");
+  ok(/fetch\(`\/api\/studio\/\$\{server\}\/start`/.test(src) && /if \(!st\.set\[v\.server\]\) continue;/.test(src), 'each studio starts on its own server, and is offered only when that server is set up');
+  const names = F.RENDER_TOOLS.map((t) => t.name);
+  for (const n of ['render_state', 'render_send_model', 'render_set', 'render_press', 'render_camera', 'render_environment', 'render_picture', 'render_open']) ok(names.includes(n), `the AI has ${n}`);
+  ok(F.RENDER_TOOLS.every((t) => /^[a-z][a-z0-9_]{0,63}$/.test(t.name) && t.input_schema?.type === 'object' && t.description.length > 20 && ['read', 'edit'].includes(t.group)), 'every tool: a name the API takes, an object schema, a description');
+  ok(names.every((n) => F.RENDER_PROMPT.includes(n)) && F.RENDER_PROMPT.includes('renderstudio'), 'the prompt tells the AI how to use them');
+  ok(!names.some((n) => F.FACTORY_TOOLS.some((t) => t.name === n)), 'no name shared with the Factory tools');
+  ok(/exportGltf\(mc\.model, \{ lights: false, cameras: false \}\)/.test(src) && /unit: 'm'/.test(src), 'the Dravo model goes as a GLB, in metres');
+  ok(/if \(d\.type === 'ask'\) \{ if \(d\.what === 'ai'\) api\.use\('ai-chat'\)/.test(src) && /'dravo-ask'/.test(embed), "the studio's AI button opens Dravo AI: one assistant");
+  ok(/STUDIO === 'render' \? 180000 : 15000/.test(embed) && /STUDIO === 'render' \? null : document\.getElementById\('root'\)/.test(embed), 'it waits for the world to be built');
+  ok(/\.in-dravo \.eco-header, html\[data-dravo="render"\]\.in-dravo #eco-panel \{ display: none/.test(css) && /color: #DF7F5F !important/.test(css), "inside Dravo: Dravo's header and studios list, Dravo's colour, a plain title");
+  ok(/renderstudio \(Dravo Render/.test(read('app/dravo-shell.js')), 'dravo_view knows the view');
+}
+
+section('one starter for every studio: the Dravo Render opening screen, in Dravo');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const w = read('app/dravo-welcome.js'), css = read('app/dravo/dravo.css');
+  ok(/class="sg-welcome-modal sg-start-page dv-start"/.test(w) && /data-wl-studios/.test(w) && /data-wl-langs/.test(w), 'the opening screen: cards, the studios on the right, the languages in the bar');
+  for (const id of ['model', 'ai', 'bim', 'cad', 'factory', 'kitchen', 'render', 'renderstudio']) ok(new RegExp(`\\{ id: '${id}', name: '`).test(w), `the studios list has ${id}`);
+  ok(/title: 'Metal fabrik'/.test(w) && !/Zavod \/ Sex/.test(w), 'the factory card is Metal fabrik');
+  ok(/title: 'Render Studio'/.test(w) && /api\.views\.set\('renderstudio'\)/.test(w), 'the Render card opens Dravo Render Studio');
+  ok(/data-wl-lang /.test(w) && /data-wl-theme="paper"/.test(w) && /data-wl-country/.test(w) && /data-wl-unit/.test(w) && /data-wl-ref="price"/.test(w), 'its settings are the start page\'s: language, theme, country, unit, price list');
+  ok(/'\/api\/studio\/render\/art\/opening-hero\.png'/.test(w), "its picture is Dravo Render's own, read from its folder");
+  ok(/\.dv-start-title \{[^}]*color: var\(--dv-st-acc\); \}/.test(css) && !/\.dv-start-title \{[^}]*gradient/.test(css), 'its title: one plain colour, no gradient');
+  ok(/MARK_PATH = .*DRAVO_MARK/.test(w), "the Dravo mark is the loader's");
+}
+
+section('Sketch → Dravo Kitchen, model ↔ Dravo Factory: the shape read, the place kept');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const S = await imp('app/dravo/shape-read.js');
+  const { apply } = await imp('app/vec.js');
+  const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const bbOf = (polys, h = 0) => { const xs = polys.flat().map((p) => p[0]), ys = polys.flat().map((p) => p[1]); return { min: [Math.min(...xs), Math.min(...ys), 0], max: [Math.max(...xs), Math.max(...ys), h] }; };
+  const fp = (p) => S.footprint(p, bbOf(p));
+  const I = fp([rect(0, 0, 3.6, 0.62)]);
+  ok(I.kind === 'I' && I.theta === 0 && Math.abs(I.W - 3.6) < 1e-9 && Math.abs(I.D - 0.62) < 1e-9, 'a 3.6 × 0.62 m strip is a straight (I) kitchen');
+  ok(fp([rect(0, 0, 0.62, 3.6)]).theta === 90, 'drawn the other way, it is turned');
+  const Lp = [[[0, 0], [3, 0], [3, 2.4], [2.4, 2.4], [2.4, 0.6], [0, 0.6]]];
+  const L = fp(Lp);
+  ok(L.kind === 'L' && L.theta === 180 && Math.abs(L.thick - 0.6) < 0.02, 'an L with any corner open is an L kitchen, turned to it, 60 cm deep');
+  const U = fp([[[0, 0], [0.6, 0], [0.6, 2.4], [2.4, 2.4], [2.4, 0], [3, 0], [3, 3], [0, 3]]]);
+  ok(U.kind === 'U' && U.theta === 0, 'a U is a U kitchen');
+  ok(fp([rect(0, 0, 4, 3.5)]).kind === 'room', 'a large rectangle is the room');
+  ok(S.footprint([[[0, 0], [1, 0], [0.5, 1]]], { min: [0, 0, 0], max: [1, 1, 0] }) === null, 'a triangle is no kitchen');
+  const k = S.kitchenFromShape(L, 0.9);
+  ok(k.project.layout === 'L' && k.project.room.width === 3 && k.project.runs.left.length === 2.4 && k.project.island.enabled === false, 'the L kitchen: the sizes drawn, no island');
+  ok(k.project.dims.baseH === 0.78, 'a 90 cm block: the counter is 90 cm high');
+  const sum = (l) => l.reduce((s, m) => s + m.w, 0);
+  ok(sum(k.project.runs.back.base) <= 3 + 1e-9 && sum(k.project.runs.left.base) <= 2.4 + 1e-9, 'the modules fit the runs drawn');
+  // the kitchen (Dravo Z up: back wall y = +D/2, left wall x = −W/2) lands on the drawn shape
+  const M = S.kitchenMatrix(k.place, k.project.room.width, k.project.room.depth, 0);
+  const W = k.project.room.width, D = k.project.room.depth;
+  const c1 = apply(M, [-W / 2, D / 2, 0]), c2 = apply(M, [W / 2, D / 2, 0]), c3 = apply(M, [-W / 2, D / 2 - 2.4, 0]);
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+  ok(near(c1, [3, 0]) && near(c2, [0, 0]) && near(c3, [3, 2.4]), "the kitchen's back run and left run lie on the drawn L's arms");
+  ok(S.productOf(['IfcDoor', 'Qapı-1']) === 'door' && S.productOf(['Pəncərə 3']) === 'window' && S.productOf(['IfcStair']) === 'stairs' && S.productOf(['Box']) === null, "a BIM element's name says the product");
+  const t = S.elementTarget({ min: [5, 1, 0], max: [5.2, 1.9, 2.1] });
+  ok(t.width === 0.9 && t.height === 2.1 && t.thick === 0.2 && t.theta === 90, 'an element: its width along the wall, height, wall thickness, direction');
+  const F = S.fitMatrix({ min: [-0.54, -0.13, 0], max: [0.54, 0.13, 2.18] }, t);
+  const p0 = apply(F, [0, 0, 0]), pe = apply(F, [0.54, 0, 0]);
+  ok(near(p0, t.center) && Math.abs(pe[0] - 5.1) < 1e-6 && Math.abs(pe[1] - 1.99) < 1e-6, 'the product sits on the element: same middle, along its wall');
+  const ker = read('app/dravo/kernel.js'), menu = read('app/context-menu-ui.js'), src = read('app/dravo-factory.js');
+  ok(/menu: Object\.freeze\(\{\s*context\(fn\)/.test(ker) && /contextItems,/.test(ker), 'features add right-click items through the kernel');
+  ok(/window\.dravo\?\.contextItems\?\.\(sel/.test(menu), "the model's right-click menu shows them");
+  ok(/Dravo Factory-də düzəlt/.test(src) && /Dravo Kitchen: mətbəxə çevir/.test(src) && /'Yerinə qoy'/.test(src), 'Make in Dravo Factory, Turn into a Dravo Kitchen, Put it back');
+  ok(/hideSel\(d, S\.withOutline\(d, link\.source\.sel\), true\)/.test(src) && /\[model\.root\.id, \.\.\.\(src \? \[src\.def\.id\] : \[\]\)\]/.test(src), 'what it replaces is hidden in the same undo step, not deleted');
+}
+{
+  const kn = (await imp('app/dravo/kernel.js')).createKernel({ win: null, appReady: Promise.resolve(true), log: { error() {}, warn() {} } });
+  let offMenu = null;
+  kn.feature({ id: 'menu-test', activate(api) { offMenu = api.menu.context((sel) => (sel.length ? [{ k: 'x', label: 'X', run() {} }, { label: '' }] : [])); } });
+  await kn.settled();
+  await new Promise((r) => setTimeout(r, 10));
+  await kn.settled();
+  ok(kn.contextItems([{ t: 'f', id: 1 }]).map((x) => x.label).join() === 'X' && kn.contextItems([]).length === 0, 'a feature’s items, only when they apply, never empty ones');
+  offMenu();
+  ok(kn.contextItems([{ t: 'f', id: 1 }]).length === 0, 'and gone when it takes them back');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1,0 +1,501 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/**
+ * dravo-factory.js — the feature 'factory': Dravo's studios in Dravo: Dravo Factory, Dravo Kitchen and Dravo Render.
+ * The 3DGEN-Factory studio (doors, windows, facades, stairs, furniture, kitchens, with production lists, drawings,
+ * prices, orders) runs on its own origin (devshell/serve.mjs starts it from DRAVO_FACTORY_DIR; its look and name are
+ * Dravo's: devshell/factory/vite.dravo.mjs + app/dravo-factory-embed.{js,css}). Here it is two views in the view switch,
+ * Factory and Kitchen, each a frame over the work area, with Dravo's loader while it starts. Dravo Render (the 3DGEN Render
+ * Studio: the real-time WebGPU world and the AI render; DRAVO_RENDER_DIR, devshell/render/vite.dravo.mjs) is a third view,
+ * on its own server and origin, the same way. Dravo's theme and language
+ * go to it by message (bridge version PROTO); nothing here reaches into its page.
+ *   api (provide): open(which) · close() · status() · post(which, msg)
+ */
+import { dravo } from './dravo/kernel.js';
+import * as S from './dravo/shape-read.js';
+import { exportGltf } from './io/gltf-write.js';
+
+const PROTO = 1;
+const STUDIOS = {
+  factory: { server: 'factory', path: '', label: 'Factory', name: 'Dravo Factory', ico: 'bim-view-factory', title: 'Dravo Factory: qapı, pəncərə, fasad, pilləkən, mebel — istehsal siyahısı, çertyoj, qiymət, sifariş' },
+  kitchen: { server: 'factory', path: 'kitchen.html', label: 'Kitchen', name: 'Dravo Kitchen', ico: 'bim-view-kitchen', title: 'Dravo Kitchen: mətbəx layihəsi, modullar, istehsal və qiymət' },
+  renderstudio: { server: 'render', path: '', label: 'Render Studio', name: 'Dravo Render', ico: 'render', title: 'Dravo Render: modeli real dünya içində (şəhər, meşə, dağ, dəniz) real-vaxt WebGPU və AI ilə render edin' },
+};
+/** The studios' servers (devshell/serve.mjs: /api/studio/<server>/start, /api/dravo/status). */
+const SERVERS = { factory: 'Dravo Factory', render: 'Dravo Render' };
+const WHY_RENDER = {
+  'not-set': 'Dravo Render qoşulmayıb: .env-də DRAVO_RENDER_DIR (3DGEN Render Studio qovluğu) verin və serveri yenidən başladın.',
+  'not-a-studio': 'DRAVO_RENDER_DIR-dəki qovluqda 3DGEN Render Studio tapılmadı (index.html, vite.config.js, src/main.js).',
+  'no-node-modules': 'Dravo Render-in paketləri qurulmayıb: həmin qovluqda bir dəfə "npm install" işlədin.',
+};
+const WHY = {
+  'not-set': 'Dravo Factory qoşulmayıb: .env-də DRAVO_FACTORY_DIR (3DGEN-Factory qovluğu) verin və serveri yenidən başladın.',
+  'not-a-studio': 'DRAVO_FACTORY_DIR-dəki qovluqda 3DGEN-Factory tapılmadı (index.html, vite.config.js).',
+  'no-node-modules': 'Dravo Factory-nin paketləri qurulmayıb: həmin qovluqda bir dəfə "npm install" işlədin.',
+};
+
+/** What the one Dravo AI is told about Dravo Factory and Dravo Kitchen (sent while they are set up). */
+export const FACTORY_PROMPT = `## Dravo Factory and Dravo Kitchen
+Dravo Factory is Dravo's joinery and furniture studio: doors, windows, curtain walls (facade), classical facades (classic), stairs and furniture, each a parametric product with its production list (parts, hardware, operations), workshop drawings, price and orders. Dravo Kitchen is its kitchen studio: room, layout I/L/U, island, module runs (back/left/right), appliances, style and materials, production list and price.
+You drive both with the factory_* and kitchen_* tools; they open the studio on screen as they work, so the user sees each change.
+- Start with factory_state / kitchen_state: they give the products, the controls the user sees now (path, type, range or options, current value) and the parameters. Set values only through the paths they list (factory_set values {"door.width": 1.0}; kitchen_set values {"layout": "L", "room.width": 4.2} in metres, or a whole style); set a slider's value in its own terms (value, min, max): the menu shows value × scale in shownUnit (door.width 0.9 with scale 1000 shows as 900 mm). Controls depend on each other: read the state again after big changes.
+- For what the menus do not reach (a door's catalogue design, a furniture set, "make it look classic"), factory_command / kitchen_command give the studio's own assistant a short sentence in the user's language; check the state it returns.
+- factory_production / kitchen_production give the parts, hardware, operations and the price. Prices are the factory's own price table (AZN); when it is still the example table (price.example true), say the price is an example.
+- The model and the studios work both ways. factory_from_selection takes the selected BIM element (door, window, stairs…), sketch shape or group into Dravo Factory at its size; kitchen_from_selection turns a drawn shape (an I, L or U counter or a room rectangle, exact sizes; a rough block's height is the counter height) into a Dravo Kitchen. Then studio_to_model puts the result back where the selection was (same size and direction; the selection is hidden), or beside the model.
+- So "draw an L counter 3 × 2.4 m and make it a kitchen": draw it with the model tools, select it, kitchen_from_selection, adjust with kitchen_set, then studio_to_model.
+- dravo_view switches back to the model ("model") or to another view.`;
+
+const VALUES = { type: 'object', description: 'Path → value, paths exactly as the state lists them.', additionalProperties: true };
+/** Dravo AI's tools for Dravo Factory and Dravo Kitchen (registered while Dravo Factory is set up). */
+export const FACTORY_TOOLS = [
+  { name: 'factory_state', group: 'read', label: 'Dravo Factory: vəziyyət',
+    description: "Open Dravo Factory and read it: the products (door, window, facade, classic, stairs, furniture), the active one, the controls its menus show now (path, type, min/max/unit or options, current value) and its parameters.",
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'factory_materials', group: 'read', label: 'Dravo Factory: materiallar',
+    description: 'The material ids a swatches control takes, by category (wood, metal, glass, …).',
+    input_schema: { type: 'object', properties: { category: { type: 'string' } } } },
+  { name: 'factory_set', group: 'edit', label: 'Dravo Factory: dəyiş',
+    description: 'Switch the Dravo Factory product and/or set control values (paths from factory_state, e.g. {"door.width": 1.0, "stand.wallHeightMm": 3000}). Returns the new state.',
+    input_schema: { type: 'object', properties: { product: { type: 'string', enum: ['door', 'window', 'facade', 'classic', 'stairs', 'furniture'] }, values: VALUES } } },
+  { name: 'factory_command', group: 'edit', label: 'Dravo Factory: əmr',
+    description: "Give Dravo Factory's own assistant one short sentence (a catalogue design, a furniture set, a style, 'open the drawing'), for what the controls do not reach. Returns the new state.",
+    input_schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  { name: 'factory_production', group: 'read', label: 'Dravo Factory: istehsal və qiymət',
+    description: "The active Dravo Factory product's production list (parts with sizes in mm, hardware, operations) and its price (totals and lines, currency). open: also open that tab of the production workspace on screen.",
+    input_schema: { type: 'object', properties: { open: { type: 'string', enum: ['parts', 'hardware', 'drawing', 'orders'] } } } },
+  { name: 'kitchen_state', group: 'read', label: 'Dravo Kitchen: vəziyyət',
+    description: 'Open Dravo Kitchen and read its project (room, layout, dims, runs with modules, island, style, appliances, lighting) and what it takes (layouts, style options, whole styles, module types with widths).',
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'kitchen_set', group: 'edit', label: 'Dravo Kitchen: dəyiş',
+    description: 'Change the Dravo Kitchen project: style (a whole style id), values (path → value, e.g. {"layout": "L", "room.width": 4.2, "island.enabled": true}, sizes in metres) or project (the whole project). Returns the new state.',
+    input_schema: { type: 'object', properties: { style: { type: 'string' }, values: VALUES, project: { type: 'object' } } } },
+  { name: 'kitchen_command', group: 'edit', label: 'Dravo Kitchen: əmr',
+    description: "Give Dravo Kitchen's own assistant one short sentence (in the user's language). Returns what it changed and the new state.",
+    input_schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  { name: 'kitchen_production', group: 'read', label: 'Dravo Kitchen: istehsal və qiymət',
+    description: "Dravo Kitchen's production list (parts, hardware, operations) and price.",
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'factory_from_selection', group: 'edit', label: 'Seçimdən Dravo Factory-yə',
+    description: "Take what is selected in the Dravo model (a BIM element such as a door or window, a sketch shape, a group) into Dravo Factory: the product (from the element's name, or `product`), at the element's width and height (and wall thickness for doors and windows). Its place is kept: studio_to_model then puts the product there.",
+    input_schema: { type: 'object', properties: { product: { type: 'string', enum: ['door', 'window', 'facade', 'classic', 'stairs', 'furniture'] } } } },
+  { name: 'kitchen_from_selection', group: 'edit', label: 'Eskizdən Dravo Kitchen-ə',
+    description: "Turn the selected drawn shape (seen from above: an I, L or U counter, or a room rectangle; flat or a rough block whose height sets the counter height) into a Dravo Kitchen project with those sizes. Its place is kept: studio_to_model then puts the kitchen there.",
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'studio_to_model', group: 'edit', label: 'Dravo modelinə gətir',
+    description: "Bring the product of Dravo Factory (studio 'factory') or the kitchen of Dravo Kitchen ('kitchen') into the Dravo model as an editable group, and switch to the model. place 'same' (default): where the selection it came from was (factory_from_selection / kitchen_from_selection), same size and direction, and that selection is hidden; with no such selection, or place 'beside': next to the model.",
+    input_schema: { type: 'object', properties: { studio: { type: 'string', enum: ['factory', 'kitchen'] }, place: { type: 'string', enum: ['same', 'beside'] } }, required: ['studio'] } },
+];
+
+/** What the one Dravo AI is told about Dravo Render (sent while it is set up). */
+export const RENDER_PROMPT = `## Dravo Render
+Dravo Render is Dravo's presentation studio: the Dravo model in a real world (environments blank, urban, forest, mountain, seaside), lit in real time with WebGPU (sun, sky, time of day, weather, lenses), with previews, final renders, camera paths and videos. Its view in the switch is "renderstudio"; the render_* tools open it on screen as they work.
+- render_send_model first: it puts the current Dravo model (in metres) into the scene, at the chosen environment's render stand (the model sent before goes). Send it again after the model changes.
+- render_state gives the settings as the studio's panel has them ("Tab / Folder / Label | kind | now"), the camera, the time of day, the environment and the models. Change settings only through those paths (render_set: [{path, value}], several at once; a time of day is hours 0..24; render_press: a button or a preset).
+- render_camera: go to front, back, right, left, drone1, drone2; keyframes; preview the paths; orbit the stand; stop. render_environment flies to an environment.
+- render_picture makes a still (preview 1280 px, or final 3840 px) and saves it to the user's computer. The studio's own Render window (render_open) also has videos and the AI render (an image service set up for the studio itself; if it is not set up, it says so).
+- The first opening builds the world (a minute or more on a slow GPU): the tools wait for it.`;
+
+export const RENDER_TOOLS = [
+  { name: 'render_state', group: 'read', label: 'Dravo Render: vəziyyət',
+    description: "Dravo Render's settings (path | kind | current value), camera, time of day, environment, and the models in its scene.",
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'render_send_model', group: 'edit', label: 'Dravo Render: modeli göndər',
+    description: 'Put the current Dravo model into Dravo Render (replacing the one sent before), at the render stand of an environment.',
+    input_schema: { type: 'object', properties: { environment: { type: 'string', enum: ['blank', 'urban', 'forest', 'mountain', 'seaside'] } } } },
+  { name: 'render_set', group: 'edit', label: 'Dravo Render: parametrlər',
+    description: 'Change Dravo Render settings by their paths from render_state. Values: a number for a slider or the time of day, true/false for a toggle, the option label for a select.',
+    input_schema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, value: {} }, required: ['path', 'value'] } } }, required: ['changes'] } },
+  { name: 'render_press', group: 'edit', label: 'Dravo Render: düymə / preset',
+    description: 'Press a Dravo Render button, or choose a preset (option: its label), by its path from render_state.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' }, option: { type: 'string' } }, required: ['path'] } },
+  { name: 'render_camera', group: 'edit', label: 'Dravo Render: kamera',
+    description: 'The camera: go (position front, back, right, left, drone1, drone2), add_keyframe, remove_last_keyframe, clear_keyframes, preview_auto_path, preview_keyframe_path, orbit_stand, stop.',
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['go', 'add_keyframe', 'remove_last_keyframe', 'clear_keyframes', 'preview_auto_path', 'preview_keyframe_path', 'orbit_stand', 'stop'] }, position: { type: 'string', enum: ['front', 'back', 'right', 'left', 'drone1', 'drone2'] } }, required: ['action'] } },
+  { name: 'render_environment', group: 'edit', label: 'Dravo Render: mühit',
+    description: 'Fly to an environment of the world.',
+    input_schema: { type: 'object', properties: { id: { type: 'string', enum: ['blank', 'urban', 'forest', 'mountain', 'seaside'] } }, required: ['id'] } },
+  { name: 'render_picture', group: 'edit', label: 'Dravo Render: şəkil',
+    description: "Render a still of the current view (preview 1280 px JPEG, or final 3840 px PNG) and save it to the user's computer.",
+    input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['preview', 'final'] } } } },
+  { name: 'render_open', group: 'edit', label: 'Dravo Render: Render pəncərəsi',
+    description: "Open Dravo Render's own Render window (preview, final, videos, AI render) for the user.",
+    input_schema: { type: 'object', properties: {} } },
+];
+
+/** The Dravo page's theme and language, as the studio takes them. */
+export const themeOf = (space) => (space === 'model' ? 'dark' : 'light');
+export const langOf = (lang) => (/^(az|en|ru|fa)$/.test(lang) ? lang : String(lang || '').startsWith('tr') ? 'az' : 'en');
+
+function activateFactory(api) {
+  const studio = api.use('studio');
+  const st = { urls: {}, missing: {}, set: {}, open: null, ready: {}, frames: {} };
+  const urlOf = (which) => st.urls[STUDIOS[which]?.server] || null;
+  const originOf = (which) => { const u = urlOf(which); return u ? new URL(u).origin : null; };
+
+  // ---- the frame over the work area (as Dravo CAD's), one per studio, kept once loaded ----
+  const box = document.createElement('div');
+  box.className = 'dv-ext';
+  box.hidden = true;
+  const head = document.createElement('div');   // the band the view switch sits in, over the studio's own header
+  head.className = 'dv-ext-head';
+  box.appendChild(head);
+  document.body.appendChild(box);
+  api.onStop(() => box.remove());
+
+  function place() {
+    const top = document.querySelector('.mc-tools')?.getBoundingClientRect().bottom || 0;
+    const foot = document.querySelector('footer.mc-status')?.getBoundingClientRect().top || innerHeight;
+    box.style.top = `${Math.round(top)}px`;
+    box.style.bottom = `${Math.max(0, Math.round(innerHeight - foot))}px`;
+  }
+  api.listen(window, 'resize', place);
+
+  const theme = () => themeOf(document.documentElement.dataset.space);
+  const lang = () => langOf(document.documentElement.lang || 'az');
+  function post(which, msg) {
+    const f = st.frames[which];
+    const origin = originOf(which);
+    if (!f?.contentWindow || !origin) return;
+    f.contentWindow.postMessage({ ...msg, dravoFactory: PROTO }, origin);
+  }
+  const sync = (which) => { post(which, { cmd: 'theme', theme: theme() }); post(which, { cmd: 'lang', lang: lang() }); };
+
+  // ---- the studio's own commands (its src/host/dravoBridge.js), one answer per call ----
+  const calls = new Map();
+  let callSeq = 0;
+  async function call(which, name, input = {}, { ms = STUDIOS[which]?.server === 'render' ? 240000 : 30000 } = {}) {
+    if (!STUDIOS[which]) throw new Error(`no studio "${which}"`);
+    if (api.views.current() !== which) await api.views.set(which);   // the user sees what the AI does
+    if (!st.ready[which]) throw new Error(`${STUDIOS[which].name} did not open`);
+    const id = ++callSeq;
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { calls.delete(id); reject(new Error(`${STUDIOS[which].name} did not answer (${name})`)); }, ms);
+      calls.set(id, { which, done: (d) => { clearTimeout(t); calls.delete(id); d.ok ? resolve(d.result) : reject(new Error(d.error || 'failed')); } });
+      post(which, { cmd: 'call', id, name, input });
+    });
+  }
+
+  const waiters = {};
+  api.listen(window, 'message', (e) => {
+    const d = e.data;
+    if (!d || d.dravoFactory !== PROTO) return;
+    const which = Object.keys(st.frames).find((k) => st.frames[k]?.contentWindow === e.source);
+    if (!which || e.origin !== originOf(which)) return;
+    if (d.type === 'result') { const c = calls.get(d.id); if (c && c.which === which) c.done(d); return; }
+    if (d.type === 'ask') { if (d.what === 'ai') api.use('ai-chat')?.open?.(); return; }
+    if (d.type === 'ready') { st.ready[which] = true; sync(which); waiters[which]?.(true); }
+    api.bus.emit('factory.state', { studio: which, ...d });
+  });
+
+  async function start(server) {
+    if (st.urls[server]) return true;
+    const name = SERVERS[server];
+    try {
+      const r = await fetch(`/api/studio/${server}/start`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok && j.url) { st.urls[server] = j.url; return true; }
+      st.missing[server] = j.missing || null;
+      api.notify((server === 'render' ? WHY_RENDER : WHY)[j.missing] || j.error || `${name} başlamadı.`, { kind: 'warn', ms: 9000 });
+    } catch { api.notify(`${name} başlamadı: server cavab vermədi.`, { kind: 'warn' }); }
+    return false;
+  }
+
+  async function open(which) {
+    const s = STUDIOS[which];
+    if (!s) return false;
+    box.hidden = false;
+    document.body.classList.add('dv-ext-on');
+    place();
+    for (const [k, f] of Object.entries(st.frames)) f.hidden = k !== which;
+    st.open = which;
+    const wait = api.busy(st.ready[which] ? `${s.name} açılır…` : `${s.name} yüklənir…`, { scope: box });
+    try {
+      if (!(await start(s.server))) { close(); return false; }
+      if (!st.frames[which]) {
+        const f = document.createElement('iframe');
+        f.className = 'dv-ext-frame';
+        f.title = s.name;
+        f.allow = 'fullscreen; clipboard-write';
+        f.src = new URL(s.path, urlOf(which)).href;
+        st.frames[which] = f;
+        box.appendChild(f);
+      }
+      if (!st.ready[which]) {
+        await new Promise((resolve) => {
+          const t = setTimeout(() => { delete waiters[which]; resolve(false); }, 90000);
+          waiters[which] = (v) => { clearTimeout(t); delete waiters[which]; resolve(v); };
+        });
+      } else sync(which);
+      return true;
+    } finally { wait.done(); }
+  }
+  function close() {
+    box.hidden = true;
+    st.open = null;
+    document.body.classList.remove('dv-ext-on');
+  }
+
+  // Dravo's theme and language follow into the open studio
+  new MutationObserver(() => { for (const k of Object.keys(st.frames)) if (st.ready[k]) sync(k); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-space', 'lang'] });
+
+  // ---- the views: Factory and Kitchen in the switch (when the studio is set up on this server) ----
+  const offs = [];
+  api.onStop(() => offs.splice(0).forEach((f) => f()));
+  const available = (async () => {
+    let s = null;
+    try { s = await (await fetch('/api/dravo/status', { cache: 'no-store' })).json(); } catch {}
+    for (const server of Object.keys(SERVERS)) st.set[server] = !!s?.[server]?.set;
+    for (const [id, v] of Object.entries(STUDIOS)) {
+      if (!st.set[v.server]) continue;
+      offs.push(api.views.register({ id, label: v.label, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close() }));
+      if (studio?.addView) offs.push(studio.addView({ id, ico: v.ico, label: v.label, title: v.title }));
+    }
+    if (st.set.render) {
+      offs.push(api.ai.prompt.add(RENDER_PROMPT, 41));
+      for (const def of RENDER_TOOLS) offs.push(api.ai.tools.register({ ...def, run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
+    }
+    if (!st.set.factory) return false;
+    st.available = true;
+    offs.push(api.ai.prompt.add(FACTORY_PROMPT, 40));
+    for (const def of FACTORY_TOOLS) {
+      offs.push(api.ai.tools.register({
+        ...def,
+        run: async (input = {}) => {
+          try { return await runTool(def.name, input || {}); }
+          catch (e) { return { ok: false, error: String(e?.message || e) }; }
+        },
+      }));
+    }
+    return true;
+  })();
+
+  // ---- the tools ----
+  const compactProduction = (r) => (r && r.parts ? { ...r, parts: r.parts.slice(0, 60), partsShown: Math.min(60, r.parts.length), partsTotal: r.parts.length } : r);
+  async function runTool(name, input) {
+    switch (name) {
+      case 'factory_state': return call('factory', 'get_state');
+      case 'factory_materials': return call('factory', 'list_materials', { category: input.category });
+      case 'factory_set': {
+        let out = null;
+        if (input.product) { out = await call('factory', 'set_product', { product: input.product }); if (out.ok === false) return out; }
+        if (input.values && Object.keys(input.values).length) out = await call('factory', 'set', { values: input.values });
+        return out || call('factory', 'get_state');
+      }
+      case 'factory_command': return call('factory', 'command', { text: input.text });
+      case 'factory_production': {
+        const r = compactProduction(await call('factory', 'get_production'));
+        if (input.open) await call('factory', 'open_production', { tab: input.open });
+        return r;
+      }
+      case 'kitchen_state': return call('kitchen', 'get_state');
+      case 'kitchen_set': {
+        let out = null;
+        if (input.style) { out = await call('kitchen', 'set_style', { style: input.style }); if (out.ok === false) return out; }
+        if (input.project) out = await call('kitchen', 'set_project', { project: input.project });
+        if (input.values && Object.keys(input.values).length) out = await call('kitchen', 'set', { values: input.values });
+        return out || call('kitchen', 'get_state');
+      }
+      case 'kitchen_command': return call('kitchen', 'command', { text: input.text });
+      case 'kitchen_production': return compactProduction(await call('kitchen', 'get_production'));
+      case 'studio_to_model': return toModel(input.studio === 'kitchen' ? 'kitchen' : 'factory', { place: input.place === 'beside' ? 'beside' : 'same' });
+      case 'factory_from_selection': return factoryFromSelection({ product: input.product });
+      case 'kitchen_from_selection': return kitchenFromSelection();
+      case 'render_state': {
+        const r = await call('renderstudio', 'get_state');
+        return { ...r, settings: String(r.settings || '').slice(0, 14000) };
+      }
+      case 'render_send_model': return sendModel({ env: input.environment });
+      case 'render_set': return call('renderstudio', 'set_settings', { changes: input.changes || [] });
+      case 'render_press': return call('renderstudio', 'press', { path: input.path, option: input.option });
+      case 'render_camera': return call('renderstudio', 'camera', { action: input.action, position: input.position });
+      case 'render_environment': return call('renderstudio', 'environment', { id: input.id });
+      case 'render_picture': return renderPicture({ kind: input.kind });
+      case 'render_open': return call('renderstudio', 'open_render');
+      default: return { ok: false, error: `no tool ${name}` };
+    }
+  }
+
+  // ---- from the model into a studio: a selection's size and place, kept as the link back ----
+  const PRODUCTS = { door: 'Qapı', window: 'Pəncərə', facade: 'Şüşə sistem', classic: 'Fasad', stairs: 'Pilləkən', furniture: 'Mebel' };
+  st.link = {};   // studio → { target | place, source, label }
+
+  function selection() {
+    const mc = api.mc;
+    return S.readSelection(mc.model, mc.host.path, mc.host.sel.filter((x) => ['f', 'e', 'i'].includes(x.t)));
+  }
+
+  /** Which product, when the names do not say: a short list over the model. */
+  function pickProduct(guess) {
+    return new Promise((resolve) => {
+      const box = document.createElement('div');
+      box.className = 'dv-pick';
+      box.setAttribute('role', 'dialog');
+      box.innerHTML = `<p>Dravo Factory-də nə düzəldilsin?</p><div>${Object.entries(PRODUCTS).map(([id, l]) =>
+        `<button type="button" data-p="${id}"${id === guess ? ' class="is-on"' : ''}>${l}</button>`).join('')}</div><button type="button" data-p="" class="dv-pick-x">Ləğv et</button>`;
+      const done = (v) => { box.remove(); off(); resolve(v || null); };
+      box.addEventListener('click', (e) => { const b = e.target.closest('button[data-p]'); if (b) done(b.dataset.p); });
+      const key = (e) => { if (e.key === 'Escape') done(null); };
+      document.addEventListener('keydown', key, true);
+      const off = () => document.removeEventListener('keydown', key, true);
+      document.body.appendChild(box);
+      box.querySelector('button')?.focus();
+    });
+  }
+
+  /** The selection (a BIM element, a sketch shape or group) into Dravo Factory: the product, at the element's size. */
+  async function factoryFromSelection({ product } = {}) {
+    const r = selection();
+    if (!r) return { ok: false, error: 'Nothing with a size is selected: select a BIM element, a shape or a group.' };
+    const guess = S.productOf(r.names);
+    const p = product || guess || (await pickProduct(guess));
+    if (!p) return { ok: false, error: 'No product was chosen.' };
+    if (!PRODUCTS[p]) return { ok: false, error: `No product "${p}". Products: ${Object.keys(PRODUCTS).join(', ')}` };
+    const target = S.elementTarget(r.bbox);
+    const set = await call('factory', 'set_product', { product: p });
+    if (set?.ok === false) return set;
+    const size = p === 'stairs' ? { width: target.thick, height: target.height }
+      : p === 'furniture' ? {}
+      : { width: target.width, height: target.height, ...(p === 'door' || p === 'window' ? { wallThick: target.thick } : {}) };
+    const sized = await call('factory', 'set_size', size);
+    st.link.factory = { target, source: r.source, label: r.names[0] || PRODUCTS[p] };
+    paintHead();
+    api.notify(`${PRODUCTS[p]}: ${Math.round(target.width * 1000)} × ${Math.round(target.height * 1000)} mm. Hazır olanda "Yerinə qoy".`, { kind: 'ok', ms: 6000 });
+    return { ok: true, product: p, guessed: !!guess && !product, target, set: sized?.set || {}, state: sized?.state };
+  }
+
+  /** A drawn shape (I, L, U counter or a room outline, flat or rough 3D) into Dravo Kitchen. */
+  async function kitchenFromSelection() {
+    const r = selection();
+    if (!r) return { ok: false, error: 'Nothing with a size is selected: select the drawn kitchen shape.' };
+    const fp = S.footprint(r.tops, r.bbox);
+    const k = S.kitchenFromShape(fp, r.bbox.max[2] - r.bbox.min[2]);
+    if (!k) return { ok: false, error: 'The shape is not a kitchen shape: draw an I, L or U counter (or a room rectangle) along the axes, seen from above.' };
+    const now = (await call('kitchen', 'get_state'))?.project || {};
+    const project = { ...now, ...k.project, dims: { ...(now.dims || {}), ...k.project.dims } };
+    const out = await call('kitchen', 'set_project', { project });
+    st.link.kitchen = { place: k.place, z: r.bbox.min[2], source: r.source, label: 'Mətbəx' };
+    paintHead();
+    const t = { I: 'düz (I)', L: 'L formalı', U: 'U formalı', room: 'otaq' }[fp.kind];
+    api.notify(`Mətbəx: ${t}, ${Math.round(fp.W * 100) / 100} × ${Math.round(fp.D * 100) / 100} m. Hazır olanda "Yerinə qoy".`, { kind: 'ok', ms: 6000 });
+    return { ok: true, shape: fp, project: out?.state?.project };
+  }
+
+  /** The studio's product into the Dravo model: where its selection was (hidden then), or beside what is there. */
+  async function toModel(which, { place = 'same' } = {}) {
+    const link = place === 'same' ? st.link[which] : null;
+    const r = await call(which, 'get_glb', which === 'kitchen' && link ? { room: false } : {}, { ms: 90000 });
+    if (!r?.glb) return { ok: false, error: `${STUDIOS[which].name} gave no model` };
+    const mc = api.mc;
+    const [{ readGltfFile, importGltfScene }, { translation }, { makeEditable }, { hideSel }] = await Promise.all([
+      import('./io/gltf.js'), import('./vec.js'), import('./dravo/bim-editable.js'), import('./model.js')]);
+    const scene = await readGltfFile(new Uint8Array(r.glb));
+    const name = (!r.name || r.name === STUDIOS[which].name ? STUDIOS[which].name : `${STUDIOS[which].name} · ${r.name}`).slice(0, 80);
+    const model = mc.model;
+    const bb = model.bbox();
+    const src = link?.source && model.context(link.source.path);
+    let made = null, editable = null, iid = null, at = null;
+    model.change(name, (m) => {
+      made = importGltfScene(m, scene, name);
+      let M;
+      if (link && which === 'kitchen') M = S.kitchenMatrix(link.place, r.room?.width || 0, r.room?.depth || 0, link.z || 0);
+      else if (link) M = S.fitMatrix(m.defBBox(made.def), link.target);
+      else M = translation([bb ? bb.max[0] + 1 : 0, 0, 0]);   // one metre to the right of what is there
+      at = [M[12], M[13], M[14]];
+      iid = m.place(m.root, made.def.id, M);
+      m.root.insts.get(iid).name = name;
+      editable = makeEditable(m, made.def);
+      if (src) { const d = m.context(link.source.path)?.def; if (d) hideSel(d, S.withOutline(d, link.source.sel), true); }
+      m.purge?.();
+      return made;
+    }, [model.root.id, ...(src ? [src.def.id] : [])]);
+    if (link) { delete st.link[which]; paintHead(); }
+    mc.host.setSel?.([]);
+    mc.host.changed();
+    await api.views.set('model');
+    const nb = model.bbox();
+    if (nb) mc.cam.fit(nb);
+    mc.view.invalidate();
+    return { ok: true, name, instance: iid, placed: link ? 'where the selection was (it is hidden now; Ctrl+Z undoes both)' : 'beside the model', at, bytes: r.bytes, faces: editable?.faces ?? made?.report?.faces ?? 0 };
+  }
+
+  // ---- the band over the studio: what goes back to the model ----
+  const send = document.createElement('div');
+  send.className = 'dv-ext-send';
+  head.appendChild(send);
+  // ---- Dravo Render: the Dravo model into its world, its pictures to this computer ----
+  async function sendModel({ env } = {}) {
+    const mc = api.mc;
+    const { bytes, report } = exportGltf(mc.model, { lights: false, cameras: false });
+    if (!report.triangles) return { ok: false, error: 'Dravo modelində göndəriləcək səth yoxdur.' };
+    const glb = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const name = (document.title.split(' — ')[0] || '').replace(/^[•*\s]+/, '').trim() || 'Dravo model';   // (• : not saved yet)
+    const r = await call('renderstudio', 'import_model', { glb, name, env, unit: 'm' });
+    return { ok: true, name: r.name, megabytes: Math.round(bytes.byteLength / 1e5) / 10, triangles: report.triangles, environment: env || 'the current one', models: r.models };
+  }
+  async function renderPicture({ kind } = {}) {
+    const r = await call('renderstudio', 'render', { kind: kind === 'final' ? 'final' : 'preview' });
+    const ext = /png/.test(r.mime) ? 'png' : 'jpg';
+    const file = `dravo-render-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
+    const url = URL.createObjectURL(new Blob([r.bytes], { type: r.mime }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: file });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    api.notify(`Dravo Render: ${file} (${r.width} × ${r.height}) saxlanıldı.`, { kind: 'ok' });
+    return { ok: true, kind: r.kind, width: r.width, height: r.height, file };
+  }
+
+  function paintHead() {
+    const which = st.open;
+    if (!which) { send.replaceChildren(); return; }
+    const link = st.link[which];
+    const b = (label, title, fn, primary, busy = 'Dravo modelinə gətirilir…') => {
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = primary ? 'is-primary' : '';
+      x.textContent = label;
+      x.title = title;
+      x.addEventListener('click', async () => {
+        x.disabled = true;
+        const w = api.busy(busy);
+        try { const res = await fn(); if (res?.ok === false) api.notify(res.error, { kind: 'warn' }); }
+        catch (e) { api.notify(String(e?.message || e), { kind: 'error' }); }
+        finally { w.done(); x.disabled = false; }
+      });
+      return x;
+    };
+    if (STUDIOS[which].server === 'render') {
+      send.replaceChildren(
+        b('Modeli göndər', 'Dravo modelini Dravo Render-in səhnəsinə göndər (əvvəl göndərilən çıxır)', () => sendModel(), true, 'Model Dravo Render-ə göndərilir…'),
+        b('Şəkil', 'Bu görünüşün önizləmə şəklini (1280 px) kompüterə saxla', () => renderPicture({ kind: 'preview' }), false, 'Dravo Render şəkil çəkir…'),
+      );
+      return;
+    }
+    send.replaceChildren(...[
+      link && b('Yerinə qoy', `${link.label}: modeldə seçilmiş yerə, eyni ölçü və istiqamətlə (seçilmiş olan gizlənir)`, () => toModel(which, { place: 'same' }), true),
+      b('Modelə əlavə et', 'Dravo modelinə, mövcud modelin yanına', () => toModel(which, { place: 'beside' }), !link),
+    ].filter(Boolean));
+  }
+  api.bus.on('view.changed', () => paintHead());
+
+  // ---- the right-click menu: Make in Dravo Factory, Turn into a Dravo Kitchen ----
+  const run = (fn) => async () => {
+    try { const res = await fn(); if (res?.ok === false) api.notify(res.error, { kind: 'warn', ms: 7000 }); }
+    catch (e) { api.notify(String(e?.message || e), { kind: 'error' }); }
+  };
+  offs.push(api.menu.context((sel) => {
+    if (!sel.some((x) => ['f', 'e', 'i'].includes(x.t)) || !st.available) return [];
+    let r = null;
+    try { r = selection(); } catch {}
+    if (!r) return [];
+    const p = S.productOf(r.names);
+    const items = [{ k: 'factory', icon: 'bi-hammer', label: p ? `Dravo Factory-də düzəlt: ${PRODUCTS[p]}` : 'Dravo Factory-də düzəlt…', run: run(() => factoryFromSelection({ product: p })) }];
+    if (!p && S.footprint(r.tops, r.bbox) && S.kitchenFromShape(S.footprint(r.tops, r.bbox))) items.push({ k: 'kitchen', icon: 'bi-egg-fried', label: 'Dravo Kitchen: mətbəxə çevir', run: run(kitchenFromSelection) });
+    return items;
+  }));
+
+  api.provide({ available: () => available, call, toModel, factoryFromSelection, kitchenFromSelection, open: (which = 'factory') => api.views.set(which), close: () => api.views.set('model'), status: () => ({ ...st, frames: Object.keys(st.frames) }), post });
+}
+
+if (typeof document !== 'undefined') dravo.feature({ id: 'factory', requires: ['studio'], activate: activateFactory });
