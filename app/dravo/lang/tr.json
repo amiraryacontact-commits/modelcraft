@@ -63,5 +63,8 @@
   "dravo.ai.tool.bim_package": "Proje paketi",
   "dravo.ai.tool.bim_export_ifc": "IFC",
   "dravo.ai.tool.render_realistic": "Gerçekçi render",
-  "dravo.ai.tool.studio_view": "Görünüm"
+  "dravo.ai.tool.studio_view": "Görünüm",
+  "dravo.ai.tool.find_objects": "Parçalar aranıyor",
+  "dravo.ai.tool.select_objects": "Parça seçiliyor",
+  "dravo.ai.tool.close_group": "Gruptan çık"
 }

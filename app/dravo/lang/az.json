@@ -63,5 +63,8 @@
   "dravo.ai.tool.bim_package": "Layihə paketi",
   "dravo.ai.tool.bim_export_ifc": "IFC",
   "dravo.ai.tool.render_realistic": "Realistik render",
-  "dravo.ai.tool.studio_view": "Görünüş"
+  "dravo.ai.tool.studio_view": "Görünüş",
+  "dravo.ai.tool.find_objects": "Hissələr axtarılır",
+  "dravo.ai.tool.select_objects": "Hissə seçilir",
+  "dravo.ai.tool.close_group": "Qrupdan çıx"
 }

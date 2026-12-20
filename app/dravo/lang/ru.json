@@ -63,5 +63,8 @@
   "dravo.ai.tool.bim_package": "Пакет проекта",
   "dravo.ai.tool.bim_export_ifc": "IFC",
   "dravo.ai.tool.render_realistic": "Реалистичный рендер",
-  "dravo.ai.tool.studio_view": "Вид"
+  "dravo.ai.tool.studio_view": "Вид",
+  "dravo.ai.tool.find_objects": "Поиск частей",
+  "dravo.ai.tool.select_objects": "Выбор части",
+  "dravo.ai.tool.close_group": "Закрыть группу"
 }

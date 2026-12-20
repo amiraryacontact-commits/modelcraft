@@ -32,6 +32,7 @@ import {
 import {
   apply,
   bboxAdd,
+  ident,
   dist,
   frame,
   mmul,
@@ -159,8 +160,11 @@ function buildSceneContext(mc, { includeAllFaces = false, limit = 40 } = {}) {
     return { id: s.id, name: inst.name || subDef?.name || `Group ${s.id}`, defId: inst.def };
   }).filter(Boolean);
 
+  const openGroup = [];
+  { let d = mc.model.root; for (const iid of mc.host.path || []) { const inst = d?.insts.get(iid); d = inst && mc.model.defs.get(inst.def); openGroup.push({ id: iid, name: inst?.name || d?.name || '' }); } }
   const ctx = {
     units: mc.model.units,
+    openGroup: openGroup.length ? { path: openGroup.map((g) => g.id), names: openGroup.map((g) => g.name), note: 'coordinates below are in this group\'s own space' } : null,
     activeTool: mc.tools.name,
     counts: { faces: def.faces.size, edges: def.edges.size, instances: def.insts.size },
     sceneBounds: sceneBounds(mc.model, def),
@@ -739,6 +743,75 @@ function executeTool(mc, name, input = {}) {
       return info;
     }
 
+    if (name === 'find_objects') {
+      const m = mc.model;
+      const q = String(input.name || '').trim().toLocaleLowerCase();
+      const within = Array.isArray(input.within) ? input.within.map(Number) : [];
+      let d = m.root, M = ident();
+      for (const iid of within) {
+        const inst = d.insts.get(iid);
+        if (!inst) return { ok: false, error: `No instance ${iid} on that path.` };
+        M = mmul(M, inst.m);
+        d = m.defs.get(inst.def);
+      }
+      const maxDepth = Math.max(1, Math.min(32, Math.round(Number(input.depth) || 6)));
+      const limit = Math.max(1, Math.min(200, Math.round(Number(input.limit) || 60)));
+      const found = [];
+      let total = 0;
+      const walk = (def, mat, path, depth) => {
+        for (const [iid, inst] of def.insts) {
+          if (inst.hidden && !input.include_hidden) continue;
+          const sub = m.defs.get(inst.def);
+          if (!sub) continue;
+          const p = [...path, iid], wm = mmul(mat, inst.m), nm = inst.name || sub.name || '';
+          if (!q || nm.toLocaleLowerCase().includes(q)) {
+            total++;
+            if (found.length < limit) found.push({ path: p, name: nm, kind: sub.kind, parts: sub.insts.size, faces: sub.faces.size, bounds: boxOut(defBox(m, sub, wm)), ...(inst.hidden ? { hidden: true } : {}) });
+          }
+          if (depth < maxDepth) walk(sub, wm, p, depth + 1);
+        }
+      };
+      walk(d, M, within, 1);
+      return { ok: true, total, shown: found.length, objects: found, note: 'bounds are world coordinates (meters, Z up)' };
+    }
+
+    if (name === 'select_objects') {
+      const m = mc.model;
+      const paths = (Array.isArray(input.paths) ? input.paths : []).filter((p) => Array.isArray(p) && p.length).map((p) => p.map(Number));
+      if (!paths.length) return { ok: false, error: 'paths is required: [[id, …], …] from find_objects.' };
+      const parent = paths[0].slice(0, -1);
+      if (paths.some((p) => p.slice(0, -1).join('/') !== parent.join('/'))) return { ok: false, error: 'All paths must be in the same group; select them in separate calls.' };
+      const ctx = m.context(parent);
+      if (!ctx) return { ok: false, error: 'That group does not exist.' };
+      const missing = paths.filter((p) => !ctx.def.insts.has(p[p.length - 1]));
+      if (missing.length) return { ok: false, error: `Not found: ${missing.map((p) => p.join('/')).join(', ')}` };
+      const open = (path) => {
+        if (!path.length) { while (mc.host.path.length) mc.host.closeContext(); return true; }
+        mc.host.openContext(path);
+        return mc.host.path.join('/') === path.join('/');
+      };
+      if (input.edit_inside && paths.length === 1) {
+        if (!open(paths[0])) return { ok: false, error: 'That part cannot be opened here (locked, or a mesh, curve or stacked group).' };
+        setSelection(mc, []);
+        mc.host.changed();
+        const inside = m.context(paths[0]).def;
+        return { ok: true, editing: inside.name, path: paths[0], faces: inside.faces.size, edges: inside.edges.size, next: 'call inspect_scene (include_all_faces) for face IDs; coordinates are this group\'s own' };
+      }
+      if (parent.length && !open(parent)) return { ok: false, error: 'That group cannot be opened here (locked, or a mesh, curve or stacked group).' };
+      if (!parent.length) open([]);
+      setSelection(mc, paths.map((p) => ({ t: 'i', id: p[p.length - 1] })));
+      mc.host.changed();
+      return { ok: true, openGroup: parent, selected: paths.map((p) => ctx.def.insts.get(p[p.length - 1])?.name || m.defs.get(ctx.def.insts.get(p[p.length - 1])?.def)?.name || String(p[p.length - 1])) };
+    }
+
+    if (name === 'close_group') {
+      if (!mc.host.path.length) return { ok: true, openGroup: [] };
+      if (input.to_top) while (mc.host.path.length) mc.host.closeContext();
+      else mc.host.closeContext();
+      mc.host.changed();
+      return { ok: true, openGroup: [...mc.host.path] };
+    }
+
     if (name === 'app_command') {
       const cmd = input.command;
       if (cmd === 'undo') {
@@ -788,7 +861,7 @@ function executeTool(mc, name, input = {}) {
 }
 
 // ---- the AI's tools, owned by the features that run them (the kernel sends the active ones; the server only checks them) ----
-const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'bim_status', 'bim_read_sketch']);
+const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'find_objects', 'bim_status', 'bim_read_sketch']);
 
 dravo.feature({
   id: 'ai-model',
@@ -821,6 +894,24 @@ dravo.feature({
     return () => off.forEach((f) => f());
   },
 });
+
+/** Claude's reply with its light Markdown shown (**bold**, \`code\`, # headings): built as nodes, never as HTML. */
+function richText(el, text) {
+  el.replaceChildren();
+  for (const line of String(text).split('\n')) {
+    if (el.childNodes.length) el.append('\n');
+    const h = /^#{1,4}\s+(.*)$/.exec(line);
+    const parts = (h ? h[1] : line).split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/);
+    const holder = h ? Object.assign(document.createElement('strong'), {}) : el;
+    for (const p of parts) {
+      if (!p) continue;
+      if (p.startsWith('**') && p.endsWith('**') && p.length > 4) holder.append(Object.assign(document.createElement('strong'), { textContent: p.slice(2, -2) }));
+      else if (p.startsWith('`') && p.endsWith('`') && p.length > 2) holder.append(Object.assign(document.createElement('code'), { textContent: p.slice(1, -1) }));
+      else holder.append(p);
+    }
+    if (h) el.append(holder);
+  }
+}
 
 // ---- the chat ----
 const CHAT_KEEP = 200;       // messages kept with the project
@@ -906,7 +997,7 @@ dravo.feature({
       }
       const body = document.createElement('div');
       body.className = 'sg-ai-msg-text';
-      body.textContent = text;
+      if (role === 'user') body.textContent = text; else richText(body, text);
       d.appendChild(body);
       if (meta) {
         const m = document.createElement('div');
@@ -1096,7 +1187,7 @@ dravo.feature({
         done.length ? `${ok ? '✓' : '⚠'} ${T('meta.steps', { n: done.length }, '{n} steps')}` : '',
         tokens.input || tokens.output ? T('meta.tokens', { in: fmtK(tokens.input + tokens.cached), cached: fmtK(tokens.cached), out: fmtK(tokens.output) }, '{in} in ({cached} cached), {out} out tokens') : '',
       ].filter(Boolean).join(' · ');
-      live.querySelector('.sg-ai-msg-text').textContent = answer;
+      richText(live.querySelector('.sg-ai-msg-text'), answer);
       if (meta) { const m = document.createElement('div'); m.className = 'sg-ai-meta'; m.textContent = meta; live.appendChild(m); }
       if (!stepsEl.children.length) stepsEl.remove();
 

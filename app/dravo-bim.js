@@ -14,6 +14,7 @@
  */
 import { conceptFromModel, orthogonal, ROOFS, DEFAULT_STOREY_HEIGHT } from './dravo-bim-concept.js';
 import { connected } from './model.js';
+import { bimSignature, makeEditable } from './dravo/bim-editable.js';
 
 const BIM_NAME = 'BIM — 3DGEN';
 const BIM_TAG = 'BIM';
@@ -377,8 +378,24 @@ function initDravoBim() {
     window.dispatchEvent(new CustomEvent('dravo-bim-built', { detail: { kind, version: res.version, read: r?.read || [] } }));
   }
 
-  /** The building as GLB into the model: one group "BIM — 3DGEN" (tag BIM) placed where the sketch's origin was; the old one replaced. */
+  /** Whether the building in the scene was changed in Dravo since it came from 3DGEN (model.ext.bim.sig, kept with the file). */
+  function editedInDravo() {
+    const model = mc.model;
+    const old = [...model.root.insts.values()].find((i) => String(i.name || '').startsWith(BIM_NAME));
+    const kept = model.ext?.bim?.sig;
+    return !!(old && kept && bimSignature(model, model.defs.get(old.def)) !== kept);
+  }
+
+  /**
+   * The building as GLB into the model: one group "BIM — 3DGEN" (tag BIM) placed where the sketch's origin was; the old one
+   * replaced. Its elements come in as push/pull geometry (dravo/bim-editable.js), so every sketch and modify tool works on them.
+   */
   async function importBim(r) {
+    if (editedInDravo() && !(await (window.dravo?.confirm || ((q) => Promise.resolve(confirm(q))))(
+      'BIM binasında Dravo-da edilmiş dəyişikliklər var. 3DGEN-in yeni versiyası onları əvəz edəcək (Ctrl+Z ilə geri qaytarmaq olar). Davam edilsin?',
+      { ok: 'Əvəz et', danger: true }))) {
+      throw new Error('Yeni BIM versiyası gətirilmədi: binada Dravo-da edilmiş dəyişikliklər saxlanıldı.');
+    }
     const bytes = await bytesOf('model.glb');
     const { readGltfFile, importGltfScene } = await import('./io/gltf.js');
     const { translation } = await import('./vec.js');
@@ -386,21 +403,27 @@ function initDravoBim() {
     const model = mc.model;
     const old = [...model.root.insts.values()].find((i) => String(i.name || '').startsWith(BIM_NAME));
     const o = r?.origin || (old ? { x: old.m[12], y: old.m[13], z: old.m[14] } : { x: 0, y: 0, z: 0 });
+    let defId = null, editable = null;
     const x = model.change(BIM_NAME, (m) => {
       for (const [iid, inst] of [...m.root.insts]) if (String(inst.name || '').startsWith(BIM_NAME)) m.root.insts.delete(iid);
       const made = importGltfScene(m, scene, BIM_NAME);
-      const iid = m.place(m.root, made.def.id, translation([o.x, o.y, o.z]));
+      const iid = m.place(m.root, made.def.id, translation([o.x, o.y, o.z]));   // placed first: making it editable tidies away what is not placed
+      editable = makeEditable(m, made.def);
       const inst = m.root.insts.get(iid);
       inst.name = BIM_NAME;
       inst.tag = (m.tag(BIM_TAG) || { name: m.addTag(BIM_TAG) }).name;
       if (state.opts.hideSketch) for (const id of r?.read || []) { const s = m.root.insts.get(id); if (s) s.hidden = true; }
+      m.purge?.();
+      defId = made.def.id;
       return made;
     }, [model.root.id]);
+    if (!model.ext) model.ext = Object.create(null);
+    model.ext.bim = { ...(model.ext.bim || {}), sig: bimSignature(model, model.defs.get(defId)), version: r?.version ?? model.ext.bim?.version ?? null, elements: editable?.elements || 0 };
     mc.host.changed();
     const bb = model.bbox();
     if (bb) mc.cam.fit(bb);
     mc.view.invalidate();
-    return { faces: x?.report?.faces ?? 0 };
+    return { faces: editable?.faces ?? x?.report?.faces ?? 0, elements: editable?.elements ?? 0 };
   }
 
   // ---- drawings ----

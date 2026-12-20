@@ -12,6 +12,8 @@ export const MODEL_PROMPT = `MODELLING RULES:
 6. For push_pull: POSITIVE distance = along the face's outward normal; NEGATIVE distance = inward (recess/cut opening). You can chain offset_face -> push_pull using the returned innerFaceId!
 7. For multi-step requests (e.g. "offset 30mm and push in 200mm", "cut a window", "make a table with chairs", "create a 3x3 array"), chain tool calls across turns using exact face/instance IDs returned by previous tools.
 8. If a tool returns an error, inspect the error and adjust parameters or inspect_scene to recover automatically.
+9. GROUPS ARE EDITABLE EVERYWHERE: the sketch masses and the BIM building ("BIM — 3DGEN" › storey › element: walls, slabs, columns, beams, windows, doors, roof) are groups of ordinary push/pull geometry. Every tool works on them. To change a part: find_objects (by name, e.g. "divar", "Column", a storey name) → select_objects with its path: the part is selected inside its group, so move_selection, rotate_selection, scale_selection, mirror_selection, delete_selection and paint_faces act on exactly that part. To change its faces (push_pull, offset_face, add_edge, modify_geometry), select_objects with edit_inside: true, then inspect_scene for face IDs. Tool coordinates are in the open group's own space (inspect_scene reports it). close_group when done. New geometry made while a group is open goes into that group.
+10. Edits to the BIM building made here stay in Dravo; 3DGEN's drawings, estimate and IFC are made from its own model (bim_architect changes that one). Say so when it matters.
 
 Available material IDs: dravo-oak-parquet, dravo-walnut, dravo-pine-boards, dravo-concrete-exp, dravo-concrete-dark, dravo-brick-red, dravo-plaster-white, dravo-glass-clear, dravo-glass-blue, dravo-alu-7016, dravo-alu-9005, dravo-steel-brushed, dravo-corten, dravo-copper, dravo-marble-white, dravo-granite-grey, dravo-tile-ceramic-w (or any #rrggbb hex color).`;
 
@@ -247,6 +249,37 @@ export const MODEL_TOOLS = Object.freeze([
       },
       required: ['op'],
     },
+  },
+  {
+    name: 'find_objects',
+    description: 'Find groups and components anywhere in the model, inside other groups too (the BIM building: storeys and their walls, slabs, columns, beams, windows, doors, roof). Returns each with its path (instance ids from the top), name, kind, size and world bounds.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Part of the name to look for (any case), e.g. "divar", "Column", "2-ci mərtəbə". Empty: everything.' },
+        within: { type: 'array', items: { type: 'number' }, description: 'Only inside this path (instance ids from the top).' },
+        depth: { type: 'number', description: 'How many levels down (default 6).' },
+        limit: { type: 'number', description: 'At most this many results (default 60, max 200).' },
+        include_hidden: { type: 'boolean', description: 'Also hidden ones (default false).' },
+      },
+    },
+  },
+  {
+    name: 'select_objects',
+    description: 'Select groups or components by their paths from find_objects. All paths must share the same parent: that group is opened and the parts are selected in it, so the modify tools act on them. With edit_inside: true and one path, that part itself is opened to edit its faces and edges (then call inspect_scene).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'Paths of instance ids, e.g. [[28, 3, 17]].' },
+        edit_inside: { type: 'boolean', description: 'Open the (single) part to edit its geometry.' },
+      },
+      required: ['paths'],
+    },
+  },
+  {
+    name: 'close_group',
+    description: 'Close the open group (one level up), or all of them with to_top: true. The group closed is selected.',
+    input_schema: { type: 'object', properties: { to_top: { type: 'boolean' } } },
   },
   {
     name: 'app_command',

@@ -19,7 +19,9 @@ const imp = (p) => import(pathToFileURL(path.join(REPO, p)).href);
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 const { createKernel, Z } = await imp('app/dravo/kernel.js');
-const { Model, cleanExt, EXT_MAX } = await imp('app/model.js');
+const { Model, cleanExt, EXT_MAX, meshDef } = await imp('app/model.js');
+const BE = await imp('app/dravo/bim-editable.js');
+const { translation } = await imp('app/vec.js');
 const { foldSteps } = await imp('app/addon-tools-mc.js');
 const A = await imp('app/dravo/ai/attachments.js');
 const { MODEL_TOOLS, MODEL_PROMPT } = await imp('app/dravo/ai/model-tools.js');
@@ -176,6 +178,57 @@ section('attachments');
   const kept = A.turnForSaving('model it', files);
   ok(kept.files[0].name === 'a.png' && !JSON.stringify(kept).includes('AA=='), "the project keeps the file's name, not its bytes");
   ok(A.ATTACH_LIMITS.imageBytes <= G.AI_LIMITS.imageBytes && A.ATTACH_LIMITS.pdfBytes <= G.AI_LIMITS.pdfBytes && A.ATTACH_LIMITS.files <= G.AI_LIMITS.files, 'the page asks no more than the server allows');
+}
+
+section('the BIM building as editable geometry');
+{
+  // a box of triangles (two per side); the front side (y = 0) red, the rest grey, its front split in two colours on one plane
+  const box = (w, d, h, front = '#c0392b', rest = '#cccccc') => {
+    const P = (x, y, z) => [x * w, y * d, z * h];
+    const quads = [
+      [[P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)], front], [[P(1, 1, 0), P(0, 1, 0), P(0, 1, 1), P(1, 1, 1)], rest],
+      [[P(0, 1, 0), P(0, 0, 0), P(0, 0, 1), P(0, 1, 1)], rest], [[P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)], rest],
+      [[P(0, 1, 0), P(1, 1, 0), P(1, 0, 0), P(0, 0, 0)], rest], [[P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1)], rest],
+    ];
+    return quads.flatMap(([q, color]) => [{ loops: [[q[0], q[1], q[2]]], color }, { loops: [[q[0], q[2], q[3]]], color }]);
+  };
+  const m = new Model();
+  let top, storey, wallIid, built;
+  m.change('import', (mm) => {
+    top = mm.newDef('group', 'BIM — 3DGEN');
+    const proj = mm.newDef('group', 'Project'), bld = mm.newDef('group', 'Building');
+    storey = mm.newDef('group', '1-ci mərtəbə');
+    const wall = meshDef(mm, box(4, 0.3, 3), 'Divar');
+    const tiles = meshDef(mm, [{ loops: [[[0, 0, 0], [1, 0, 0], [1, 1, 0]]], color: '#ff0000' }, { loops: [[[0, 0, 0], [1, 1, 0], [0, 1, 0]]], color: '#0000ff' }], 'Döşəmə');
+    mm.place(mm.root, top.id, translation([10, 0, 0]));
+    mm.place(top, proj.id, translation([1, 0, 0]));
+    mm.place(proj, bld.id, translation([0, 2, 0]));
+    const si = mm.place(bld, storey.id, translation([0, 0, 3]));
+    mm.defs.get(bld.id).insts.get(si).name = '1-ci mərtəbə';
+    wallIid = mm.place(storey, wall.id, translation([0, 0, 0]));
+    const ti = mm.place(storey, tiles.id, translation([5, 0, 0]));
+    mm.toMesh(storey, wallIid); mm.toMesh(storey, ti);
+    let threw = false;
+    try { BE.makeEditable(mm, mm.newDef('group', 'loose')); } catch { threw = true; }
+    ok(threw, 'an unplaced group is refused (fromMesh would tidy it away)');
+    built = BE.makeEditable(mm, top);
+  });
+  const lvl1 = [...top.insts.values()];
+  ok(lvl1.length === 1 && m.defs.get(lvl1[0].def).name === '1-ci mərtəbə' && lvl1[0].name === '1-ci mərtəbə', 'Project and Building are lifted away: the storey sits right under the building', lvl1.map((i) => m.defs.get(i.def).name));
+  ok(lvl1[0].m[12] === 1 && lvl1[0].m[13] === 2 && lvl1[0].m[14] === 3, 'the storey keeps its place (the lifted placements are composed)', lvl1[0].m.slice(12, 15));
+  const parts = [...m.defs.get(lvl1[0].def).insts.values()].map((i) => m.defs.get(i.def));
+  ok(parts.every((d) => d && !d.mesh), 'no element is a mesh any more');
+  const wall = parts.find((d) => d.name === 'Divar'), tiles = parts.find((d) => d.name === 'Döşəmə');
+  ok(wall.faces.size === 6, 'a wall of 12 triangles is 6 faces again', wall.faces.size);
+  ok([...wall.faces.values()].filter((f) => f.color === '#c0392b').length === 1, 'its red side is one red face');
+  ok(tiles.faces.size === 2, 'two coplanar triangles of different paint stay two faces', tiles.faces.size);
+  ok(built.elements === 2 && built.triangles >= 14, 'the report counts elements and triangles', built);
+  const sig = BE.bimSignature(m, top);
+  ok(sig === BE.bimSignature(m, top), 'the signature is stable');
+  m.change('move', () => { [...m.defs.get(lvl1[0].def).insts.values()][0].m[12] += 0.5; });
+  ok(BE.bimSignature(m, top) !== sig, 'moving a part inside changes it');
+  m.undo();
+  ok(BE.bimSignature(m, m.defs.get(top.id)) === sig, 'undo brings it back');
 }
 
 section("Dravo's language files");

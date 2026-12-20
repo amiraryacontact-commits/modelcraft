@@ -88,3 +88,4 @@
   pointer-events: none;
 }
 .sg-ai-drop[hidden] { display: none; }
+.sg-ai-msg-text code { font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; padding: 0 3px; border-radius: 4px; background: var(--sg-accent-soft); }
