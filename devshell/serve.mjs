@@ -18,7 +18,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -460,6 +461,101 @@ function readJsonBody(req, limit = 512 * 1024) {
   });
 }
 
+// ---- Dravo BIM: the 3DGEN studio (3dgen-ai) as a local service behind /api/bim/* (docs/plans/dravo-bim-plan.md) ----
+// The studio binds 127.0.0.1 and refuses requests a page of another site sends, so the browser reaches it through here.
+const BIM_URL = new URL(process.env.DRAVO_BIM_URL || 'http://127.0.0.1:8080');
+const BIM_DIR = process.env.DRAVO_BIM_DIR ? path.resolve(process.env.DRAVO_BIM_DIR) : '';
+let bimChild = null, bimStarting = null;
+
+/** Whether something listens on the studio's port. */
+function bimUp(timeout = 800) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: BIM_URL.hostname, port: Number(BIM_URL.port || 80) });
+    const done = (v) => { sock.destroy(); resolve(v); };
+    sock.setTimeout(timeout, () => done(false));
+    sock.once('connect', () => done(true));
+    sock.once('error', () => done(false));
+  });
+}
+
+/** Start the studio (python server/app.py in DRAVO_BIM_DIR) once, when it is not running; resolves when it answers. */
+function ensureBim() {
+  if (bimStarting) return bimStarting;
+  bimStarting = (async () => {
+    if (await bimUp()) return true;
+    if (!BIM_DIR || !fs.existsSync(path.join(BIM_DIR, 'server', 'app.py'))) return false;
+    const py = process.env.DRAVO_BIM_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    bimChild = spawn(py, [path.join('server', 'app.py')], {
+      cwd: BIM_DIR, env: { ...process.env, PORT: String(BIM_URL.port || 8080), PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const log = (d) => { for (const line of String(d).split(/\r?\n/)) if (line.trim()) console.log('[bim] ' + line); };
+    bimChild.stdout.on('data', log);
+    bimChild.stderr.on('data', log);
+    bimChild.on('exit', (code) => { console.log('[bim] studio stopped (' + code + ')'); bimChild = null; bimStarting = null; });
+    for (let i = 0; i < 120; i++) {   // the engine is built and started by the studio: up to about a minute
+      if (await bimUp()) return true;
+      if (!bimChild) return false;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return false;
+  })();
+  bimStarting.then((ok) => { if (!ok) bimStarting = null; });
+  return bimStarting;
+}
+process.on('exit', () => { try { bimChild?.kill(); } catch {} });
+for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => process.exit(0));
+
+/** The same guard as the AI proxy, for any method: this computer, this page; a POST only as JSON. */
+function bimRefusal(req) {
+  if (req.method === 'POST') return aiRefusal(req);
+  const host = String(req.headers.host || '');
+  const hostName = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const lan = process.env.DRAVO_AI_ALLOW_LAN === '1';
+  if (!lan && !LOOPBACK.has(req.socket.remoteAddress || '')) return 'BIM is only served to this computer';
+  if (!lan && !['localhost', '127.0.0.1', '::1'].includes(hostName)) return 'Unexpected Host';
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return 'Cross-site request refused';
+  return '';
+}
+
+/** /api/bim/<rest> → <studio>/api/<rest>: the body and the answer passed through as they are (PDF, GLB, IFC, CSV, JSON). */
+async function proxyBim(req, res, u) {
+  const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, error })); };
+  const refused = bimRefusal(req);
+  if (refused) { req.resume(); return fail(403, refused); }
+  const rest = u.pathname.slice('/api/bim/'.length);
+  if (rest === '_status') {
+    req.resume();
+    const up = await bimUp();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true, up, url: BIM_URL.origin, autostart: !!BIM_DIR }));
+  }
+  if (!/^[a-zA-Z0-9_./-]+$/.test(rest) || rest.includes('..')) { req.resume(); return fail(400, 'Bad path'); }
+  if (!(await ensureBim())) {
+    req.resume();
+    return fail(503, BIM_DIR ? 'The 3DGEN studio did not start (see the server log)' : 'The 3DGEN studio is not running: start it, or set DRAVO_BIM_DIR in .env');
+  }
+  let body;
+  if (req.method === 'POST') {
+    try { body = JSON.stringify(await readJsonBody(req, 64 * 1024 * 1024)); } catch (e) { return fail(e.status || 400, e.message); }
+  } else req.resume();
+  try {
+    const r = await fetch(new URL('/api/' + rest + u.search, BIM_URL), {
+      method: req.method === 'POST' ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
+      body,
+      signal: AbortSignal.timeout(10 * 60 * 1000),   // a house design and build can take minutes
+    });
+    const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+    for (const k of ['content-type', 'content-disposition']) { const v = r.headers.get(k); if (v) head[k] = v; }
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status, { ...head, 'Content-Length': buf.length });
+    res.end(buf);
+  } catch (e) {
+    if (!res.headersSent) fail(502, 'The 3DGEN studio did not answer: ' + (e.message || e));
+  }
+}
+
 export function start(opts = {}) {
   const o = { ...parseArgs([]), ...opts };
   const isolate = (() => {
@@ -472,6 +568,7 @@ export function start(opts = {}) {
       res.end('');
       return;
     }
+    if (u.pathname.startsWith('/api/bim/')) { await proxyBim(req, res, u); return; }
     if (u.pathname === '/api/ai/claude') {
       const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error })); };
       if (req.method !== 'POST') { fail(405, 'POST only'); return; }

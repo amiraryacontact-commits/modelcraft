@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* dravo-bim.css: Dravo's BIM panel (dravo-bim.js) */
+.sg-bim-panel {
+  position: fixed;
+  top: 92px;
+  right: 12px;
+  bottom: 56px;
+  width: min(440px, calc(100vw - 24px));
+  z-index: 37;
+  display: flex;
+  flex-direction: column;
+  background: var(--sg-surface, #fff);
+  color: var(--sg-text, #1f2328);
+  border: 1px solid var(--sg-border, #d6d9de);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  overflow: hidden;
+}
+.sg-bim-panel[hidden] { display: none; }
+.sg-bim-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
+.sg-bim-title { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; flex: 1; }
+.sg-bim-sub { font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: var(--sg-accent, #d97757); color: #fff; }
+.sg-bim-dot { width: 8px; height: 8px; border-radius: 50%; background: #c0c4cc; }
+.sg-bim-dot[data-up='1'] { background: #2fa36b; box-shadow: 0 0 0 3px rgba(47, 163, 107, 0.18); }
+.sg-bim-dot[data-up='0'] { background: #d6a03a; }
+.sg-bim-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; padding: 2px 4px; border-radius: 6px; }
+.sg-bim-x:hover { background: rgba(127, 127, 127, 0.14); }
+.sg-bim-tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--sg-border, #d6d9de); }
+.sg-bim-tabs button { flex: 1; border: 0; background: none; color: inherit; opacity: 0.7; padding: 8px 4px; font: inherit; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; }
+.sg-bim-tabs button.is-on { opacity: 1; border-bottom-color: var(--sg-accent, #d97757); color: var(--sg-accent, #d97757); }
+.sg-bim-status { min-height: 18px; padding: 6px 12px; font-size: 11px; opacity: 0.85; }
+.sg-bim-status:empty { display: none; }
+.sg-bim-status[data-kind='err'] { color: #c0392b; opacity: 1; }
+.sg-bim-status[data-kind='ok'] { color: #2f8f5b; opacity: 1; }
+.sg-bim-status[data-kind='busy']::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: sg-bim-spin 0.8s linear infinite; }
+@keyframes sg-bim-spin { to { transform: rotate(360deg); } }
+.sg-bim-body { flex: 1; overflow: auto; padding: 8px 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.sg-bim-body[hidden] { display: none; }
+.sg-bim-seg { display: flex; border: 1px solid var(--sg-border, #d6d9de); border-radius: 999px; padding: 2px; }
+.sg-bim-seg button { flex: 1; border: 0; background: none; color: inherit; font: inherit; padding: 5px 8px; border-radius: 999px; cursor: pointer; }
+.sg-bim-seg button.is-on { background: var(--sg-accent, #d97757); color: #fff; }
+.sg-bim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.sg-bim-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; opacity: 0.9; }
+.sg-bim-grid label[hidden], .sg-bim-check[hidden] { display: none; }
+.sg-bim-grid input, .sg-bim-grid select { font: inherit; padding: 5px 7px; border: 1px solid var(--sg-border, #d6d9de); border-radius: 7px; background: transparent; color: inherit; }
+.sg-bim-check { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.sg-bim-hint { margin: 0; font-size: 11px; opacity: 0.7; line-height: 1.4; }
+.sg-bim-note { margin: 0; font-size: 11px; padding: 5px 8px; border-radius: 7px; background: rgba(214, 160, 58, 0.14); }
+.sg-bim-empty { margin: 8px 0; opacity: 0.6; text-align: center; }
+.sg-bim-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.sg-bim-row[hidden] { display: none; }
+.sg-bim-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--sg-border, #d6d9de); background: transparent; color: inherit; font: inherit; font-weight: 500; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.sg-bim-btn:hover { border-color: var(--sg-accent, #d97757); color: var(--sg-accent, #d97757); }
+.sg-bim-btn.is-main { background: var(--sg-accent, #d97757); border-color: var(--sg-accent, #d97757); color: #fff; }
+.sg-bim-btn.is-main:hover { filter: brightness(1.06); color: #fff; }
+.sg-bim-btn[hidden] { display: none; }
+.sg-bim-panel.is-busy .sg-bim-btn { pointer-events: none; opacity: 0.55; }
+.sg-bim-mini { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; }
+.sg-bim-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.sg-bim-table th, .sg-bim-table td { padding: 4px 5px; border-bottom: 1px solid var(--sg-border, #e3e5e8); text-align: left; vertical-align: top; }
+.sg-bim-table th { font-weight: 600; opacity: 0.75; }
+.sg-bim-cost td:nth-child(n+3), .sg-bim-cost th:nth-child(n+3) { text-align: right; white-space: nowrap; }
+.sg-bim-cost tfoot td:last-child { text-align: right; }
+.sg-bim-cost td:first-child { white-space: nowrap; }
+.sg-bim-ch td { font-weight: 600; background: rgba(127, 127, 127, 0.08); }
+.sg-bim-total td { font-weight: 700; }
+.sg-bim-card { border: 1px solid var(--sg-border, #d6d9de); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sg-bim-card-head { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.sg-bim-card-head span { font-size: 11px; opacity: 0.7; }
+.sg-bim-floors { display: flex; gap: 6px; overflow-x: auto; }
+.sg-bim-floors figure { margin: 0; flex: 1; min-width: 120px; }
+.sg-bim-floors img { width: 100%; background: #fff; border-radius: 6px; border: 1px solid var(--sg-border, #e3e5e8); }
+.sg-bim-floors figcaption { font-size: 10px; opacity: 0.7; text-align: center; }
+.sg-bim-done { border-left: 3px solid #2fa36b; padding: 6px 8px; background: rgba(47, 163, 107, 0.08); border-radius: 6px; display: flex; flex-direction: column; gap: 2px; }
+.sg-bim-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sg-bim-chips button { border: 1px solid var(--sg-border, #d6d9de); background: none; color: inherit; font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 999px; cursor: pointer; }
+.sg-bim-chips button.is-on { background: var(--sg-accent, #d97757); border-color: var(--sg-accent, #d97757); color: #fff; }
+.sg-bim-view { flex: 1; min-height: 240px; border: 1px solid var(--sg-border, #d6d9de); border-radius: 10px; background: #fff; overflow: auto; display: flex; align-items: center; justify-content: center; cursor: zoom-in; }
+.sg-bim-view img { max-width: 100%; max-height: 100%; }
+.sg-bim-view.is-zoom { cursor: zoom-out; align-items: flex-start; justify-content: flex-start; }
+.sg-bim-view.is-zoom img { max-width: none; max-height: none; width: 250%; }
