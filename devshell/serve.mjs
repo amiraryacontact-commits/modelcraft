@@ -578,7 +578,11 @@ export function start(opts = {}) {
         const apiKey = readClaudeApiKey();
         if (!apiKey) {
           req.resume();
-          fail(500, 'No Claude API key: set ANTHROPIC_API_KEY or DRAVO_API_KEY_FILE (environment or .env)');
+          const file = process.env.DRAVO_API_KEY_FILE;
+          // a key file that moved is the usual cause: say which path was looked for
+          fail(500, file && !fs.existsSync(file)
+            ? `Claude API açar faylı tapılmadı: ${file} — .env-də DRAVO_API_KEY_FILE yolunu düzəldin və serveri yenidən başladın`
+            : 'Claude API açarı yoxdur: .env-də ANTHROPIC_API_KEY və ya DRAVO_API_KEY_FILE verin');
           return;
         }
         const body = await readJsonBody(req);
