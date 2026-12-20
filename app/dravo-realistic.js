@@ -200,10 +200,22 @@ function restoreUVs(mesh) {
 }
 
 const texLoader = new THREE.TextureLoader();
+const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap', 'lightMap'];
+/** Whether a texture has a picture to draw (still loading or failed: no). */
+const texReady = (t) => !t || (t.image != null && t.image.complete !== false && (t.image.width > 0 || t.image.data != null || t.isDataTexture || t.isCompressedTexture));
+
+/** The material as the path tracer can take it: when one of its maps has no picture yet, a copy without those maps. */
+function tracerSafe(mat) {
+  if (!mat || TEX_KEYS.every((k) => texReady(mat[k]))) return mat;
+  const m = mat.clone();
+  for (const k of TEX_KEYS) if (!texReady(m[k])) m[k] = null;
+  if (!mat.map || !texReady(mat.map)) m.color.copy(mat.color);
+  return m;
+}
 const pbrMatCache = new Map();
 
-function loadTex(url, srgb, repeat = 1) {
-  const t = texLoader.load(url);
+function loadTex(url, srgb, repeat = 1, onFail = null) {
+  const t = texLoader.load(url, undefined, undefined, () => { console.warn('Dravo PBR: not found', url); onFail?.(t); });
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -215,10 +227,20 @@ function getPbrMaterial(id, tileMeters = 2.0, repeatOverride = null) {
   const key = `${id}@${repeatOverride || tileMeters}`;
   if (pbrMatCache.has(key)) return pbrMatCache.get(key);
   const rep = repeatOverride || 1;
-  const map = loadTex(`${PBR_BASE}/${id}/diff.jpg`, true, rep);
-  const normalMap = loadTex(`${PBR_BASE}/${id}/nor.jpg`, false, rep);
-  const arm = loadTex(`${PBR_BASE}/${id}/arm.jpg`, false, rep);
-  const mat = new THREE.MeshStandardMaterial({
+  // A map that does not load (the PBR folder moved, a file missing) leaves the material: a plain one rather than a black one,
+  // and nothing the path tracer cannot read (a texture without its image stops it).
+  let mat = null;
+  const drop = (t) => {
+    if (!mat) return;
+    for (const k of TEX_KEYS) if (mat[k] === t) mat[k] = null;
+    if (t === map) mat.color.setHex(GROUND_PRESETS.find((g) => g.id === id)?.color ?? 0xd8d4cc);
+    if (t === arm) { mat.roughness = 0.85; mat.metalness = 0; }
+    mat.needsUpdate = true;
+  };
+  const map = loadTex(`${PBR_BASE}/${id}/diff.jpg`, true, rep, drop);
+  const normalMap = loadTex(`${PBR_BASE}/${id}/nor.jpg`, false, rep, drop);
+  const arm = loadTex(`${PBR_BASE}/${id}/arm.jpg`, false, rep, drop);
+  mat = new THREE.MeshStandardMaterial({
     name: `dravo-pbr:${id}`,
     color: 0xffffff,
     map,
@@ -416,11 +438,11 @@ class DravoPathTracer {
       if (!srcMat) return;
       let mat;
       if (srcMat.isMeshStandardMaterial || srcMat.isMeshPhysicalMaterial) {
-        mat = srcMat;
+        mat = tracerSafe(srcMat);
       } else {
         mat = new THREE.MeshStandardMaterial({
           color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xedeae3),
-          map: srcMat.map || null,
+          map: texReady(srcMat.map) ? srcMat.map || null : null,
           roughness: 0.72,
           metalness: 0.04,
           transparent: srcMat.transparent,
@@ -440,7 +462,7 @@ class DravoPathTracer {
       const gm = new THREE.Mesh(
         groundMesh.geometry.clone(),
         gMat && gMat.isMeshStandardMaterial
-          ? gMat
+          ? tracerSafe(gMat)
           : new THREE.MeshStandardMaterial({ color: 0xd4d0c8, roughness: 0.9, metalness: 0 })
       );
       gm.position.copy(groundMesh.position);
@@ -475,6 +497,7 @@ class DravoPathTracer {
   }
 
   reset() {
+    this.shown = false;
     this.resetAt = performance.now();
     this.tracer.maxSamples = Math.min(this.firstCheckpoint, this.targetSamples);
     this.tracer.reset();
@@ -487,9 +510,12 @@ class DravoPathTracer {
         this.rafId = 0;
         return;
       }
-      if (this.sceneReady && !this.tracer.complete) {
+      // The denoiser finishes between frames: the tracer is then complete, but only its next renderSample draws the
+      // denoised picture and fires "complete" (which moves the render on to the full sample count). One more frame, then rest.
+      if (this.sceneReady && (!this.tracer.complete || !this.shown)) {
         try {
           this.tracer.renderSample();
+          this.shown = this.tracer.complete;
         } catch (err) {
           console.warn('Dravo PT renderSample:', err);
         }
