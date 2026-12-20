@@ -114,21 +114,25 @@ function selectionBounds(model, def, sel) {
   };
 }
 
-function sceneBounds(model, def) {
-  let bb = null;
-  for (const p of def.verts.values()) bb = bboxAdd(bb, p);
+/** Bounds of a definition's geometry under matrix m, nested groups included (an imported BIM building is a deep tree). */
+function defBox(model, def, m, bb = null, depth = 0, visibleOnly = false) {
+  for (const p of def.verts.values()) bb = bboxAdd(bb, m ? apply(m, p) : p);
+  if (depth > 24) return bb;
   for (const inst of def.insts.values()) {
-    const subDef = model.defs.get(inst.def);
-    if (subDef) {
-      for (const p of subDef.verts.values()) bb = bboxAdd(bb, apply(inst.m, p));
-    }
+    if (visibleOnly && inst.hidden) continue;
+    const sub = model.defs.get(inst.def);
+    if (sub) bb = defBox(model, sub, m ? mmul(m, inst.m) : inst.m, bb, depth + 1, visibleOnly);
   }
-  if (!bb) return null;
-  return {
-    min: r3v(bb.min),
-    max: r3v(bb.max),
-    size: r3v([bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]]),
-  };
+  return bb;
+}
+const boxOut = (bb) => bb && ({
+  min: r3v(bb.min),
+  max: r3v(bb.max),
+  size: r3v([bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]]),
+});
+/** What is seen: hidden groups (a sketch the BIM building replaced) left out. */
+function sceneBounds(model, def) {
+  return boxOut(defBox(model, def, null, null, 0, true));
 }
 
 function buildSceneContext(mc, { includeAllFaces = false, limit = 40 } = {}) {
@@ -165,7 +169,9 @@ function buildSceneContext(mc, { includeAllFaces = false, limit = 40 } = {}) {
   if (def.insts.size > 0) {
     ctx.instances = [...def.insts.entries()].slice(0, 30).map(([id, inst]) => {
       const subDef = mc.model.defs.get(inst.def);
-      return { id, name: inst.name || subDef?.name || `Group ${id}`, defId: inst.def };
+      const out = { id, name: inst.name || subDef?.name || `Group ${id}`, defId: inst.def, bounds: subDef ? boxOut(defBox(mc.model, subDef, inst.m)) : null };
+      if (inst.hidden) out.hidden = true;
+      return out;
     });
   }
 
@@ -239,7 +245,48 @@ function setSelection(mc, sel) {
   }
 }
 
+// ---- the whole project, past the sketch: 3DGEN (BIM, the architect agent, drawings, cost, package) and the realistic render ----
+const SYSTEM_TOOL_LABELS = {
+  bim_status: 'BIM vəziyyəti', bim_read_sketch: 'Eskiz oxunur', bim_design_house: '3DGEN plan variantları', bim_build: '3DGEN BIM qurur',
+  bim_architect: '3DGEN memarı', bim_cost: 'Smeta', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
+  bim_export_ifc: 'IFC', render_realistic: 'Realistik render',
+};
+const isSystemTool = (name) => name in SYSTEM_TOOL_LABELS;
+/** A tool result for the next request: long ones cut, so a whole project stays inside the request size. */
+const clipJson = (r, max = 14000) => { const j = JSON.stringify(r); return j.length > max ? j.slice(0, max) + '…(kəsildi)' : j; };
+
+async function runSystemTool(name, input = {}) {
+  try {
+    if (name === 'render_realistic') {
+      const R = window.dravoRealistic;
+      if (!R) return { ok: false, error: 'Realistik modul hələ yüklənməyib.' };
+      if (input.on === false) { R.disable(); return { ok: true, on: false }; }
+      if (R.isEnabled()) R.disable();
+      R.enable({ sky: input.sky || 'daylight', ground: input.ground || 'brushed_concrete_04', rayTracing: input.ray_tracing !== false });
+      return { ok: true, on: true, sky: input.sky || 'daylight', note: 'Render started: WebGPU path tracing to 64 samples with the OIDN denoiser (about 10-20 s).' };
+    }
+    const B = window.dravoBim?.ai;
+    if (!B) return { ok: false, error: 'BIM paneli hələ yüklənməyib.' };
+    const run = {
+      bim_status: () => B.status(),
+      bim_read_sketch: () => B.readSketch(input),
+      bim_design_house: () => B.design(input),
+      bim_build: () => B.build(input),
+      bim_architect: () => B.architect(input),
+      bim_cost: () => B.cost(),
+      bim_sheets: () => B.sheets(),
+      bim_show_drawing: () => B.drawing(input),
+      bim_package: () => B.package(),
+      bim_export_ifc: () => B.ifc(),
+    }[name];
+    return { ok: true, ...(await run()) };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
 function executeTool(mc, name, input = {}) {
+  if (isSystemTool(name)) return runSystemTool(name, input);
   const ctx0 = mc.model.context(mc.host.path);
   const defId = ctx0.def.id;
 
@@ -821,7 +868,7 @@ function initDravoAi() {
       ];
       const executedTools = [];
       let finalReply = '';
-      const MAX_TURNS = 8;
+      const MAX_TURNS = 24;   // a whole project (sketch, BIM, the architect, sheets, cost, package, render) takes many steps
 
       for (let step = 0; step < MAX_TURNS; step++) {
         const res = await fetch('/api/ai/claude', {
@@ -829,7 +876,7 @@ function initDravoAi() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             messages: turnMessages,
-            scene: buildSceneContext(mc),
+            scene: { ...buildSceneContext(mc), bim: window.dravoBim?.ai?.brief?.() || null },
           }),
         });
         const data = await res.json();
@@ -848,15 +895,15 @@ function initDravoAi() {
         const toolResults = [];
 
         for (const tu of toolUses) {
-          thinking.textContent = `⚙ İcra olunur: ${tu.name}…`;
-          const result = executeTool(mc, tu.name, tu.input || {});
+          thinking.textContent = `⚙ ${SYSTEM_TOOL_LABELS[tu.name] || 'İcra olunur: ' + tu.name}…`;
+          const result = await executeTool(mc, tu.name, tu.input || {});
           if (tu.name !== 'inspect_scene') {
             executedTools.push(`${tu.name}${result.ok ? '' : ' (xəta)'}`);
           }
           toolResults.push({
             type: 'tool_result',
             tool_use_id: tu.id,
-            content: JSON.stringify(result),
+            content: clipJson(result),
             is_error: !result.ok,
           });
         }

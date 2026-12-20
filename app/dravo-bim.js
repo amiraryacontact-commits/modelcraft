@@ -13,6 +13,7 @@
  *   Paket      sheets with title blocks for every view; a ZIP with IFC, GLB, PDFs, SVGs, the estimate, a render and a summary
  */
 import { conceptFromModel, orthogonal, ROOFS, DEFAULT_STOREY_HEIGHT } from './dravo-bim-concept.js';
+import { connected } from './model.js';
 
 const BIM_NAME = 'BIM — 3DGEN';
 const BIM_TAG = 'BIM';
@@ -236,10 +237,33 @@ function initDravoBim() {
   }
 
   // ---- reading the sketch ----
+  /** Faces drawn straight into the model (push / pull without a group): each connected piece becomes a group "Kütlə n". */
+  function groupLoose() {
+    const root = mc.model.root;
+    if (!root.faces.size) return 0;
+    const n = mc.model.change('Eskiz kütlələri', (m) => {
+      const left = new Set(m.root.faces.keys());
+      let k = 0;
+      while (left.size) {
+        const f = left.values().next().value;
+        const sel = connected(m.root, [{ t: 'f', id: f }]);
+        const ids = sel.filter((x) => x.t === 'f').map((x) => x.id);
+        left.delete(f);
+        for (const id of ids) left.delete(id);
+        if (ids.length) m.makeGroup(m.root, sel, 'group', `Kütlə ${++k}`);
+      }
+      return k;
+    }, [root.id]);
+    mc.host.changed();
+    return n;
+  }
+
   function readSketch() {
     const sel = state.opts.selOnly ? (mc.host.sel || []).filter((s) => s.t === 'i').map((s) => s.id) : null;
     if (state.opts.selOnly && !sel.length) throw new Error('Heç nə seçilməyib: kütlələri seçin və ya "Yalnız seçilmiş" işarəsini götürün.');
-    const r = conceptFromModel(mc.model, { iids: sel, floorHeight: state.opts.floorHeight, floors: state.opts.floors, roof: state.opts.roof, name: $('[data-pkg="project"]').value });
+    const read = () => conceptFromModel(mc.model, { iids: sel, floorHeight: state.opts.floorHeight, floors: state.opts.floors, roof: state.opts.roof, name: $('[data-pkg="project"]').value });
+    let r = read();
+    if (!r.concept && !sel && groupLoose()) r = read();
     if (!r.concept) throw new Error('Eskizdə kütlə tapılmadı: binanın formasını qrup və ya komponent kimi çəkin (Otaq/Qapı/Pəncərə adlı obyektlər kütlə sayılmır).');
     const fp0 = JSON.stringify(r.concept.storeys[0].footprint);
     r.sameFloors = r.concept.storeys.every((s) => JSON.stringify(s.footprint) === fp0 && !s.extrusions.length);
@@ -271,32 +295,48 @@ function initDravoBim() {
     try { out.innerHTML = sketchSummary(readSketch()); say('Eskiz oxundu.'); } catch (e) { say(e.message, 'err'); }
   });
 
-  async function busy(label, fn) {
-    if (state.busy) return;
+  /** One job at a time; the panel shows it. `rethrow`: the caller (the AI) gets the error too. */
+  async function busy(label, fn, { rethrow = false } = {}) {
+    if (state.busy) { if (rethrow) throw new Error('BIM paneli başqa işlə məşğuldur, bir az sonra yenidən cəhd edin.'); return; }
     state.busy = true;
     panel.classList.add('is-busy');
     say(label, 'busy');
-    try { return await fn(); } catch (e) { say(e.message || String(e), 'err'); } finally { state.busy = false; panel.classList.remove('is-busy'); checkUp(); }
+    try { return await fn(); } catch (e) { say(e.message || String(e), 'err'); if (rethrow) throw e; } finally { state.busy = false; panel.classList.remove('is-busy'); checkUp(); }
   }
 
-  $('[data-bim-go]').addEventListener('click', () => busy('Eskiz oxunur…', async () => {
+  /** Auto-house: room plans inside the sketch's footprint (variants, kept by 3DGEN until one is built). */
+  async function designHouse() {
     const r = readSketch();
     out.innerHTML = sketchSummary(r);
-    if (state.mode === 'auto' && r.ortho) {
-      say('3DGEN otaq planını hesablayır (10–40 s)…', 'busy');
-      const kitchen = state.opts.kitchen === 'auto' ? null : state.opts.kitchen === 'open';
-      const d = await api('dravo/design', {
-        outline: r.concept.storeys[0].footprint, storeys: Math.min(3, r.concept.storeys.length), storey_height: r.concept.storeys[0].height,
-        bedrooms: state.opts.bedrooms, office: state.opts.office, open_kitchen: kitchen, variants: state.opts.variants, name: r.concept.name, timeLimit: 5,
-      });
-      state.variants = d;
-      out.innerHTML = sketchSummary(r) + variantCards(d);
-      say(`${d.variants.length} variant hazırdır (${num(d.seconds, 1)} s). Birini seçib qurun.`, 'ok');
-    } else {
-      say('3DGEN binanı qurur…', 'busy');
-      const res = await api('concept/build', r.concept);
-      await afterBuild({ kind: 'concept', res }, r);
-    }
+    if (!r.ortho) throw new Error('Kontur ortoqonal deyil: Avto-ev yalnız düzbucaqlı konturla işləyir, Konsept rejimindən istifadə edin.');
+    say('3DGEN otaq planını hesablayır (10–40 s)…', 'busy');
+    const kitchen = state.opts.kitchen === 'auto' ? null : state.opts.kitchen === 'open';
+    const d = await api('dravo/design', {
+      outline: r.concept.storeys[0].footprint, storeys: Math.min(3, r.concept.storeys.length), storey_height: r.concept.storeys[0].height,
+      bedrooms: state.opts.bedrooms, office: state.opts.office, open_kitchen: kitchen, variants: state.opts.variants, name: r.concept.name, timeLimit: 5,
+    });
+    state.variants = d;
+    out.innerHTML = sketchSummary(r) + variantCards(d);
+    say(`${d.variants.length} variant hazırdır (${num(d.seconds, 1)} s). Birini seçib qurun.`, 'ok');
+    return d;
+  }
+  async function buildConcept() {
+    const r = readSketch();
+    out.innerHTML = sketchSummary(r);
+    say('3DGEN binanı qurur…', 'busy');
+    const res = await api('concept/build', r.concept);
+    await afterBuild({ kind: 'concept', res }, r);
+    return res;
+  }
+  async function buildVariant(id) {
+    say('3DGEN evi qurur: divarlar, pilləkən, karkas, dam…', 'busy');
+    const res = await api('house/build', { id, roof: state.opts.roof, frame: true });
+    await afterBuild({ kind: 'house', res }, state.last);
+    return res;
+  }
+  $('[data-bim-go]').addEventListener('click', () => busy('Eskiz oxunur…', async () => {
+    const r = readSketch();
+    if (state.mode === 'auto' && r.ortho) await designHouse(); else await buildConcept();
   }));
 
   function variantCards(d) {
@@ -314,10 +354,7 @@ function initDravoBim() {
   out.addEventListener('click', (e) => {
     const b = e.target.closest('[data-bim-pick]');
     if (!b) return;
-    busy('3DGEN evi qurur: divarlar, pilləkən, karkas, dam…', async () => {
-      const res = await api('house/build', { id: b.dataset.bimPick, roof: state.opts.roof, frame: true });
-      await afterBuild({ kind: 'house', res }, state.last);
-    });
+    busy('3DGEN evi qurur: divarlar, pilləkən, karkas, dam…', () => buildVariant(b.dataset.bimPick));
   });
 
   async function afterBuild({ kind, res }, r) {
@@ -344,8 +381,9 @@ function initDravoBim() {
     const { readGltfFile, importGltfScene } = await import('./io/gltf.js');
     const { translation } = await import('./vec.js');
     const scene = await readGltfFile(bytes);
-    const o = r?.origin || { x: 0, y: 0, z: 0 };
     const model = mc.model;
+    const old = [...model.root.insts.values()].find((i) => String(i.name || '').startsWith(BIM_NAME));
+    const o = r?.origin || (old ? { x: old.m[12], y: old.m[13], z: old.m[14] } : { x: 0, y: 0, z: 0 });
     const x = model.change(BIM_NAME, (m) => {
       for (const [iid, inst] of [...m.root.insts]) if (String(inst.name || '').startsWith(BIM_NAME)) m.root.insts.delete(iid);
       const made = importGltfScene(m, scene, BIM_NAME);
@@ -455,13 +493,20 @@ function initDravoBim() {
     const have = new Set((s.sheets || []).map((x) => x.name));
     const project = $('[data-pkg="project"]').value || 'Dravo layihəsi', author = $('[data-pkg="author"]').value || 'Dravo';
     const order = { plan: 1, section: 2, elevation: 3 };
-    const views = (s.views || []).filter((v) => order[v.kind]).sort((a, b) => order[a.kind] - order[b.kind]);
+    const seen = new Set();   // the architect can leave two views of one name: one sheet each name
+    const views = (s.views || []).filter((v) => order[v.kind] && !seen.has(v.kind + v.name) && seen.add(v.kind + v.name)).sort((a, b) => order[a.kind] - order[b.kind]);
     const count = { plan: 0, section: 0, elevation: 0 };
+    const numbers = new Set((s.sheets || []).map((x) => x.number));
     let made = 0;
     for (const v of views) {
-      const num3 = `A-${100 * order[v.kind] + ++count[v.kind]}`;   // A-101… plans, A-201… sections, A-301… elevations
-      if (have.has(v.name)) continue;
-      const r = await api('sheet', { op: 'create', paper: 'A3', orientation: 'landscape', name: v.name, number: num3, view: v.ref });
+      // 3DGEN may name the sheet "<view> (plan)": that one is the view's sheet too
+      if (have.has(v.name) || [...have].some((n) => n.startsWith(v.name + ' ('))) { ++count[v.kind]; continue; }
+      let num3;
+      do num3 = `A-${100 * order[v.kind] + ++count[v.kind]}`; while (numbers.has(num3));   // A-101… plans, A-201… sections, A-301… elevations
+      numbers.add(num3);
+      let r;
+      try { r = await api('sheet', { op: 'create', paper: 'A3', orientation: 'landscape', name: v.name, number: num3, view: v.ref }); }
+      catch (e) { if (/already/i.test(e.message)) continue; throw e; }
       const id = r.id || r.result?.id;
       if (id) await api('sheet', { op: 'titleBlock', id, fields: { project, drawnBy: author, title: v.name, number: num3, date: new Date().toLocaleDateString('az-AZ'), scale: `1:${v.scale || 50}` } }).catch(() => {});
       made++;
@@ -489,7 +534,8 @@ function initDravoBim() {
     });
   }
 
-  $('[data-bim-zip]').addEventListener('click', () => busy('Layihə paketi yığılır…', async () => {
+  $('[data-bim-zip]').addEventListener('click', () => busy('Layihə paketi yığılır…', () => makePackage()));
+  async function makePackage() {
     if (!state.built) await refreshState();
     if (!state.built) throw new Error('Əvvəlcə BIM qurun.');
     const { zipStored } = await import('./print3d.js');
@@ -526,7 +572,8 @@ function initDravoBim() {
     download(new Blob([zipStored(files)], { type: 'application/zip' }), base + '.zip');
     renderSheets();
     say(`Layihə paketi yükləndi: ${files.length} fayl${skipped.length ? `, ${skipped.length} buraxıldı` : ''}.`, skipped.length ? '' : 'ok');
-  }));
+    return { file: base + '.zip', files: files.map((x) => x.name.slice(base.length + 1)), skipped };
+  }
 
   function summaryText(project, est, skipped) {
     const L = [`${project}`, `Dravo + 3DGEN layihə paketi · ${new Date().toLocaleString('az-AZ')}`, ''];
@@ -548,7 +595,135 @@ function initDravoBim() {
   $('[data-bim-close]').addEventListener('click', () => open(false));
   panel.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') open(false); });
 
-  window.dravoBim = { open: () => open(true), close: () => open(false), readSketch, state, drawingSvg };
+  // ---- the same work for Dravo AI (dravo-ai.js): plain JSON in and out, the panel showing what happens ----
+  const OPT_KEYS = { floor_height: 'floorHeight', floorHeight: 'floorHeight', floors: 'floors', roof: 'roof', bedrooms: 'bedrooms', kitchen: 'kitchen', office: 'office', variants: 'variants', hide_sketch: 'hideSketch' };
+  function setOpts(o = {}) {
+    for (const [k, v] of Object.entries(o)) {
+      const key = OPT_KEYS[k];
+      if (!key || v === undefined || v === null || v === '') continue;
+      if (key === 'roof' && !ROOFS.includes(v)) continue;
+      if (key === 'kitchen' && !['auto', 'open', 'closed'].includes(v)) continue;
+      state.opts[key] = typeof state.opts[key] === 'number' ? Number(v) : typeof state.opts[key] === 'boolean' ? !!v : v;
+      const el = panel.querySelector(`[data-opt="${key}"]`);
+      if (el) { if (el.type === 'checkbox') el.checked = !!state.opts[key]; else el.value = state.opts[key]; }
+    }
+    state.opts.selOnly = false;
+    const sel = panel.querySelector('[data-opt="selOnly"]');
+    if (sel) sel.checked = false;
+  }
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const sketchBrief = (r) => ({
+    project: r.concept.name, masses: r.report.masses, orthogonal: r.ortho, sameFloors: r.sameFloors, notes: r.report.notes,
+    storeys: r.concept.storeys.map((x) => ({ name: x.name, height: x.height, area_m2: r1(polyArea(x.footprint)), footprint: x.footprint,
+      zones: x.zones.map((z) => z.name), openings: x.openings.length, columns: x.columns.length, projections: x.extrusions.length })),
+  });
+  const variantBrief = (v, i) => ({
+    id: v.id, n: i + 1, openKitchen: v.openKitchen, totalArea_m2: v.totalArea, score: v.score,
+    floors: v.floors.map((f) => ({ name: f.name, rooms: f.rooms.map((x) => `${x.name} ${x.area} m²`), problems: f.problems })),
+    frameIssues: v.frame.issues, seismic: (v.seismic || []).slice(0, 3).map((c) => c.text),
+  });
+  const buildBrief = (res) => {
+    const c = res.counts || res.frame?.counts || {};
+    return {
+      version: res.version, storeys: (res.storeys || []).map((x) => `${x.name} (+${x.elevation} m, h ${x.height} m)`),
+      walls: res.walls ?? c.walls, openings: res.openings ?? c.openings, rooms: Array.isArray(res.rooms) ? res.rooms.length : c.rooms,
+      columns: c.columns, beams: c.beams, footings: c.footings, roof: res.roof?.shape || state.opts.roof,
+      errors: [...(res.errors || []), ...(res.problems || [])].slice(0, 6),
+    };
+  };
+  const ensureBuilt = async () => {
+    if (!state.built) await refreshState();
+    if (!state.built) throw new Error('Hələ BIM modeli yoxdur: əvvəlcə bim_build çağırın.');
+  };
+  const ai = {
+    /** What the AI is told with every request: is 3DGEN up, is there a building, which variants wait to be built. */
+    brief: () => ({
+      up: state.up, built: !!state.built, kind: state.built?.kind || null,
+      inScene: [...mc.model.root.insts.values()].some((i) => String(i.name || '').startsWith(BIM_NAME)),
+      storeys: state.storeys.map((x) => x.name),
+      variants: (state.variants?.variants || []).map((v, i) => ({ id: v.id, n: i + 1, openKitchen: v.openKitchen, totalArea_m2: v.totalArea, score: v.score })),
+      opts: { ...state.opts },
+    }),
+    async status() {
+      await refreshState();   // starts 3DGEN when it is not up
+      await checkUp();
+      let sketch = null;
+      try { sketch = sketchBrief(readSketch()); } catch (e) { sketch = { error: e.message }; }
+      return { ...ai.brief(), sketch };
+    },
+    async readSketch(o) { setOpts(o); open(true); showTab('build'); const r = readSketch(); out.innerHTML = sketchSummary(r); return sketchBrief(r); },
+    design(o = {}) {
+      return busy('3DGEN otaq planını hesablayır…', async () => {
+        setOpts(o); open(true); showTab('build');
+        const d = await designHouse();
+        return { area_m2: d.area, seconds: d.seconds, notes: d.notes, variants: d.variants.map(variantBrief) };
+      }, { rethrow: true });
+    },
+    build(o = {}) {
+      return busy('3DGEN binanı qurur…', async () => {
+        setOpts(o); open(true); showTab('build');
+        let res;
+        if (o.variant_id) res = await buildVariant(String(o.variant_id));
+        else if (o.mode === 'concept' || !readSketch().ortho) res = await buildConcept();
+        else { const d = await designHouse(); res = await buildVariant(d.variants[0].id); }
+        return { mode: state.built?.kind, ...buildBrief(res) };
+      }, { rethrow: true });
+    },
+    architect({ request = '' } = {}) {
+      return busy('3DGEN memarı işləyir…', async () => {
+        if (!String(request).trim()) throw new Error('request boşdur');
+        open(true); showTab('build');
+        const res = await api('chat', { message: String(request) });
+        if (res.storeys) state.storeys = res.storeys;
+        const changed = (res.verified || []).length > 0 || (state.built && res.version !== state.built.version);
+        if (changed || !state.built) {
+          state.built = { kind: state.built?.kind || 'architect', version: res.version };
+          state.drawings.clear();
+          current = null;
+          if (res.version) await importBim(null);
+        }
+        say('3DGEN memarı: ' + String(res.reply || '').slice(0, 160), 'ok');
+        return { reply: res.reply, verified: res.verified || [], imported: changed, provider: res.provider, stopped: res.stopped,
+          storeys: (res.storeys || []).map((x) => x.name), choices: res.choices };
+      }, { rethrow: true });
+    },
+    async cost() {
+      await ensureBuilt();
+      open(true); showTab('cost');
+      const est = await api('cost/estimate', {});
+      const name = (n) => est.library?.chapters?.[n] || CHAPTERS[n] || n;
+      return { currency: est.settings?.currency, vat: est.settings?.vat, totals: est.totals, priced: !!est.totals?.total, unpricedTypes: (est.unpriced || []).length,
+        chapters: (est.chapters || []).map((c) => ({ name: name(c.name), direct: c.direct, lines: c.lines.map((l) => `${l.code} ${l.name}: ${l.qty} ${l.unit}`) })) };
+    },
+    sheets() {
+      return busy('Vərəqlər yaradılır…', async () => {
+        await ensureBuilt();
+        const made = await makeSheets();
+        open(true); showTab('package');
+        await renderSheets();
+        say(made ? `${made} vərəq yaradıldı.` : 'Bütün görünüşlərin vərəqi artıq var.', 'ok');
+        return { made, sheets: (state.sheets || []).map((x) => `${x.number} ${x.name} (${x.paper})`) };
+      }, { rethrow: true });
+    },
+    async drawing({ view = '' } = {}) {
+      await ensureBuilt();
+      if (!state.storeys.length) await refreshState();
+      open(true); showTab('drawings');
+      const items = drawingItems(), v = String(view).toLowerCase().trim();
+      const it = items.find((i) => i.key.toLowerCase() === v || i.key.toLowerCase().endsWith(':' + v)) || items.find((i) => v && i.label.toLowerCase().includes(v)) || items[0];
+      await showDrawing(it);
+      return { shown: it.label, available: items.map((i) => i.label) };
+    },
+    package() { return busy('Layihə paketi yığılır…', async () => { await ensureBuilt(); open(true); showTab('package'); return makePackage(); }, { rethrow: true }); },
+    async ifc() {
+      await ensureBuilt();
+      const name = fileSafe($('[data-pkg="project"]').value || 'dravo') + '.ifc';
+      download(await bytesOf('export.ifc'), name, 'application/octet-stream');
+      return { file: name };
+    },
+  };
+
+  window.dravoBim = { open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai };
 }
 
 if (typeof document !== 'undefined') {
