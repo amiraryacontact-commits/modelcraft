@@ -9,6 +9,8 @@
  * A feature starts once the app is up and every feature it requires is active; one that throws is marked failed and the
  * rest go on. Its `api`:
  *   api.mc          the app (window.modelcraft: model, host, view, tools)
+ *   api.busy        busy(label, { scope, delay, progress }) → { label(t), progress(p), done() }: the one Dravo loader
+ *                   (dravo/loader.js) over the window or over `scope`, for every wait a feature makes the user sit through
  *   api.bus         on(type, fn) → off · emit(type, detail): 'feature.active', 'project.fresh', 'view.changed', 'ai.run.*', …
  *   api.project     get() / set(value) / update(fn): this feature's data in the open file (model.ext[id]), outside undo
  *   api.views       register({ id, label, order, enter, leave }) · set(id, opts) · current() · list()   (opts.already: only say so)
@@ -28,6 +30,7 @@
  * Node-safe: nothing touches the DOM until the kernel is used in a page (tests build one with createKernel()).
  */
 import { t as i18nT } from './i18n.js';
+import { busy as loaderBusy } from './loader.js';
 
 export const Z = Object.freeze({ hud: 30, dock: 36, panel: 40, drawer: 45, overlay: 60, modal: 80, toast: 90 });
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -191,13 +194,17 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
       return off;
     },
     onStop(fn) { feats.get(id)?.disposers.push(fn); },
-    project: project(id), views: viewsApi, storage: storage(id), notify, confirm,
+    project: project(id), views: viewsApi, storage: storage(id), notify, confirm, busy,
     t: (key, vars, fallback) => i18nT(key, vars, fallback),
     ai: Object.freeze({
       tools: { register: (def) => ai.tools.register(id, def) },
       prompt: { add: (text, order) => ai.prompt.add(id, text, order) },
     }),
   });
+
+  // ---- the one loader (dravo/loader.js); nothing on a page without a document (tests) ----
+  const NO_WAIT = Object.freeze({ label() { return this; }, progress() { return this; }, done() {} });
+  const busy = (label, opts = {}) => (win?.document?.body ? loaderBusy(label, { ...opts, doc: win.document }) : NO_WAIT);
 
   let up = false;
   async function pump() {
@@ -228,7 +235,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   }
 
   const kernel = {
-    Z, bus, views: viewsApi, ai, notify, confirm, slots, use,
+    Z, bus, views: viewsApi, ai, notify, confirm, slots, use, busy,
     get mc() { return mc(); },
     feature(def) {
       if (!def || !ID.test(def.id || '')) throw new Error('dravo: a feature needs an id (lower-case word)');
@@ -263,6 +270,27 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
     }
     return false;
   })();
+  // the app's own waits (a file opening or importing): the core says when ('cc-busy' {key, on, label})
+  if (!appReady && win?.addEventListener) {
+    const open = new Map();
+    win.addEventListener('cc-busy', (e) => {
+      const { key = 'app', on, label = '' } = e.detail || {};
+      if (on) { open.get(key)?.done(); open.set(key, busy(label)); } else { open.get(key)?.done(); open.delete(key); }
+    });
+  }
+
+  // the first load: the loader from the moment Dravo's modules run until every feature has started (or failed)
+  if (!appReady && win?.document?.body) {
+    const boot = busy('Dravo yüklənir…', { delay: 0 });
+    (async () => {
+      const doc = win.document;
+      await ready;
+      if (doc.readyState !== 'complete') await new Promise((r) => win.addEventListener('load', r, { once: true }));
+      await new Promise((r) => setTimeout(r, 0));
+      await kernel.settled();
+    })().finally(() => boot.done());
+  }
+
   Promise.resolve(ready).then((ok) => {
     if (!ok) { for (const f of feats.values()) if (f.state === 'waiting') { f.state = 'failed'; f.error = 'the app did not start'; } return; }
     up = true;

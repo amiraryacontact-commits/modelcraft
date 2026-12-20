@@ -139,6 +139,9 @@ function activateStudio(dv) {
     b.appendChild(dot);
     sw.appendChild(b);
   }
+  // the way into Dravo BIM (its panel) sits with the views: the header keeps only what is app-wide
+  const bimBtn = btn({ id: 'panel', ico: TOOLS.panel.ico, label: 'BIM', title: 'Dravo BIM: eskizdən bina, çertyojlar, IFC və smeta', cls: 'sg-bvs-btn sg-bvs-bim', text: true });
+  sw.appendChild(bimBtn);
   const syncChip = btn({ id: 'sync', ico: 'bim-sync', label: 'Eskiz dəyişib · BIM-i yenilə', title: 'Eskiz BIM qurulandan sonra dəyişib: binanı yeni eskizdən yenidən qur', cls: 'sg-bim-sync', text: true });
   syncChip.hidden = true;
   sw.appendChild(syncChip);
@@ -155,22 +158,26 @@ function activateStudio(dv) {
   document.body.append(sw);
   dv.onStop(() => sw.remove());
   sw.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-view], [data-bim-tool="sync"]');
+    const b = e.target.closest('[data-view], [data-bim-tool="sync"], [data-bim-tool="panel"]');
     if (!b) return;
     if (b.dataset.view) go(b.dataset.view);
-    else runTool('sync');
+    else runTool(b.dataset.bimTool);
   });
 
-  // the four views are the kernel's (dravo.views): the AI and other features switch them the same way; there while a building is
-  let viewOffs = [];
-  function registerViews() {
-    if (viewOffs.length) return;
-    viewOffs = VIEWS.map(([id, , label], i) => dv.views.register({ id, label, order: 10 * (i + 1), enter: (o) => setMode(id, o?.sub) }));
+  // the views are the kernel's (dravo.views): the AI and other features switch them the same way. Model and Realistik are
+  // always there; Eskiz and CAD while there is a building
+  const WITH_BUILDING = new Set(['sketch', 'cad']);
+  const viewOff = new Map();
+  function registerViews(present) {
+    VIEWS.forEach(([id, , label], i) => {
+      const want = present || !WITH_BUILDING.has(id);
+      if (want && !viewOff.has(id)) viewOff.set(id, dv.views.register({ id, label, order: 10 * (i + 1), enter: (o) => setMode(id, o?.sub) }));
+      if (!want && viewOff.has(id)) { viewOff.get(id)(); viewOff.delete(id); }
+    });
     dv.views.set(st.mode, { already: true });
   }
-  function unregisterViews() { for (const off of viewOffs.splice(0)) off(); }
-  dv.onStop(unregisterViews);
-  const go = (id, opts = {}) => (viewOffs.length ? dv.views.set(id, opts) : Promise.resolve(null));
+  dv.onStop(() => { for (const off of viewOff.values()) off(); viewOff.clear(); });
+  const go = (id, opts = {}) => (viewOff.has(id) ? dv.views.set(id, opts) : Promise.resolve(null));
 
   // ---------------------------------------------------------------- Dravo CAD
   const cadBox = document.createElement('div');
@@ -257,16 +264,21 @@ function activateStudio(dv) {
     cadBox.hidden = false;
     document.body.classList.add('sg-cad-on');
     place();
-    const v = await B.version();
-    if (!frame.getAttribute('src')) { st.cadReady = false; frame.src = cadUrl(sub); }
-    else if (st.cadReady && v !== null && st.cadVersion !== null && v !== st.cadVersion && !st.cadDirty) {
-      // the building changed outside (a rebuild, the AI): the studio reloads it
-      st.cadReady = false;
-      cadPost({ cmd: 'reload', sub: sub || st.cadView || 'plan' });
-    }
-    const ok = await cadReadyP();
-    if (ok && sub && st.cadView !== sub) { cadPost({ cmd: 'show', sub }); await cadViewP(sub); }
-    return ok;
+    // the Dravo loader over the CAD box until the studio is ready and on the view asked for
+    const wait = dv.busy(st.cadReady ? 'Dravo CAD görünüşü açır…' : 'Dravo CAD yüklənir…', { scope: cadBox });
+    try {
+      const v = await B.version();
+      if (!frame.getAttribute('src')) { st.cadReady = false; frame.src = cadUrl(sub); }
+      else if (st.cadReady && v !== null && st.cadVersion !== null && v !== st.cadVersion && !st.cadDirty) {
+        // the building changed outside (a rebuild, the AI): the studio reloads it
+        st.cadReady = false;
+        wait.label('Dravo CAD binanı yeniləyir…');
+        cadPost({ cmd: 'reload', sub: sub || st.cadView || 'plan' });
+      }
+      const ok = await cadReadyP();
+      if (ok && sub && st.cadView !== sub) { cadPost({ cmd: 'show', sub }); await cadViewP(sub); }
+      return ok;
+    } finally { wait.done(); }
   }
   function cadClose() {
     cadBox.hidden = true;
@@ -363,8 +375,10 @@ function activateStudio(dv) {
       cadClose();
       st.mode = mode;
       paint();
-      if (wasCad || mode !== 'sketch') await pullCad().catch(() => {});
-      showLayer(mode === 'sketch' ? 'sketch' : 'model');
+      if (st.present) {
+        if (wasCad || mode !== 'sketch') await pullCad().catch(() => {});
+        showLayer(mode === 'sketch' ? 'sketch' : 'model');
+      }
       if (mode === 'render') { if (!Rz?.isEnabled()) Rz?.enable({ sky: 'daylight', ground: 'brushed_concrete_04', rayTracing: true }); }
       else if (Rz?.isEnabled()) Rz.disable();
     } finally {
@@ -479,7 +493,6 @@ function activateStudio(dv) {
   }));
   // the Realistik view turned on or off elsewhere (its own bar, the welcome screen, the AI): the switch follows
   dv.onStop(dv.bus.on('realistic.changed', ({ on } = {}) => {
-    if (!st.present) return;
     if (!on && st.mode === 'render') go('model');
     else if (on && st.mode !== 'render' && st.mode !== 'cad') go('render');
     else { place(); paint(); }
@@ -491,10 +504,9 @@ function activateStudio(dv) {
     if (present !== st.present) {
       st.present = present;
       dock.hidden = !present;
-      sw.hidden = !present;
       if (present) {
         if (R()?.isEnabled()) st.mode = 'render';
-        registerViews();
+        registerViews(true);
         if (st.sketchSig === null) {
           const kept = dv.project.get();
           sketchIds();
@@ -504,21 +516,25 @@ function activateStudio(dv) {
         }
       } else {
         cadClose();
-        st.mode = 'model';
-        unregisterViews();
+        st.mode = R()?.isEnabled() ? 'render' : 'model';
+        registerViews(false);
       }
     }
-    if (!present) return;
+    for (const id of WITH_BUILDING) sw.querySelector(`[data-view="${id}"]`).hidden = !present;
     place();
     paint();
   }
   // where things go follows the window and the bars it sits by (no timer)
   dv.listen(window, 'resize', place);
   if (typeof ResizeObserver === 'function') {
-    const ro = new ResizeObserver(() => { if (st.present) place(); });
+    const ro = new ResizeObserver(() => place());
     for (const sel of ['.sg-bottom-dock', '.mc-tools', 'footer.mc-status']) { const el = document.querySelector(sel); if (el) ro.observe(el); }
     dv.onStop(() => ro.disconnect());
   }
+  // the switch is always there (Model · Realistik · BIM; Eskiz and CAD with a building)
+  sw.hidden = false;
+  st.mode = R()?.isEnabled() ? 'render' : 'model';
+  registerViews(false);
   refresh();
 
   // what the other features use: dv.use('studio') (the AI's studio_view)

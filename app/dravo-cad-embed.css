@@ -26,3 +26,8 @@
 /* the tool dock: Dravo's rounded glass */
 .dravo-cad .tool-rows .toolbar { border-radius: 14px; }
 .dravo-cad .tool.is-on { background: rgba(var(--accent-rgb), .14); color: var(--accent-text); }
+/* the studio's loader in Dravo's colour (its own script sets the olive/orange accent inline: these win) */
+.tdg-loader, .tdg-preloader-overlay { --tdg-accent: #d97757 !important; --tdg-accent-rgb: 217, 119, 87 !important; }
+.tdg-loader { --tdg-hex-clip: polygon(22% 12%, 78% 12%, 100% 38%, 50% 88%, 0% 38%) !important; }   /* the Dravo mark's gem outline, not a hexagon */
+.tdg-loader .logo { padding: 18% !important; }
+.tdg-loader .logo .dv-mark { overflow: visible; }

@@ -20,15 +20,19 @@ Note: the page's import map points the bare name `three` at this copy (0.187.0),
 runs on it while `app/manifest.json` pins 0.186.1. Scoping it to the Realistic module is part of the foundation plan
 (docs/audit/dravo-foundation-audit.md).
 
-## Loaded from CDNs (app/dravo.json, `externalCss`)
+## The page's icons and font (`/assets/dravo-ui/`, from `devshell/vendor/dravo-ui/`)
 
-| What | Version | License | Source |
-|---|---|---|---|
-| Inter (font) | — | OFL-1.1 | https://fonts.google.com/specimen/Inter |
-| Tabler Icons webfont | 3.31.0 | MIT | https://github.com/tabler/tabler-icons |
-| Bootstrap Icons | 1.11.3 | MIT | https://github.com/twbs/icons |
+Pinned by version and sha256 in `devshell/dravo-ui.json`; `node devshell/fetch-dravo-rt.mjs` fetches them from npm and
+checks them. Unmodified copies, each with its LICENSE file; nothing is loaded from a CDN.
 
-These need the network; making them local is on the foundation plan.
+| What | npm package | Version | License | Source |
+|---|---|---|---|---|
+| Inter (font) | @fontsource-variable/inter | 5.3.2 | OFL-1.1 | https://github.com/rsms/inter |
+| Tabler Icons webfont | @tabler/icons-webfont | 3.31.0 | MIT | https://github.com/tabler/tabler-icons |
+| Bootstrap Icons | bootstrap-icons | 1.11.3 | MIT | https://github.com/twbs/icons |
+
+`app/dravo/fonts.css` is the font package's own `@font-face` rules with the family named `Inter` and the paths pointed
+at the files above.
 
 ## Still to settle
 

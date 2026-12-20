@@ -849,6 +849,8 @@
       rightBtn.classList.toggle('is-off', hidden);
       window.dispatchEvent(new Event('resize'));
     });
+    leftBtn.dataset.dvPanel = 'left';     // Dravo's shell folds them on a small screen (dravo-shell.js)
+    rightBtn.dataset.dvPanel = 'right';
 
     const isDark = () => document.documentElement.getAttribute('data-space') === 'model';
     const themeBtn = makeBtn(
@@ -865,6 +867,8 @@
       }
     );
 
+    themeBtn.dataset.dvTheme = '';   // the start screen's Light / Dark buttons press this one
+    window.addEventListener('cc-space-change', () => themeBtn.replaceChildren(makeSvgIcon(isDark() ? 'sun' : 'moon')));
     const labelsBtn = document.createElement('button');
     labelsBtn.type = 'button';
     labelsBtn.className = 'sg-chip-btn sg-labels-toggle';

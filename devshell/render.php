@@ -171,8 +171,8 @@ ob_start();
   <meta name="generator" content="CadCraft browser edition">
 <?php endif; ?>
   <link rel="icon" type="image/svg+xml" href="<?= $R ?>favicon.svg">
-<?php foreach ($__dravo['externalCss'] ?? [] as $__c): ?>
-  <link rel="stylesheet" href="<?= e((string)$__c) ?>">
+<?php foreach ($__dravo['vendorCss'] ?? [] as $__c): /* the icon fonts, served by the site itself (devshell/dravo-ui.json) */ ?>
+  <link rel="stylesheet" href="<?= e($R . ltrim((string)$__c, '/')) ?>">
 <?php endforeach; ?>
 <?php foreach (devshell_shell_css() as $__c): ?>
   <link rel="stylesheet" href="<?= e($__c) ?>">

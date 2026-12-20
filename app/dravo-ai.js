@@ -3,6 +3,7 @@
  * panel. One request is one undo step; the conversation is kept with the project; files can be attached. */
 import { dravo } from './dravo/kernel.js';
 import { dravoNames } from './dravo/brand.js';
+import { ripple } from './dravo/loader.js';
 import { foldSteps } from './addon-tools-mc.js';
 import { MODEL_PROMPT, MODEL_TOOLS } from './dravo/ai/model-tools.js';
 import { BIM_PROMPT, bimToolSchemas } from './dravo/ai/bim-tools.js';
@@ -1107,6 +1108,8 @@ dravo.feature({
       run = { ctrl };
       setBusy(true);
       const live = bubble('bot', T('thinking', {}, 'Claude is thinking…'));
+      live.classList.add('is-waiting');
+      live.prepend(ripple({ size: 30 }));   // the Dravo loader, small, while the reply is on its way
       const stepsEl = document.createElement('ol');
       stepsEl.className = 'sg-ai-steps';
       live.appendChild(stepsEl);
@@ -1137,7 +1140,8 @@ dravo.feature({
               system: dravo.ai.prompt.text() ? [dravo.ai.prompt.text()] : [],
               tools: dravo.ai.tools.schemas(),
               messages: turn,
-              scene: { ...buildSceneContext(mc), bim: dravo.use('bim')?.ai?.brief?.() || null, view: dravo.views.current() },
+              refs: dravo.use('references')?.wire?.() || [],
+              scene: { ...buildSceneContext(mc), project: dravo.use('welcome')?.project?.() || null, bim: dravo.use('bim')?.ai?.brief?.() || null, view: dravo.views.current() },
             }),
           });
           let data;
@@ -1188,6 +1192,8 @@ dravo.feature({
         done.length ? `${ok ? '✓' : '⚠'} ${T('meta.steps', { n: done.length }, '{n} steps')}` : '',
         tokens.input || tokens.output ? T('meta.tokens', { in: fmtK(tokens.input + tokens.cached), cached: fmtK(tokens.cached), out: fmtK(tokens.output) }, '{in} in ({cached} cached), {out} out tokens') : '',
       ].filter(Boolean).join(' · ');
+      live.querySelector(':scope > .dv-ld')?.remove();
+      live.classList.remove('is-waiting');
       richText(live.querySelector('.sg-ai-msg-text'), answer);
       if (meta) { const m = document.createElement('div'); m.className = 'sg-ai-meta'; m.textContent = meta; live.appendChild(m); }
       if (!stepsEl.children.length) stepsEl.remove();

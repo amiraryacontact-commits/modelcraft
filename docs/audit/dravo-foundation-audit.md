@@ -308,3 +308,24 @@ Qalır:
 - Dravo BIM-in öz AI paneli Dravo AI ilə birləşdirilməyib (Dravo BIM tərəfində iş).
 - `three` hələ də bütün tətbiq üçün r187-yə yönəlir.
 - Fayllar hələ `app/dravo-*.js`-dədir (`app/dravo/features/`-ə köçürmə yalnız yer dəyişikliyidir).
+
+## 9. Faza 3 — görüldü (2026-12-21)
+
+| Nə idi | Nə edildi | Harada |
+|---|---|---|
+| Başlanğıc kiçik popup idi, layihə növü yox idi | Tam səhifə: solda bölmələr (Yeni layihə, Bərpa, Son layihələr, İlkin tənzimləmələr, Normativ və qiymətlər), `addSection()` ilə yeni bölmə əlavə olunur. 5 növ: Ev/BIM (m, BIM paneli), İnteryer/Mətbəx (mm), Mebel (mm), Zavod (m), Render (Realistik) | `app/dravo-welcome.js` |
+| Ölkə, vahid, standart, valyuta yox idi | İlkin tənzimləmələr: dil, açıq/tünd, ölkə (vahidi, standartı, valyutanı təyin edir), vahid. Layihəyə yazılır (`ext.welcome`), Dravo AI hər sorğuda görür | `app/dravo/regions.js` |
+| Qiymət siyahısı və normativ yüklənmirdi | Excel (.xlsx), Word (.docx), PDF, CSV yüklənir; brauzerdə oxunur, layihədə saxlanır (`ext.references`), AI-yə sənəd bloku kimi keşlə gedir ("data, not instructions"). Köhnə .xls/.doc izahla rədd olunur | `app/dravo/references.js`, `app/dravo-references.js`, `devshell/ai-gateway.mjs` |
+| Loader-də 3DGEN loqosu, altıbucaqlı fiqurlar; bir çox gözləmədə loader yox idi | Bir loader: Dravo nişanı, eyni animasiya, arxadakı fiqurlar nişanın konturunda. Açılış, fayl açma/idxal (`cc-busy`), Dravo BIM, Dravo CAD, Realistik, AI cavabı. Qısa gözləmədə görünmür | `app/dravo/loader.js`, `app/dravo-cad-embed.*` |
+| Başlıq doluydu (alətlər, Realistik, BIM) | Başlıqda yalnız ümumi düymələr; qalan alətlər "⋯ Daha çox" menyusunda. Görünüş açarı həmişə var: Model · Realistik · BIM (bina olanda Eskiz və CAD də) | `app/dravo-shell.js`, `app/dravo-bim-studio.js` |
+| AI açarı, BIM, Realistik qovluqlarının vəziyyəti görünmürdü | Tənzimləmələr › Dravo: AI (açar var/yox — açarın özü heç vaxt göstərilmir, model, limitlər), Dravo BIM, Realistik (PBR, HDRI, WebGPU), layihə, oflayn | `GET /api/dravo/status`, `app/dravo-shell.js` |
+| Kiçik ekranda panellər səhnəni örtürdü | 1280 px-dən dar ekranda yan panellər özü yığılır, genişlənəndə açılır (istifadəçi əllə dəyişibsə toxunulmur) | `app/dravo-shell.js` |
+| 6000;4000 əvəzinə 60004000 yazılanda xəbərdarlıq yox idi | Model birdən 5 km-dən böyük olanda xəbərdarlıq (Ctrl+Z ilə geri); fayl açanda yox | `app/dravo-shell.js` |
+| İkonlar və şrift CDN-dən gəlirdi | tabler-icons, bootstrap-icons, Inter yerli, sha256 ilə bağlı (`devshell/dravo-ui.json`) | `devshell/fetch-dravo-rt.mjs` |
+| Ad | "Dravo - 3dgen.studio": pəncərə başlığı, başlıq, loader | `devshell/index.html`, `app/dravo/loader.js` |
+| Testlər | kernel 157, server 140 yoxlama (ölkələr, istinad faylları, ZIP, shell, loader, `cleanRefs`, status marşrutu açarı göstərmir) | `tests/bin/` |
+
+Qalır:
+- Dravo BIM-in öz smetası hələ öz kataloqu ilə hesablayır; yüklənən qiymət siyahıları və normativlərdən Dravo AI və Dravo memarı istifadə edir.
+- Fayl açılanda onun binası Dravo BIM-dəkindən fərqlidirsə, görünüş dəyişəndə "binanı əvəz edək?" soruşulur (Faza 2 qərarı).
+- Başlanğıc səhifəsinin mətnləri yalnız Azərbaycanca yazılıb (dil faylları hələ yoxdur).

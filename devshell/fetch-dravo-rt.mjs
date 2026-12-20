@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * fetch-dravo-rt.mjs — the libraries Dravo Realistic loads from /assets/dravo-rt/ (devshell/vendor/dravo-rt/, git-ignored),
- * pinned by version and sha256 in devshell/dravo-rt.json.
+ * fetch-dravo-rt.mjs — Dravo's vendored files, each set pinned by version and sha256 in its lock file:
+ *   rt  the libraries Dravo Realistic loads from /assets/dravo-rt/ (devshell/vendor/dravo-rt/), lock devshell/dravo-rt.json
+ *   ui  the icon fonts and the Inter font the page uses, from /assets/dravo-ui/ (devshell/vendor/dravo-ui/), lock devshell/dravo-ui.json
+ * (devshell/vendor/ is git-ignored; nothing comes from a CDN while the app runs.)
  *
  *   node devshell/fetch-dravo-rt.mjs            fetch what is missing or wrong (npm registry tarballs), then check all
  *   node devshell/fetch-dravo-rt.mjs --check    only check: exit 1 when a file is missing or differs
- *   node devshell/fetch-dravo-rt.mjs --lock     write dravo-rt.json from the files there now (after a deliberate upgrade)
+ *   node devshell/fetch-dravo-rt.mjs --lock     write the lock files from the files there now (after a deliberate upgrade)
  *
  * Every file is an unmodified copy from its package; licenses: THIRD_PARTY-DRAVO.md. Node 20.19+, no packages.
  */
@@ -17,8 +19,11 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const LOCK = path.join(HERE, 'dravo-rt.json');
-const ROOT = path.join(HERE, 'vendor', 'dravo-rt');
+export const SETS = {
+  rt: { lock: path.join(HERE, 'dravo-rt.json'), root: path.join(HERE, 'vendor', 'dravo-rt') },
+  ui: { lock: path.join(HERE, 'dravo-ui.json'), root: path.join(HERE, 'vendor', 'dravo-ui') },
+};
+const ROOT = SETS.rt.root;
 
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -72,7 +77,7 @@ export function check(lock, root = ROOT) {
   return bad;
 }
 
-async function fetchPackage(dir, pkg, want) {
+async function fetchPackage(dir, pkg, want, root = ROOT) {
   if (!pkg.npm) throw new Error(`${dir}: not on npm (${pkg.source}); copy it by hand`);
   const url = `https://registry.npmjs.org/${pkg.npm}/-/${pkg.npm.split('/').pop()}-${pkg.version}.tgz`;
   console.log(`fetch ${pkg.npm}@${pkg.version}`);
@@ -84,7 +89,7 @@ async function fetchPackage(dir, pkg, want) {
     const buf = files.get((pkg.from || '') + file) || files.get(file);   // a LICENSE sits at the package root
     if (!buf) throw new Error(`${pkg.npm}@${pkg.version}: no ${(pkg.from || '') + file}`);
     if (buf.length !== size || sha256(buf) !== hash) throw new Error(`${pkg.npm}@${pkg.version}: ${file} does not match the lock`);
-    const p = path.join(ROOT, dir, file);
+    const p = path.join(root, dir, file);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p + '.part', buf);
     fs.renameSync(p + '.part', p);
@@ -93,26 +98,31 @@ async function fetchPackage(dir, pkg, want) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const lock = JSON.parse(fs.readFileSync(LOCK, 'utf8'));
-  if (args.includes('--lock')) {
-    for (const [dir, pkg] of Object.entries(lock.packages)) {
-      pkg.files = list(path.join(ROOT, dir)).map((f) => { const b = fs.readFileSync(path.join(ROOT, dir, f)); return [f, b.length, sha256(b)]; });
+  let failed = false;
+  for (const [name, set] of Object.entries(SETS)) {
+    if (!fs.existsSync(set.lock)) continue;
+    const lock = JSON.parse(fs.readFileSync(set.lock, 'utf8'));
+    if (args.includes('--lock')) {
+      for (const [dir, pkg] of Object.entries(lock.packages)) {
+        pkg.files = list(path.join(set.root, dir)).map((f) => { const b = fs.readFileSync(path.join(set.root, dir, f)); return [f, b.length, sha256(b)]; });
+      }
+      fs.writeFileSync(set.lock, JSON.stringify(lock, null, 1) + '\n');
+      console.log(`${path.basename(set.lock)} written`);
+      continue;
     }
-    fs.writeFileSync(LOCK, JSON.stringify(lock, null, 1) + '\n');
-    console.log('dravo-rt.json written');
-    process.exit(0);
-  }
-  if (!args.includes('--check')) {
-    const byDir = new Map();
-    for (const b of check(lock)) { if (!byDir.has(b.dir)) byDir.set(b.dir, new Set()); byDir.get(b.dir).add(b.file); }
-    for (const [dir, want] of byDir) {
-      try { await fetchPackage(dir, lock.packages[dir], want); } catch (e) { console.error('  ' + e.message); }
+    if (!args.includes('--check')) {
+      const byDir = new Map();
+      for (const b of check(lock, set.root)) { if (!byDir.has(b.dir)) byDir.set(b.dir, new Set()); byDir.get(b.dir).add(b.file); }
+      for (const [dir, want] of byDir) {
+        try { await fetchPackage(dir, lock.packages[dir], want, set.root); } catch (e) { console.error('  ' + e.message); }
+      }
     }
+    const bad = check(lock, set.root);
+    const total = Object.values(lock.packages).reduce((n, p) => n + p.files.length, 0);
+    if (!bad.length) { console.log(`dravo-${name}: all ${total} files match ${path.basename(set.lock)}`); continue; }
+    failed = true;
+    for (const b of bad.slice(0, 20)) console.error(`  ${b.why}: ${b.dir}/${b.file}`);
+    console.error(`dravo-${name}: ${bad.length} of ${total} files missing or different` + (args.includes('--check') ? ' (run node devshell/fetch-dravo-rt.mjs)' : ''));
   }
-  const bad = check(lock);
-  const total = Object.values(lock.packages).reduce((n, p) => n + p.files.length, 0);
-  if (!bad.length) { console.log(`dravo-rt: all ${total} files match dravo-rt.json`); process.exit(0); }
-  for (const b of bad.slice(0, 20)) console.error(`  ${b.why}: ${b.dir}/${b.file}`);
-  console.error(`dravo-rt: ${bad.length} of ${total} files missing or different` + (args.includes('--check') ? ' (run node devshell/fetch-dravo-rt.mjs)' : ''));
-  process.exit(1);
+  process.exit(failed ? 1 : 0);
 }

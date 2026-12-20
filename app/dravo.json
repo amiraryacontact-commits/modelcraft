@@ -1,11 +1,11 @@
 {
-  "note": "The Dravo layer of the page, in one place: serve.mjs (pre-rendered index.html) and render.php (dev shell and editions) both read it. Paths: css and scripts relative to the app build; imports relative to the site root.",
-  "externalCss": [
-    "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap",
-    "https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css",
-    "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+  "note": "The Dravo layer of the page, in one place (nothing from a CDN: vendorCss is served by the app, devshell/dravo-ui.json): serve.mjs (pre-rendered index.html) and render.php (dev shell and editions) both read it. Paths: css and scripts relative to the app build; imports relative to the site root.",
+  "vendorCss": [
+    "/assets/dravo-ui/tabler-icons/tabler-icons.min.css",
+    "/assets/dravo-ui/bootstrap-icons/bootstrap-icons.min.css"
   ],
   "css": [
+    "dravo/fonts.css",
     "sketchgen-theme.css",
     "dravo-bim.css",
     "dravo/dravo.css"
@@ -44,7 +44,13 @@
       "defer": true
     },
     {
+      "src": "dravo-shell.js"
+    },
+    {
       "src": "dravo-welcome.js"
+    },
+    {
+      "src": "dravo-references.js"
     },
     {
       "src": "dravo-realistic.js"

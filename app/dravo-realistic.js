@@ -791,6 +791,8 @@ function activateRealistic(api) {
       return;
     }
     state.ptBusy = true;
+    // the first start (libraries, BVH, shaders) is a real wait: the Dravo loader over the view until the first frame
+    let wait = state.pt ? null : api.busy('Realistik render hazırlanır…', { scope: view.gl.parentElement });
     try {
       if (!state.pt) {
         setPtStatusText('WebGPU Ray Tracing işə salınır…');
@@ -800,8 +802,8 @@ function activateRealistic(api) {
         pt.setSize(view.w, view.h);
         pt.onStatus = (st) => {
           if (!state.rayTracing) return;
-          if (st.stage === 'building') setPtStatusText('BVH qurulur…');
-          else if (st.stage === 'compiling') setPtStatusText('WebGPU shaderlər…');
+          if (st.stage === 'building') { setPtStatusText('BVH qurulur…'); wait?.label('Səhnə ray tracing üçün qurulur (BVH)…'); }
+          else if (st.stage === 'compiling') { setPtStatusText('WebGPU shaderlər…'); wait?.label('WebGPU shaderləri hazırlanır…'); }
           else if (st.stage === 'denoising') setPtStatusText('OIDN AI təmizləmə…');
           else if (st.stage === 'complete') {
             setPtStatusText(`WebGPU Hazır · ${st.target} spp${st.denoised ? ' · OIDN' : ''}`);
@@ -829,6 +831,8 @@ function activateRealistic(api) {
       setPtStatusText('WebGL PBR Realistik (WebGPU xətası)');
       state.pt?.stop();
     } finally {
+      wait?.done();
+      wait = null;
       state.ptBusy = false;
       updateHudState();
     }
@@ -931,7 +935,8 @@ function activateRealistic(api) {
   toggleBtn.dataset.rtToggle = '1';
   toggleBtn.title = 'Realistik Vizuallaşdırma (WebGPU PBR & Ray Tracing)';
   toggleBtn.innerHTML = `<i class="ti ti-sparkles"></i><span>Realistik</span>`;
-  if (header) api.onStop(api.slots.header.add(toggleBtn, 20));
+  // the view switch (dravo-bim-studio.js: Model · Realistik) is the way in now; the header keeps only app-wide controls.
+  // The button stays for the start page's and the HUD's own use.
   toggleBtn.addEventListener('click', () => {
     if (state.enabled) disableRealistic();
     else enableRealistic({ sky: state.skyKey, ground: state.groundId, rayTracing: true });

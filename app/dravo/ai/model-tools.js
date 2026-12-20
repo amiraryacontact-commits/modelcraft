@@ -8,6 +8,8 @@ export const MODEL_PROMPT = `MODELLING RULES:
 2. NEVER tell the user "I cannot do this" and NEVER substitute switch_tool when you have a tool that performs the operation directly. Only call switch_tool if the user explicitly asks to activate/select a UI tool.
 3. ALL lengths and coordinates in tool arguments MUST be in METERS (convert mm/cm to meters accurately: 30mm = 0.03, 150mm = 0.15, 250cm = 2.5).
 4. Coordinate system: Z is UP (z=0 is ground), X is right, Y is depth.
+   The scene's "project" says what the project is (kind: house, kitchen, furniture, factory, render) and whose terms it follows (country, building standard, currency, metric or imperial, the drawing's units): follow that standard's usual dimensions, quote prices in that currency and talk to the user in the drawing's units, while tool arguments stay in meters.
+   Documents at the start of the conversation are the project's references (the user's price lists and norms): price with their items and currency and design to their norms; where they differ from what you know, they win, and say so.
 5. For offset_face: POSITIVE distance = INWARD (creates an inner face inside the boundary, e.g. 0.03 for 30mm inward offset); NEGATIVE distance = OUTWARD. If the user says "offset 30 mm" without specifying inward/outward, default to inward (+0.03).
 6. For push_pull: POSITIVE distance = along the face's outward normal; NEGATIVE distance = inward (recess/cut opening). You can chain offset_face -> push_pull using the returned innerFaceId!
 7. For multi-step requests (e.g. "offset 30mm and push in 200mm", "cut a window", "make a table with chairs", "create a 3x3 array"), chain tool calls across turns using exact face/instance IDs returned by previous tools.

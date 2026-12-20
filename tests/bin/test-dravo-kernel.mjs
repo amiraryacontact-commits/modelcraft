@@ -362,5 +362,88 @@ section('the page');
   ok(Object.entries(Z).every(([k, v]) => css.includes(`--dv-z-${k}: ${v};`)), 'the stylesheet has the same scale');
 }
 
+section('countries: units, currency, standards');
+{
+  const R = await imp('app/dravo/regions.js');
+  ok(R.regionFor('az') === 'az' && R.regionFor('en-US') !== undefined && R.regionFor('xx') === 'other', 'a language gives a default country');
+  ok(R.unitFor('us', 'm') === 'ft-in' && R.unitFor('us', 'mm') === 'in' && R.unitFor('az', 'mm') === 'mm', 'imperial countries draw in feet and inches');
+  const az = R.regionTerms('az');
+  ok(az.currency === 'AZN' && /AzDTN/.test(az.standard) && az.measure === 'metric' && az.country === 'az', 'Azerbaijan: AZN, AzDTN, metric', az);
+  ok(R.regionTerms('nowhere').country === 'other', 'an unknown country is "other"');
+  ok(Object.values(R.REGIONS).every((r) => r.name && r.currency && r.standard && r.locale), 'every country has a name, currency, standard and locale');
+}
+
+section('references: files the project keeps for the AI');
+{
+  const F = await imp('app/dravo/references.js');
+  const zlib = await import('node:zlib');
+  const file = (name, body, type = '') => new File([body], name, { type });
+  const err = async (p) => { try { await p; return null; } catch (e) { return e.user ? e.message : 'not-user:' + e.message; } };
+  const csv = await F.readReference(file('qiymet.csv', 'Ad;Qiymət\nBeton;145\n'), 'price');
+  ok(csv.type === 'text' && csv.role === 'price' && csv.data === 'Ad;Qiymət\nBeton;145', 'a CSV is kept as its text');
+  const pdf = await F.readReference(file('norm.pdf', '%PDF-1.4 x', 'application/pdf'), 'norm');
+  ok(pdf.type === 'pdf' && pdf.role === 'norm' && Buffer.from(pdf.data, 'base64').toString() === '%PDF-1.4 x', 'a PDF is kept as base64');
+  ok(/köhnə \.xls/.test(await err(F.readReference(file('a.xls', 'x')))), 'an old .xls is refused, with what to do');
+  ok(/köhnə \.doc/.test(await err(F.readReference(file('a.doc', 'x')))), 'an old .doc is refused');
+  ok(/dəstəklənmir/.test(await err(F.readReference(file('a.exe', 'x')))), 'another kind is refused');
+  ok(/mətn tapılmadı/.test(await err(F.readReference(file('a.txt', '   ')))), 'an empty file is refused');
+  ok((await F.readReference(file('a.txt', 'x'), 'bogus')).role === 'price', 'an unknown role is a price list');
+  // a ZIP, one entry stored and one deflated, read from its central directory
+  const entry = (name, data, deflate) => ({ name: Buffer.from(name), raw: Buffer.from(data), body: deflate ? zlib.deflateRawSync(Buffer.from(data)) : Buffer.from(data), method: deflate ? 8 : 0 });
+  const es = [entry('word/document.xml', '<w:document/>', true), entry('docProps/app.xml', '<x/>', false)];
+  const locals = [], central = [];
+  let off = 0;
+  for (const e of es) {
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(e.method, 8); h.writeUInt32LE(e.body.length, 18); h.writeUInt32LE(e.raw.length, 22); h.writeUInt16LE(e.name.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(e.method, 10); c.writeUInt32LE(e.body.length, 20); c.writeUInt32LE(e.raw.length, 24); c.writeUInt16LE(e.name.length, 28); c.writeUInt32LE(off, 42);
+    locals.push(h, e.name, e.body); central.push(c, e.name); off += 30 + e.name.length + e.body.length;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(es.length, 8); end.writeUInt16LE(es.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  const zip = Buffer.concat([...locals, cd, end]);
+  const files = await F.unzip(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.length));
+  const dec = (b) => new TextDecoder().decode(b);
+  ok(dec(files.get('word/document.xml')) === '<w:document/>' && dec(files.get('docProps/app.xml')) === '<x/>', 'a ZIP: stored and deflated entries both read');
+  ok((await F.unzip(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.length), (n) => n.startsWith('word/'))).size === 1, 'only the wanted entries are read');
+  ok(/ZIP deyil/.test(await err(F.unzip(new ArrayBuffer(40)))), 'not a ZIP: said so');
+  const wired = F.wireRefs([{ ...csv, bytes: 9, chars: 3 }], { countryName: 'Azərbaycan' });
+  ok(wired.length === 1 && wired[0].country === 'Azərbaycan' && !('bytes' in wired[0]) && wired[0].data === csv.data, 'a request carries name, role, type, data and the country');
+  const ui = fs.readFileSync(path.join(REPO, 'app/dravo-references.js'), 'utf8');
+  ok(/project\.update|project\.set/.test(ui) && ui.includes("emit('references.changed'"), 'the references are project data and say when they change');
+  const ai = fs.readFileSync(path.join(REPO, 'app/dravo-ai.js'), 'utf8');
+  ok(/refs: dravo\.use\('references'\)\?\.wire\?\.\(\)/.test(ai), 'the AI request carries the references');
+}
+
+section('the shell: header, settings, small screens, a size typed wrong');
+{
+  const Sh = await imp('app/dravo-shell.js');
+  ok(Sh.extentOf({ min: [0, 0, 0], max: [60004, 4, 0] }) === 60004 && Sh.extentOf(null) === 0, 'the extent is the longest side');
+  ok(Sh.fmtLength(60004) === '60 km' && Sh.fmtLength(250) === '250 m', 'lengths read as m or km');
+  ok(Sh.SIZE_LIMIT_M === 5000 && Sh.NARROW.includes('1279.98px'), 'warns past 5 km; folds below 1280 px');
+  const src = fs.readFileSync(path.join(REPO, 'app/dravo-shell.js'), 'utf8');
+  ok(/'project\.fresh'/.test(src), 'a big file opened is not taken for a typing mistake');
+  ok(!/ANTHROPIC_API_KEY\b[^']*\$\{/.test(src) && src.includes("fetch('/api/dravo/status'"), 'settings read the status route, not a key');
+  ok(/api\.onStop\(/.test(src) && /mark\.replaceWith\(b\)/.test(src), 'stopping the shell puts the header buttons back');
+  const man = JSON.parse(fs.readFileSync(path.join(REPO, 'app/dravo.json'), 'utf8'));
+  const order = man.scripts.map((s) => s.src);
+  ok(order.includes('dravo-shell.js') && order.includes('dravo-references.js'), 'the shell and the references are on the page');
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  ok(!/slots\.add\('header'/.test(read('app/dravo-realistic.js')) && !/slots\.add\('header'/.test(read('app/dravo-bim.js')), 'Realistik and BIM have no header buttons (the view switch has them)');
+}
+
+section('one loader: the Dravo mark, on every wait');
+{
+  const L = await imp('app/dravo/loader.js');
+  ok(typeof L.busy === 'function' && typeof L.ripple === 'function', 'the loader offers busy() and ripple()');
+  const css = fs.readFileSync(path.join(REPO, 'app/dravo/loader.js'), 'utf8'), embed = fs.readFileSync(path.join(REPO, 'app/dravo-cad-embed.css'), 'utf8');
+  const gem = 'polygon(22% 12%, 78% 12%, 100% 38%, 50% 88%, 0% 38%)';
+  ok(css.includes(gem) && embed.includes(gem), 'the shapes behind the mark have its outline, in the app and in Dravo CAD');
+  ok(!/3DGEN-logo|tdg-logo\.svg/.test(css), 'no 3DGEN logo in it');
+  const k = read('app/dravo/kernel.js');
+  ok(/'cc-busy'/.test(k) && /busy/.test(k), 'the core says when it waits (cc-busy), the kernel shows the loader');
+  for (const p of ['app/file-open-ui.js', 'app/import-ui.js']) ok(read(p).includes("'cc-busy'"), p + ' says when it waits');
+  function read(p) { return fs.readFileSync(path.join(REPO, p), 'utf8'); }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

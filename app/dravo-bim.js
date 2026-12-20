@@ -118,7 +118,7 @@ function activateBim(dv) {
   btn.dataset.bimToggle = '1';
   btn.title = 'Dravo BIM: eskizdən memarlıq, konstruksiya, IFC, çertyojlar və smeta';
   btn.innerHTML = '<i class="ti ti-building"></i><span>BIM</span>';
-  dv.onStop(dv.slots.header.add(btn, 30));
+  // the way in is the view switch's BIM button (dravo-bim-studio.js); the header keeps only app-wide controls
 
   // ---- the panel ----
   const panel = document.createElement('aside');
@@ -187,7 +187,12 @@ function activateBim(dv) {
   dv.onStop(() => panel.remove());
   const $ = (s) => panel.querySelector(s);
   const status = $('[data-bim-status]');
-  const say = (text, kind = '') => { status.textContent = dravoName(text); status.dataset.kind = kind; };   // the engine's errors too
+  let wait = null;   // the Dravo loader over the 3D view while the panel works (busy() below)
+  const say = (text, kind = '') => {   // the engine's errors too
+    status.textContent = dravoName(text);
+    status.dataset.kind = kind;
+    if (kind === 'busy') wait?.label(dravoName(text));
+  };
 
   // ---- options ----
   for (const el of panel.querySelectorAll('[data-opt]')) {
@@ -297,8 +302,9 @@ function activateBim(dv) {
     if (state.busy) { if (rethrow) throw new Error('BIM paneli başqa işlə məşğuldur, bir az sonra yenidən cəhd edin.'); return; }
     state.busy = true;
     panel.classList.add('is-busy');
+    wait = dv.busy(dravoName(label), { scope: dv.mc.view?.gl?.parentElement || null });
     say(label, 'busy');
-    try { return await fn(); } catch (e) { say(e.message || String(e), 'err'); if (rethrow) throw e; } finally { state.busy = false; panel.classList.remove('is-busy'); checkUp(); }
+    try { return await fn(); } catch (e) { say(e.message || String(e), 'err'); if (rethrow) throw e; } finally { state.busy = false; panel.classList.remove('is-busy'); wait?.done(); wait = null; checkUp(); }
   }
 
   /** Auto-house: room plans inside the sketch's footprint (variants, kept by the BIM engine until one is built). */

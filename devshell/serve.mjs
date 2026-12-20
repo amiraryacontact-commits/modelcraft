@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import net from 'node:net';
-import { AI_LIMITS, aiConfig, buildRequest, callClaude, cleanConversation, cleanTools, replyFor, systemWith } from './ai-gateway.mjs';
+import { AI_LIMITS, aiConfig, buildRequest, callClaude, cleanConversation, cleanRefs, cleanTools, replyFor, systemWith } from './ai-gateway.mjs';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +77,9 @@ export function mapUrl(pathname) {
   }
   if ((m = pathname.match(/^\/assets\/dravo-rt\/(.*)$/))) {
     return { file: inside(path.join(VENDOR, 'dravo-rt'), m[1]) };
+  }
+  if ((m = pathname.match(/^\/assets\/dravo-ui\/(.*)$/))) {   // the icon fonts and Inter (devshell/dravo-ui.json): no CDN
+    return { file: inside(path.join(VENDOR, 'dravo-ui'), m[1]) };
   }
   if ((m = pathname.match(/^\/assets\/dravo-pbr\/(.*)$/))) {
     return DRAVO_PBR_DIR ? { file: inside(DRAVO_PBR_DIR, m[1]) } : null;
@@ -142,7 +145,7 @@ export function dravoTags(root = '/', build = `/assets/apps/${SLUG}/dev/`) {
   const imports = {};
   for (const [k, v] of Object.entries(d.imports || {})) imports[k] = root + String(v).replace(/^\/+/, '');
   return {
-    externalCss: (d.externalCss || []).map((u) => `<link rel="stylesheet" href="${attr(u)}">`).join('\n  '),
+    vendorCss: (d.vendorCss || []).map((u) => `<link rel="stylesheet" href="${attr(u)}">`).join('\n  '),
     css: (d.css || []).map((c) => `<link rel="stylesheet" href="${attr(build + c)}">`).join('\n  '),
     scripts: (d.scripts || []).map((s) => (s.defer ? `<script defer src="${attr(build + s.src)}"></script>` : `<script type="module" src="${attr(build + s.src)}"></script>`)).join('\n  '),
     imports,
@@ -151,7 +154,7 @@ export function dravoTags(root = '/', build = `/assets/apps/${SLUG}/dev/`) {
 
 /** The pre-rendered page with the Dravo layer put in at its markers and its import-map entries merged in. */
 export function withDravo(html, tags = dravoTags()) {
-  html = html.replace('<!-- dravo:external-css -->', () => tags.externalCss)
+  html = html.replace('<!-- dravo:vendor-css -->', () => tags.vendorCss)
     .replace('<!-- dravo:css -->', () => tags.css)
     .replace('<!-- dravo:scripts -->', () => tags.scripts);
   return html.replace(/(<script type="importmap">)([^<]*)(<\/script>)/, (tag, open, data, close) => {
@@ -218,9 +221,9 @@ GENERAL RULES:
 4. Your tools come from the parts of the app that are switched on; the sections below describe them. Use only the tools you are given.`;
 
 /** The Anthropic key: ANTHROPIC_API_KEY, else the first sk-ant-… (or first line) of the file DRAVO_API_KEY_FILE names. */
-function readClaudeApiKey() {
-  if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY.trim();
-  const p = process.env.DRAVO_API_KEY_FILE;
+function readClaudeApiKey(env = process.env) {
+  if (env.ANTHROPIC_API_KEY) return env.ANTHROPIC_API_KEY.trim();
+  const p = env.DRAVO_API_KEY_FILE;
   if (!p) return '';
   try {
     const raw = fs.readFileSync(p, 'utf8').trim();
@@ -264,6 +267,34 @@ export function guardRefusal(req, { what = 'This', json = false, origin = 'alway
 }
 
 function aiRefusal(req) { return guardRefusal(req, { what: 'AI', json: true }); }
+
+/** How many entries a folder has (its manifest.json's list when there is one), or null when it is not set or not there. */
+function folderCount(dir) {
+  if (!dir) return null;
+  try {
+    const man = path.join(dir, 'manifest.json');
+    if (fs.existsSync(man)) { const j = JSON.parse(fs.readFileSync(man, 'utf8')); const list = Array.isArray(j) ? j : j.materials || j.items || j.skies || []; if (list.length) return list.length; }
+    return fs.readdirSync(dir).filter((n) => !n.startsWith('.')).length;
+  } catch { return null; }
+}
+
+/**
+ * What Dravo's settings show (GET /api/dravo/status): whether each part is set up, never a key or a key file's content.
+ * The AI's model and limits, the BIM engine (up, starts by itself), Realistic's folders and the vendored files.
+ */
+export async function dravoStatus(env = process.env) {
+  const cfg = aiConfig(env);
+  const keyFrom = env.ANTHROPIC_API_KEY ? 'env' : env.DRAVO_API_KEY_FILE ? (fs.existsSync(env.DRAVO_API_KEY_FILE) ? 'file' : 'file-missing') : 'none';
+  return {
+    ai: { key: keyFrom !== 'none' && keyFrom !== 'file-missing' && !!readClaudeApiKey(env), keyFrom, model: cfg.model, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs, retries: cfg.retries, fallbacks: cfg.fallbacks, lan: env.DRAVO_AI_ALLOW_LAN === '1' },
+    bim: { set: !!BIM_DIR, url: BIM_URL.origin, up: await bimUp(), autostart: !!BIM_DIR },
+    realistic: { pbr: folderCount(DRAVO_PBR_DIR), hdri: folderCount(DRAVO_HDRI_DIR), pbrSet: !!DRAVO_PBR_DIR, hdriSet: !!DRAVO_HDRI_DIR },
+    offline: {
+      rt: fs.existsSync(path.join(VENDOR, 'dravo-rt', 'three', 'build', 'three.module.js')),
+      ui: fs.existsSync(path.join(VENDOR, 'dravo-ui', 'tabler-icons', 'tabler-icons.min.css')),
+    },
+  };
+}
 
 /** The conversation as Claude takes it: user/assistant turns only, at most 60, content a string or an array of blocks. */
 
@@ -482,6 +513,13 @@ export function start(opts = {}) {
       res.end('');
       return;
     }
+    if (u.pathname === '/api/dravo/status') {
+      const refused = guardRefusal(req, { what: 'Dravo status' });
+      req.resume();
+      res.writeHead(refused ? 403 : req.method === 'GET' ? 200 : 405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(refused ? { error: refused } : req.method === 'GET' ? await dravoStatus() : { error: 'GET only' }));
+      return;
+    }
     if (u.pathname.startsWith('/api/bim/')) { await proxyBim(req, res, u); return; }
     const cadRest = cadTarget(req, u);
     if (cadRest !== null) { await proxyCad(req, res, u, cadRest); return; }
@@ -514,7 +552,7 @@ export function start(opts = {}) {
           ];
         }
         const cfg = aiConfig();
-        const request = buildRequest({ system: systemWith(DRAVO_AI_BASE, body.system), tools: cleanTools(body.tools), messages, scene: body.scene || body.context || null, cfg });
+        const request = buildRequest({ system: systemWith(DRAVO_AI_BASE, body.system), tools: cleanTools(body.tools), messages, scene: body.scene || body.context || null, refs: cleanRefs(body.refs), cfg });
         const msg = await callClaude(request, { apiKey, cfg, log: (s) => console.warn(s) });
         const reply = replyFor(msg);
         const u2 = reply.usage;
@@ -573,6 +611,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   await start(o);
   console.log(`${META.app.name} dev shell: http://${o.host}:${o.port}/  (Ctrl+C to stop)`);
   // Dravo Realistic's libraries are not in git: say so at once instead of a page full of 404s
+  if (!fs.existsSync(path.join(VENDOR, 'dravo-ui', 'tabler-icons', 'tabler-icons.min.css'))) {
+    console.warn('Dravo: devshell/vendor/dravo-ui is missing: run  node devshell/fetch-dravo-rt.mjs  (the icons and the Inter font come from there)');
+  }
   if (!fs.existsSync(path.join(VENDOR, 'dravo-rt', 'three', 'build', 'three.module.js'))) {
     console.warn('Dravo: devshell/vendor/dravo-rt is missing: run  node devshell/fetch-dravo-rt.mjs  (the app imports three from there)');
   }

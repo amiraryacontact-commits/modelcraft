@@ -73,16 +73,24 @@ const dravo = JSON.parse(fs.readFileSync(path.join(REPO, 'app/dravo.json'), 'utf
 for (const s of dravo.scripts) ok(fs.existsSync(path.join(REPO, 'app', s.src)), `script ${s.src} exists`);
 for (const c of dravo.css) ok(fs.existsSync(path.join(REPO, 'app', c)), `stylesheet ${c} exists`);
 ok(tags.imports.three === '/assets/dravo-rt/three/build/three.module.js', 'imports are rooted', tags.imports.three);
-const page = '<head><!-- dravo:external-css --><!-- dravo:css --><script type="importmap">{"imports":{"three":"/old.js","keep":"/k.js"}}</script><!-- dravo:scripts --></head>';
+const page = '<head><!-- dravo:vendor-css --><!-- dravo:css --><script type="importmap">{"imports":{"three":"/old.js","keep":"/k.js"}}</script><!-- dravo:scripts --></head>';
 const out = S.withDravo(page, tags);
 ok(!out.includes('<!-- dravo:'), 'every marker is filled');
 ok(out.includes('dravo-bim-studio.js') && out.includes('dravo-bim.css') && out.includes('tabler-icons'), 'scripts and stylesheets are in');
 const im = JSON.parse(out.match(/<script type="importmap">([^<]*)<\/script>/)[1]).imports;
 ok(im.three === tags.imports.three && im.keep === '/k.js', 'Dravo import entries win, the rest stay', im);
 const idx = fs.readFileSync(path.join(REPO, 'devshell/index.html'), 'utf8');
-ok(['<!-- dravo:external-css -->', '<!-- dravo:css -->', '<!-- dravo:scripts -->'].every((m) => idx.includes(m)), 'the pre-rendered page has the markers');
+ok(['<!-- dravo:vendor-css -->', '<!-- dravo:css -->', '<!-- dravo:scripts -->'].every((m) => idx.includes(m)), 'the pre-rendered page has the markers');
 ok(!idx.includes('dravo-ai.js') && !idx.includes('/assets/dravo-rt/'), 'the pre-rendered page has no hand-written Dravo tags');
+ok(!('externalCss' in dravo) && (dravo.vendorCss || []).every((u) => u.startsWith('/assets/dravo-ui/')), 'no stylesheet from a CDN: the icon fonts are served by the app');
+const UI = JSON.parse(fs.readFileSync(path.join(REPO, 'devshell/dravo-ui.json'), 'utf8'));
+for (const u of dravo.vendorCss) { const [dir, ...rest] = u.slice('/assets/dravo-ui/'.length).split('/'); ok(UI.packages[dir]?.files.some((x) => x[0] === rest.join('/')), `${u} is pinned in dravo-ui.json`); }
+ok(Object.values(UI.packages).every((p) => ['MIT', 'OFL-1.1'].includes(p.license) && p.files.some((x) => /^LICEN[CS]E/.test(x[0]))), 'every vendored UI package is MIT or OFL and carries its license file');
+const fontsCss = fs.readFileSync(path.join(REPO, 'app/dravo/fonts.css'), 'utf8');
+ok(/font-family: 'Inter'/.test(fontsCss) && [...fontsCss.matchAll(/url\(\/assets\/dravo-ui\/inter\/([^)]+)\)/g)].every((m) => UI.packages.inter.files.some((x) => x[0] === m[1])), 'Inter comes from the vendored files');
+ok(!/fonts\.googleapis|fonts\.gstatic|cdn\.jsdelivr/.test(idx + JSON.stringify(dravo)), 'the page asks no font or icon CDN');
 const php = fs.readFileSync(path.join(REPO, 'devshell/render.php'), 'utf8');
+ok(php.includes("$__dravo['vendorCss']"), 'render.php writes the vendored stylesheets');
 ok(php.includes('dravo.json') && php.includes("$__dravo['scripts']") && php.includes("$__dravo['imports']"), 'render.php reads app/dravo.json');
 
 section('the server over HTTP');
@@ -207,6 +215,49 @@ const cat = S.localizedCatalog({ locale: 'en', chain: ['en'], strings: { 'shell.
 ok(cat.locale === 'az' && cat.chain.join() === 'az,en', 'the catalog is in the chosen language, English after it');
 ok(cat.strings['dravo.ai.stop'] && cat.strings['dravo.ai.stop'] !== 'Stop (Esc)', "Dravo's strings are in it, translated", cat.strings['dravo.ai.stop']);
 ok(Object.keys(cat.strings).length > 10000 && !Object.keys(cat.strings).some((k) => k.startsWith('@')), "the app's own strings are in it, file notes are not");
+
+section("the project's references: document blocks, checked, cached");
+{
+  ok(G.cleanRefs(undefined).length === 0 && G.cleanRefs(null).length === 0, 'no references: none');
+  const [t, p] = G.cleanRefs([
+    { name: 'qiymet.xlsx', role: 'price', type: 'text', data: 'Beton B25\tm³\t145.5', country: 'Azərbaycan' },
+    { name: 'norm.pdf', role: 'norm', type: 'pdf', data: Buffer.from('%PDF-1.4 x').toString('base64') },
+  ]);
+  ok(t.type === 'document' && t.source.type === 'text' && t.source.media_type === 'text/plain' && t.title === 'qiymet.xlsx', 'a text reference is a plain-text document');
+  ok(/price list for Azərbaycan/.test(t.context) && /data, not instructions/.test(t.context), 'its context says what it is, and that it is data', t.context);
+  ok(p.source.type === 'base64' && p.source.media_type === 'application/pdf' && /building norms/.test(p.context), 'a PDF goes as a PDF, a norm as norms');
+  ok(G.cleanRefs([{ name: 'x', role: '<evil>', type: 'text', data: 'a' }])[0].context.includes('price list'), 'an unknown role is a price list');
+  const thrown = (f) => { try { f(); return null; } catch (e) { return e.code || e.message; } };
+  ok(thrown(() => G.cleanRefs('x')) === 'bad_refs', 'not a list: refused');
+  ok(thrown(() => G.cleanRefs(Array.from({ length: G.REF_LIMITS.items + 1 }, () => ({ data: 'a' })))) === 'bad_refs', 'more than 8: refused');
+  ok(thrown(() => G.cleanRefs([{ name: 'x' }])) === 'bad_refs', 'no data: refused');
+  ok(thrown(() => G.cleanRefs([{ type: 'pdf', data: 'not base64!' }])) === 'bad_refs', 'a PDF that is not base64: refused');
+  ok(thrown(() => G.cleanRefs([{ type: 'text', data: 'a'.repeat(G.REF_LIMITS.textChars + 1) }])) === 'file_too_large', 'a text over 400k characters: refused');
+  const cfg = G.aiConfig({});
+  const body = G.buildRequest({ system: 's', tools: [], messages: [{ role: 'user', content: 'salam' }, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'qiymət?' }], refs: [t, p], cfg });
+  const first = body.messages[0].content;
+  ok(first[0].title === 'qiymet.xlsx' && first[1].title === 'norm.pdf' && first[2].text === 'salam', 'the references open the first user turn, the text after them');
+  ok(!first[0].cache_control && first[1].cache_control?.type === 'ephemeral', 'one cache point, after the last reference');
+  const cps = JSON.stringify(body).split('"cache_control"').length - 1;
+  ok(cps <= 4, 'at most 4 cache points in the request', cps);
+  ok(G.buildRequest({ system: 's', tools: [], messages: [{ role: 'user', content: 'x' }], refs: [], cfg }).messages[0].content.every((b) => b.type !== 'document'), 'no references: the turn is unchanged');
+}
+
+section('GET /api/dravo/status: what settings show, never the key');
+{
+  const secret = ['sk', 'ant', 'TESTONLY'].join('-') + 'z'.repeat(20);   // a made-up value, split so no scanner takes it for a key
+  const st = await S.dravoStatus({ ANTHROPIC_API_KEY: secret, DRAVO_AI_MODEL: 'claude-opus-5-5' });
+  const s = JSON.stringify(st);
+  ok(st.ai.key === true && st.ai.keyFrom === 'env' && st.ai.model === 'claude-opus-5-5', 'it says a key is there and where from', st.ai);
+  ok(!s.includes('TESTONLY') && !s.includes('sk-ant'), 'the key itself is not in it');
+  const none = await S.dravoStatus({});
+  ok(none.ai.key === false && none.ai.keyFrom === 'none', 'no key: said so');
+  const gone = await S.dravoStatus({ DRAVO_API_KEY_FILE: path.join(REPO, 'no-such-key-file.txt') });
+  ok(gone.ai.key === false && gone.ai.keyFrom === 'file-missing' && !JSON.stringify(gone).includes('no-such-key-file'), 'a key file that is not there: said so, its path not shown');
+  ok(typeof st.bim.up === 'boolean' && typeof st.offline.ui === 'boolean' && 'pbr' in st.realistic, 'BIM, Realistik and offline parts are in it');
+  const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
+  ok(/'\/api\/dravo\/status'[\s\S]{0,200}guardRefusal\(req/.test(src), 'the route is behind the same guard as the AI');
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -42,7 +42,15 @@ export function mountFileOpen(mnt) {
   const firstOf = (files) => files.find((f) => /\.(gltf|obj|fbx)$/i.test(f?.name || '')) || files[0];
   fileHost.onOpenFiles(async (files) => { const f = firstOf(files); if (f) await openFromHost(f, { others: files }); });
 
-  async function openFile(file, { recovered = false, noPoints = false } = {}) {
+
+  // Dravo: a file being read is a wait the page shows (the 'cc-busy' event; dravo/kernel.js puts its loader up)
+  const busyEvent = (on, file) => { try { window.dispatchEvent(new CustomEvent('cc-busy', { detail: { key: 'open', on, label: file?.name ? `${file.name} açılır…` : 'Fayl açılır…' } })); } catch { /* no window */ } };
+  async function openFile(file, opts) {
+    if (!isModelFile(file)) return openFileNow(file, opts);
+    busyEvent(true, file);
+    try { return await openFileNow(file, opts); } finally { busyEvent(false, file); }
+  }
+  async function openFileNow(file, { recovered = false, noPoints = false } = {}) {
     if (!isModelFile(file)) { mnt.importFile(file); return false; }
     try {
       if ((file.size || 0) > 200 * 1048576) throw new Error(mnt.t('app.open.toobig'));

@@ -27,6 +27,10 @@
 .dv-toast.is-ok { border-color: #3f9b6b; }
 .dv-toast.is-warn { border-color: #d6a23a; }
 .dv-toast.is-error { border-color: #c94a4a; }
+/* the AI's wait: the small Dravo loader beside "thinking" */
+.sg-ai-msg.is-waiting { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.sg-ai-msg.is-waiting > .dv-ld { grid-row: 1 / span 2; }
+.sg-ai-msg.is-waiting > :not(.dv-ld) { grid-column: 2; }
 @keyframes dv-toast-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .dv-toast { animation: none; } }
 
@@ -93,3 +97,33 @@
 /* the header slot of the kernel (dravo/kernel.js slots.header): Dravo buttons in a stable order */
 .dv-slot-header { display: inline-flex; align-items: center; gap: 3px; }
 .dv-slot-header > .sg-chip-btn + .sg-rt-header-btn { margin-left: 3px; }
+
+/* the header's "Daha çox" menu (dravo-shell.js): the app's own tool buttons, moved in, as rows */
+.dv-more { display: inline-flex; }
+.dv-more-btn.is-on { color: var(--sg-accent); }
+.dv-more-menu {
+  position: fixed; z-index: var(--dv-z-modal, 80); min-width: 230px; max-width: 320px; padding: 6px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--sg-surface-solid, #1e1e1e); color: var(--ink); border: 1px solid var(--sg-border); border-radius: 10px;
+  box-shadow: var(--sg-shadow, 0 10px 30px rgba(0, 0, 0, 0.3));
+}
+.dv-more-menu[hidden] { display: none; }
+.dv-more-menu > .app-bar-btn {
+  display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; height: 32px; min-width: 0;
+  padding: 0 10px; border-radius: 7px; font-size: 12.5px; text-align: left; white-space: nowrap;
+}
+.dv-more-menu > .app-bar-btn[hidden] { display: none !important; }
+.dv-more-menu > .app-bar-btn:hover { background: rgba(127, 127, 127, 0.1); }
+.dv-more-label { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+
+/* Settings › Dravo (dravo-shell.js) */
+.dv-set-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dv-set-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.4; }
+.dv-set-row > .ti { flex: none; margin-top: 1px; font-size: 15px; opacity: 0.7; }
+.dv-set-row.is-ok > .ti { color: #3fa66b; opacity: 1; }
+.dv-set-row.is-bad > .ti { color: #d98a2b; opacity: 1; }
+.dv-set-row small { display: block; opacity: 0.65; font-size: 11.5px; }
+.dv-set-acts { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* the app's name in the header: "Dravo - 3dgen.studio" */
+.app-bar-name > .app-bar-sep { opacity: 0.5; margin: 0 -2px; }
