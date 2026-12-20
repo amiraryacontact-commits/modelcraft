@@ -280,7 +280,11 @@
   const origText = new WeakMap();
   const origAttrs = new WeakMap();
 
+  // The page's language is the server's choice (?lang=, cookie cc_lang; serve.mjs pageLocale): this translator only
+  // covers English text the page printed before the catalog (app strings already come in that language).
   function getSavedLang() {
+    const page = String(document.documentElement.getAttribute('lang') || '').split('-')[0];
+    if (LANGS.some((l) => l.code === page)) return page;
     try {
       const saved = localStorage.getItem('dravo-lang');
       if (saved && LANGS.some((l) => l.code === saved)) return saved;
@@ -398,7 +402,13 @@
       sel.appendChild(opt);
     }
     sel.value = currentLang;
-    sel.addEventListener('change', () => applyLanguage(sel.value));
+    sel.addEventListener('change', () => {
+      // one language system: the choice goes to the server (cookie cc_lang) and the page loads again in it
+      const code = sel.value;
+      try { localStorage.setItem('dravo-lang', code); } catch {}
+      document.cookie = 'cc_lang=' + encodeURIComponent(code) + '; path=/; SameSite=Lax; max-age=31536000';
+      location.reload();
+    });
     controls.prepend(sel);
   }
 

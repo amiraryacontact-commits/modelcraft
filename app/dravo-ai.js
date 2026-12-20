@@ -1,4 +1,11 @@
-/* Dravo AI — Agentic Claude-powered 3D CAD Copilot & Live Geometry Executor */
+/* Dravo AI — Agentic Claude-powered 3D CAD Copilot & Live Geometry Executor.
+ * Three kernel features (app/dravo/kernel.js): "ai-model" and "ai-bim" register the tools the AI may use, "ai-chat" is the
+ * panel. One request is one undo step; the conversation is kept with the project; files can be attached. */
+import { dravo } from './dravo/kernel.js';
+import { foldSteps } from './addon-tools-mc.js';
+import { MODEL_PROMPT, MODEL_TOOLS } from './dravo/ai/model-tools.js';
+import { BIM_PROMPT, bimToolSchemas } from './dravo/ai/bim-tools.js';
+import { ACCEPT, ATTACH_LIMITS, toBlock, turnForSaving, userTurn } from './dravo/ai/attachments.js';
 import {
   addEdge,
   addPolygon,
@@ -780,197 +787,339 @@ function executeTool(mc, name, input = {}) {
   }
 }
 
-function initDravoAi() {
-  const mc = window.modelcraft;
-  const main = document.querySelector('main.mc');
-  if (!mc || !main || main.querySelector('.sg-ai-drawer')) {
-    if (!mc || !main) setTimeout(initDravoAi, 150);
-    return;
-  }
+// ---- the AI's tools, owned by the features that run them (the kernel sends the active ones; the server only checks them) ----
+const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'bim_status', 'bim_read_sketch']);
 
-  const drawer = document.createElement('div');
-  drawer.className = 'sg-ai-drawer';
-  drawer.hidden = true;
-  drawer.setAttribute('role', 'dialog');
-  drawer.setAttribute('aria-label', 'Dravo AI Command Assistant');
-  drawer.innerHTML = `
-    <div class="sg-ai-head">
-      <div class="sg-ai-head-title">
-        <i class="ti ti-sparkles" aria-hidden="true"></i>
-        <span>Dravo AI</span>
-        <span class="sg-ai-model-tag">Claude Agent</span>
-      </div>
-      <button type="button" class="sg-fm-close" data-ai-close title="Close (Esc)">
-        <i class="ti ti-x" aria-hidden="true"></i>
-      </button>
-    </div>
-    <div class="sg-ai-messages" data-ai-msgs>
-      <div class="sg-ai-msg is-bot">
-        Salam! Mən <strong>Dravo AI</strong> (Agent). 3D modellər yarada və seçilmiş üzlər üzərində <strong>offset, push/pull, move, rotate, scale, array, mirror, paint</strong> kimi əməliyyatları birbaşa icra edə bilərəm.
-      </div>
-    </div>
-    <div class="sg-ai-chips">
-      <button type="button" data-ai-chip="Seçili üzü 30 mm içəri offset et">Offset 30mm</button>
-      <button type="button" data-ai-chip="Seçili üzü 30 mm offset et və daxili üzü 150 mm çökdür">Offset + Çökdür</button>
-      <button type="button" data-ai-chip="5000mm x 4000mm x 2900mm otaq yarat">Otaq yarat</button>
-      <button type="button" data-ai-chip="1800mm x 900mm x 750mm modern masa yarat">Modern masa</button>
-    </div>
-    <form class="sg-ai-form" data-ai-form>
-      <input type="text" data-ai-input placeholder="Əmr yazın (məs: seçili üzü 30 mm offset et)..." autocomplete="off" />
-      <button type="submit" class="sg-fm-primary" data-ai-send>
-        <i class="ti ti-send" aria-hidden="true"></i>
-      </button>
-    </form>
-  `;
-  main.appendChild(drawer);
-
-  const msgsEl = drawer.querySelector('[data-ai-msgs]');
-  const formEl = drawer.querySelector('[data-ai-form]');
-  const inputEl = drawer.querySelector('[data-ai-input]');
-  const sendBtn = drawer.querySelector('[data-ai-send]');
-  const history = [];
-  let busy = false;
-
-  const appendMsg = (text, role, meta = '') => {
-    const d = document.createElement('div');
-    d.className = `sg-ai-msg ${role === 'user' ? 'is-user' : 'is-bot'}`;
-    d.textContent = text;
-    if (meta) {
-      const m = document.createElement('div');
-      m.className = 'sg-ai-meta';
-      m.textContent = meta;
-      d.appendChild(m);
+dravo.feature({
+  id: 'ai-model',
+  activate(api) {
+    const off = [api.ai.prompt.add(MODEL_PROMPT, 10)];
+    for (const s of MODEL_TOOLS) {
+      off.push(api.ai.tools.register({
+        ...s,
+        group: READ_TOOLS.has(s.name) ? 'read' : 'edit',
+        label: () => api.t(`dravo.ai.tool.${s.name}`, {}, s.name.replace(/_/g, ' ')),
+        run: (input) => executeTool(api.mc, s.name, input || {}),
+      }));
     }
-    msgsEl.appendChild(d);
-    msgsEl.scrollTop = msgsEl.scrollHeight;
-    return d;
-  };
+    return () => off.forEach((f) => f());
+  },
+});
 
-  const setOpen = (open) => {
-    drawer.hidden = !open;
-    const btn = document.querySelector('[data-dravo-ai-toggle]');
-    if (btn) btn.classList.toggle('is-open', open);
-    if (open) setTimeout(() => inputEl.focus(), 30);
-    else mc.ui?.over?.focus({ preventScroll: true });
-  };
+dravo.feature({
+  id: 'ai-bim',
+  activate(api) {
+    const off = [api.ai.prompt.add(BIM_PROMPT, 20)];
+    for (const s of bimToolSchemas()) {
+      off.push(api.ai.tools.register({
+        ...s,
+        group: READ_TOOLS.has(s.name) ? 'read' : 'project',
+        label: () => api.t(`dravo.ai.tool.${s.name}`, {}, SYSTEM_TOOL_LABELS[s.name] || s.name),
+        run: (input) => runSystemTool(s.name, input || {}),
+      }));
+    }
+    return () => off.forEach((f) => f());
+  },
+});
 
-  window.addEventListener('dravo-toggle-ai', () => setOpen(drawer.hidden));
-  window.addEventListener('dravo-close-ai', () => setOpen(false));
-  drawer.querySelector('[data-ai-close]').addEventListener('click', () => setOpen(false));
+// ---- the chat ----
+const CHAT_KEEP = 200;       // messages kept with the project
+const SEND_KEEP = 12;        // earlier messages sent with a new request
+const MAX_TURNS = 24;        // a whole project (sketch, BIM, the architect, sheets, cost, package, render) takes many steps
+const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
+const fmtBytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
-  async function sendPrompt(promptText) {
-    const prompt = String(promptText || '').trim();
-    if (!prompt || busy) return;
-    busy = true;
-    sendBtn.disabled = true;
-    inputEl.value = '';
-    appendMsg(prompt, 'user');
-    const thinking = appendMsg('Claude düşünür…', 'bot');
+dravo.feature({
+  id: 'ai-chat',
+  activate(api) {
+    const mc = api.mc;
+    const main = document.querySelector('main.mc');
+    const T = (k, vars, fb) => api.t(`dravo.ai.${k}`, vars, fb);
 
-    try {
-      const turnMessages = [
-        ...history.slice(-10),
-        { role: 'user', content: prompt },
-      ];
-      const executedTools = [];
-      let finalReply = '';
-      const MAX_TURNS = 24;   // a whole project (sketch, BIM, the architect, sheets, cost, package, render) takes many steps
-      let stop = '', refusal = null, unfinished = false;
+    const drawer = document.createElement('div');
+    drawer.className = 'sg-ai-drawer';
+    drawer.hidden = true;
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-label', 'Dravo AI');
+    drawer.innerHTML = `
+      <div class="sg-ai-head">
+        <div class="sg-ai-head-title">
+          <i class="ti ti-sparkles" aria-hidden="true"></i>
+          <span>Dravo AI</span>
+          <span class="sg-ai-model-tag">Claude</span>
+        </div>
+        <div class="sg-ai-head-actions">
+          <button type="button" class="sg-fm-close" data-ai-clear><i class="ti ti-trash" aria-hidden="true"></i></button>
+          <button type="button" class="sg-fm-close" data-ai-close><i class="ti ti-x" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="sg-ai-messages" data-ai-msgs aria-live="polite"></div>
+      <div class="sg-ai-chips" data-ai-chips></div>
+      <div class="sg-ai-files" data-ai-files hidden></div>
+      <form class="sg-ai-form" data-ai-form>
+        <button type="button" class="sg-ai-attach" data-ai-attach><i class="ti ti-paperclip" aria-hidden="true"></i></button>
+        <input type="file" data-ai-file multiple hidden accept="${ACCEPT}" />
+        <input type="text" data-ai-input autocomplete="off" />
+        <button type="submit" class="sg-fm-primary" data-ai-send><i class="ti ti-send" aria-hidden="true"></i></button>
+        <button type="button" class="sg-ai-stop" data-ai-stop hidden><i class="ti ti-player-stop-filled" aria-hidden="true"></i></button>
+      </form>
+      <div class="sg-ai-drop" data-ai-drop hidden></div>`;
+    main.appendChild(drawer);
+
+    const $ = (sel) => drawer.querySelector(sel);
+    const msgsEl = $('[data-ai-msgs]'), formEl = $('[data-ai-form]'), inputEl = $('[data-ai-input]');
+    const sendBtn = $('[data-ai-send]'), stopBtn = $('[data-ai-stop]'), fileEl = $('[data-ai-file]'), filesEl = $('[data-ai-files]');
+    $('[data-ai-close]').title = T('close', {}, 'Close (Esc)');
+    $('[data-ai-clear]').title = T('clear', {}, 'New conversation');
+    $('[data-ai-attach]').title = T('attach', {}, 'Attach files: image, PDF, text');
+    stopBtn.title = T('stop', {}, 'Stop');
+    inputEl.placeholder = T('placeholder', {}, 'Ask, or describe what to build…');
+    $('[data-ai-drop]').textContent = T('drop', {}, 'Drop files here');
+    for (const [k, fb] of [['chip.offset', 'Offset the selected face 30 mm'], ['chip.room', 'Make a 5 x 4 x 2.9 m room'], ['chip.house', 'Two-storey house 12 x 10 m, 3 bedrooms, with drawings and estimate'], ['chip.plan', 'Model this plan']]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = T(k + '.label', {}, fb);
+      b.dataset.prompt = T(k, {}, fb);
+      b.addEventListener('click', () => sendPrompt(b.dataset.prompt));
+      $('[data-ai-chips]').appendChild(b);
+    }
+
+    // ---- the conversation: shown, sent, and kept with the project (model.ext["ai-chat"], outside undo) ----
+    let log = [];        // [{ role, text, meta?, files?, at }]  what the project keeps
+    let wire = [];       // the API's messages for the next request (files included while this page is open)
+    let pending = [];    // files waiting for the next prompt
+    let run = null;      // { ctrl } while a request runs
+
+    const bubble = (role, text, meta = '', files = []) => {
+      const d = document.createElement('div');
+      d.className = `sg-ai-msg ${role === 'user' ? 'is-user' : 'is-bot'}`;
+      if (files.length) {
+        const fl = document.createElement('div');
+        fl.className = 'sg-ai-msg-files';
+        for (const f of files) {
+          const c = document.createElement('span');
+          c.innerHTML = `<i class="ti ${f.kind === 'image' ? 'ti-photo' : f.kind === 'pdf' ? 'ti-file-type-pdf' : 'ti-file-text'}" aria-hidden="true"></i>`;
+          c.append(' ' + f.name);
+          fl.appendChild(c);
+        }
+        d.appendChild(fl);
+      }
+      const body = document.createElement('div');
+      body.className = 'sg-ai-msg-text';
+      body.textContent = text;
+      d.appendChild(body);
+      if (meta) {
+        const m = document.createElement('div');
+        m.className = 'sg-ai-meta';
+        m.textContent = meta;
+        d.appendChild(m);
+      }
+      msgsEl.appendChild(d);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+      return d;
+    };
+    const greet = () => bubble('bot', T('hello', {}, 'Hi! I am Dravo AI. I model from your words, sketches and files, and I take a project from the first sketch to BIM, drawings, estimate and render. Every request is one undo step (Ctrl+Z).'));
+
+    const save = () => api.project.set(log.length ? { v: 1, messages: log.slice(-CHAT_KEEP) } : null);
+    const load = () => {
+      const kept = api.project.get();
+      log = Array.isArray(kept?.messages) ? kept.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string').slice(-CHAT_KEEP) : [];
+      wire = log.slice(-SEND_KEEP).map((m) => ({ role: m.role, content: m.text + (m.files?.length ? `\n[${m.files.map((f) => f.name).join(', ')}]` : '') }));
+      while (wire.length && wire[0].role !== 'user') wire.shift();
+      msgsEl.replaceChildren();
+      greet();
+      for (const m of log) bubble(m.role, m.text, m.meta || '', m.files || []);
+    };
+    load();
+    const offFresh = api.bus.on('project.fresh', () => { if (!run) load(); });
+
+    // ---- files ----
+    const showFiles = () => {
+      filesEl.replaceChildren();
+      filesEl.hidden = !pending.length;
+      pending.forEach((f, i) => {
+        const c = document.createElement('span');
+        c.className = 'sg-ai-file';
+        c.innerHTML = `<i class="ti ${f.kind === 'image' ? 'ti-photo' : f.kind === 'pdf' ? 'ti-file-type-pdf' : 'ti-file-text'}" aria-hidden="true"></i>`;
+        c.append(` ${f.name} · ${fmtBytes(f.bytes)} `);
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.title = T('file.remove', {}, 'Remove');
+        x.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+        x.addEventListener('click', () => { pending.splice(i, 1); showFiles(); });
+        c.appendChild(x);
+        filesEl.appendChild(c);
+      });
+    };
+    const addFiles = async (list) => {
+      for (const file of [...list]) {
+        if (pending.length >= ATTACH_LIMITS.files) { api.notify(T('file.too_many', { n: ATTACH_LIMITS.files }, 'At most {n} files at once'), { kind: 'warn' }); break; }
+        try { pending.push(await toBlock(file)); } catch (e) { api.notify(e.key ? T(e.key.replace(/^dravo\.ai\./, ''), e.vars, e.fallback) : `${file.name}: ${e.message}`, { kind: 'warn', ms: 6000 }); }
+      }
+      showFiles();
+      inputEl.focus();
+    };
+    $('[data-ai-attach]').addEventListener('click', () => fileEl.click());
+    fileEl.addEventListener('change', () => { addFiles(fileEl.files); fileEl.value = ''; });
+    const dropEl = $('[data-ai-drop]');
+    drawer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); dropEl.hidden = false; } });
+    drawer.addEventListener('dragleave', (e) => { if (!drawer.contains(e.relatedTarget)) dropEl.hidden = true; });
+    drawer.addEventListener('drop', (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); e.stopPropagation(); dropEl.hidden = true; addFiles(e.dataTransfer.files); });
+    inputEl.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (files.length) { e.preventDefault(); addFiles(files); }
+    });
+
+    // ---- open / close ----
+    const setOpen = (open) => {
+      drawer.hidden = !open;
+      document.querySelector('[data-dravo-ai-toggle]')?.classList.toggle('is-open', open);
+      if (open) setTimeout(() => inputEl.focus(), 30);
+      else mc.ui?.over?.focus({ preventScroll: true });
+    };
+    const onToggle = () => setOpen(drawer.hidden), onClose = () => setOpen(false);
+    window.addEventListener('dravo-toggle-ai', onToggle);
+    window.addEventListener('dravo-close-ai', onClose);
+    $('[data-ai-close]').addEventListener('click', onClose);
+    $('[data-ai-clear]').addEventListener('click', async () => {
+      if (run || !log.length) return;
+      if (!(await api.confirm(T('clear.ask', {}, 'Start a new conversation? The current one is removed from the project.'), { ok: T('clear.ok', {}, 'New conversation'), danger: true }))) return;
+      log = []; wire = []; save(); load();
+    });
+    const onKey = (e) => {
+      if (drawer.hidden || e.key !== 'Escape') return;
+      e.preventDefault();
+      if (run) run.ctrl.abort(); else setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    stopBtn.addEventListener('click', () => run?.ctrl.abort());
+
+    const setBusy = (on) => {
+      sendBtn.hidden = on; stopBtn.hidden = !on;
+      inputEl.disabled = on; $('[data-ai-attach]').disabled = on;
+      drawer.classList.toggle('is-busy', on);
+    };
+
+    // ---- one request: Claude's turns and the tools it asks for, until it is done, stopped or out of steps ----
+    async function sendPrompt(promptText) {
+      const prompt = String(promptText || '').trim();
+      const files = pending;
+      if ((!prompt && !files.length) || run) return;
+      pending = []; showFiles();
+      inputEl.value = '';
+      const text = prompt || T('files.only', {}, 'Look at these files.');
+      bubble('user', text, '', files);
+      log.push({ role: 'user', ...turnForSaving(text, files), at: Date.now() });
+
+      const ctrl = new AbortController();
+      run = { ctrl };
+      setBusy(true);
+      const live = bubble('bot', T('thinking', {}, 'Claude is thinking…'));
+      const stepsEl = document.createElement('ol');
+      stepsEl.className = 'sg-ai-steps';
+      live.appendChild(stepsEl);
+      const step = (label) => {
+        const li = document.createElement('li');
+        li.textContent = label;
+        li.className = 'is-running';
+        stepsEl.appendChild(li);
+        msgsEl.scrollTop = msgsEl.scrollHeight;
+        return (ok) => { li.className = ok ? 'is-ok' : 'is-error'; };
+      };
+
+      const model = mc.model, top = model.lastStep();   // everything this request changes becomes one undo step
+      const turn = [...wire.slice(-SEND_KEEP), userTurn(text, files.map((f) => ({ block: f.block })))];
+      while (turn[0]?.role !== 'user') turn.shift();
+      const done = [];
+      let reply = '', stop = '', refusal = null, unfinished = false, error = null;
       const tokens = { input: 0, output: 0, cached: 0 };
 
-      for (let step = 0; step < MAX_TURNS; step++) {
-        const res = await fetch('/api/ai/claude', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: turnMessages,
-            scene: { ...buildSceneContext(mc), bim: window.dravoBim?.ai?.brief?.() || null },
-          }),
-        });
-        let data;
-        try { data = await res.json(); } catch { throw new Error(`server cavabı oxunmadı (${res.status})`); }
-        if (!res.ok || data.error) {
-          const err = new Error(data.error || res.statusText);
-          err.partial = executedTools.length > 0;
-          throw err;
-        }
-
-        if (data.usage) { tokens.input += data.usage.input || 0; tokens.output += data.usage.output || 0; tokens.cached += data.usage.cache_read || 0; }
-        if (data.text) finalReply = data.text;
-        stop = data.stop_reason || '';
-        if (stop === 'refusal') refusal = data.stop_details || {};
-        const toolUses = Array.isArray(data.tool_uses) ? data.tool_uses : [];
-
-        if (!toolUses.length || stop !== 'tool_use') {
-          break;
-        }
-        if (step === MAX_TURNS - 1) { unfinished = true; break; }   // Claude still wants tools, but the step budget is spent
-
-        turnMessages.push({ role: 'assistant', content: data.content });
-        const toolResults = [];
-
-        for (const tu of toolUses) {
-          thinking.textContent = `⚙ ${SYSTEM_TOOL_LABELS[tu.name] || 'İcra olunur: ' + tu.name}…`;
-          const result = await executeTool(mc, tu.name, tu.input || {});
-          if (tu.name !== 'inspect_scene') {
-            executedTools.push(`${tu.name}${result.ok ? '' : ' (xəta)'}`);
-          }
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: tu.id,
-            content: clipJson(result),
-            is_error: !result.ok,
+      try {
+        for (let n = 0; n < MAX_TURNS; n++) {
+          if (ctrl.signal.aborted) break;
+          const res = await fetch('/api/ai/claude', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({
+              system: dravo.ai.prompt.text() ? [dravo.ai.prompt.text()] : [],
+              tools: dravo.ai.tools.schemas(),
+              messages: turn,
+              scene: { ...buildSceneContext(mc), bim: window.dravoBim?.ai?.brief?.() || null, view: dravo.views.current() },
+            }),
           });
+          let data;
+          try { data = await res.json(); } catch { throw new Error(T('error.unreadable', { status: res.status }, 'The server reply could not be read ({status})')); }
+          if (!res.ok || data.error) throw new Error(data.error || res.statusText);
+          if (data.usage) { tokens.input += data.usage.input || 0; tokens.output += data.usage.output || 0; tokens.cached += data.usage.cache_read || 0; }
+          if (data.text) reply = data.text;
+          stop = data.stop_reason || '';
+          if (stop === 'refusal') refusal = data.stop_details || {};
+          const uses = Array.isArray(data.tool_uses) ? data.tool_uses : [];
+          if (!uses.length || stop !== 'tool_use') break;
+          if (n === MAX_TURNS - 1) { unfinished = true; break; }
+
+          turn.push({ role: 'assistant', content: data.content });
+          const results = [];
+          for (const tu of uses) {
+            const def = dravo.ai.tools.get(tu.name);
+            if (ctrl.signal.aborted) { results.push({ type: 'tool_result', tool_use_id: tu.id, content: 'Stopped by the user.', is_error: true }); continue; }
+            const label = def ? (typeof def.label === 'function' ? def.label() : def.label) : tu.name;
+            const end = def?.group === 'read' ? null : step(label);
+            let result;
+            try { result = def ? await def.run(tu.input || {}, { signal: ctrl.signal }) : { ok: false, error: `Unknown tool: ${tu.name}` }; } catch (e) { result = { ok: false, error: e?.message || String(e) }; }
+            end?.(result?.ok !== false);
+            if (def?.group !== 'read') done.push(label + (result?.ok === false ? ' ⚠' : ''));
+            results.push({ type: 'tool_result', tool_use_id: tu.id, content: clipJson(result), is_error: result?.ok === false });
+          }
+          turn.push({ role: 'user', content: results });
         }
-
-        turnMessages.push({ role: 'user', content: toolResults });
+      } catch (e) {
+        if (!ctrl.signal.aborted) error = e;
+      } finally {
+        foldSteps(model, top, `Dravo AI: ${text.slice(0, 60)}`);
+        mc.host.changed();
+        run = null;
+        setBusy(false);
       }
 
-      thinking.remove();
-      // say honestly how the run ended: a cut-off reply, a refusal or a spent step budget is not "done"
+      // say honestly how the run ended: stopped, a cut-off reply, a refusal or a spent step budget is not "done"
       const notes = [];
-      if (stop === 'max_tokens') notes.push('Cavab uzunluq limitində kəsildi — iş yarımçıq qala bilər. "Davam et" yazın.');
-      if (refusal) notes.push('Claude bu sorğunu icra etmədi' + (refusal.explanation ? ': ' + refusal.explanation : '.'));
-      if (unfinished) notes.push(`Addım limiti (${MAX_TURNS}) doldu, iş yarımçıq qaldı. Davam etmək üçün "davam et" yazın.`);
-      const done = !notes.length;
-      const replyText = [finalReply || (done ? (executedTools.length ? 'Əməliyyat tamamlandı.' : 'Hazırdır.') : ''), ...notes].filter(Boolean).join('\n\n');
-      const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
-      const tokenNote = tokens.input || tokens.output ? ` · ${fmtK(tokens.input + tokens.cached)} giriş (${fmtK(tokens.cached)} keşdən), ${fmtK(tokens.output)} çıxış token` : '';
-      const meta = (executedTools.length ? `${done ? '✓' : '⚠'} ${executedTools.length} əməliyyat: ${executedTools.join(' → ')}` : '') + tokenNote;
-      appendMsg(replyText, 'bot', meta);
-      history.push({ role: 'user', content: prompt }, { role: 'assistant', content: replyText });
-      if (executedTools.length) {
-        mc.print(`Dravo AI: ${executedTools.join(', ')}`);
-      }
-    } catch (err) {
-      thinking.remove();
-      appendMsg(`Xəta: ${err.message}` + (err.partial ? '\nDiqqət: bəzi addımlar artıq icra olunub — səhnəni yoxlayın və ya Ctrl+Z ilə geri alın.' : ''), 'bot');
-    } finally {
-      busy = false;
-      sendBtn.disabled = false;
+      if (ctrl.signal.aborted) notes.push(T('note.stopped', {}, 'Stopped.') + (done.length ? ' ' + T('note.undo', {}, 'What was done is one undo step: Ctrl+Z removes all of it.') : ''));
+      else if (error) notes.push(T('note.error', { error: error.message }, 'Error: {error}') + (done.length ? '\n' + T('note.undo', {}, 'What was done is one undo step: Ctrl+Z removes all of it.') : ''));
+      if (stop === 'max_tokens') notes.push(T('note.max_tokens', {}, 'The reply was cut at its length limit; the work may be unfinished. Write "continue".'));
+      if (refusal) notes.push(T('note.refusal', {}, 'Claude did not carry out this request.') + (refusal.explanation ? ' ' + refusal.explanation : ''));
+      if (unfinished) notes.push(T('note.steps', { n: MAX_TURNS }, 'The step limit ({n}) was reached and the work is unfinished. Write "continue" to go on.'));
+      const ok = !notes.length;
+      const answer = [ctrl.signal.aborted || error ? '' : reply || (done.length ? T('done', {}, 'Done.') : T('ready', {}, 'Ready.')), ...notes].filter(Boolean).join('\n\n');
+      const meta = [
+        done.length ? `${ok ? '✓' : '⚠'} ${T('meta.steps', { n: done.length }, '{n} steps')}` : '',
+        tokens.input || tokens.output ? T('meta.tokens', { in: fmtK(tokens.input + tokens.cached), cached: fmtK(tokens.cached), out: fmtK(tokens.output) }, '{in} in ({cached} cached), {out} out tokens') : '',
+      ].filter(Boolean).join(' · ');
+      live.querySelector('.sg-ai-msg-text').textContent = answer;
+      if (meta) { const m = document.createElement('div'); m.className = 'sg-ai-meta'; m.textContent = meta; live.appendChild(m); }
+      if (!stepsEl.children.length) stepsEl.remove();
+
+      // what the next request remembers: the words both ways (the files' bytes stay for this page's next turns only)
+      wire.push(userTurn(text, files.map((f) => ({ block: f.block }))), { role: 'assistant', content: answer || '…' });
+      log.push({ role: 'assistant', text: answer, meta, at: Date.now() });
+      save();
+      api.bus.emit('ai.run.done', { ok, stopped: ctrl.signal.aborted, steps: done.length, tokens });
+      if (done.length) mc.print(`Dravo AI: ${done.join(', ')}`);
       inputEl.focus();
     }
-  }
 
-  formEl.addEventListener('submit', (e) => {
-    e.preventDefault();
-    sendPrompt(inputEl.value);
-  });
+    formEl.addEventListener('submit', (e) => { e.preventDefault(); sendPrompt(inputEl.value); });
 
-  drawer.querySelectorAll('[data-ai-chip]').forEach((b) => {
-    b.addEventListener('click', () => sendPrompt(b.dataset.aiChip));
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (!drawer.hidden && e.key === 'Escape') {
-      e.preventDefault();
-      setOpen(false);
-    }
-  });
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initDravoAi);
-} else {
-  initDravoAi();
-}
+    window.dravoAi = { send: sendPrompt, open: () => setOpen(true), stop: () => run?.ctrl.abort(), addFiles, busy: () => !!run };
+    return () => {
+      run?.ctrl.abort();
+      offFresh();
+      window.removeEventListener('dravo-toggle-ai', onToggle);
+      window.removeEventListener('dravo-close-ai', onClose);
+      document.removeEventListener('keydown', onKey);
+      drawer.remove();
+      delete window.dravoAi;
+    };
+  },
+});

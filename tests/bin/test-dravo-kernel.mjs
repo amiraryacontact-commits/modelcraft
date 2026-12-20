@@ -1,0 +1,211 @@
+#!/usr/bin/env node
+/* SPDX-License-Identifier: Apache-2.0 */
+/**
+ * test-dravo-kernel.mjs — the Dravo kernel (app/dravo/kernel.js) and what is built on it, offline: features and their order,
+ * the bus, views, the AI registry (tools and prompt parts by owner), project data kept in the file outside undo
+ * (model.ext), one AI request = one undo step, attachments, and Dravo's language files.
+ *   node bin/test-dravo-kernel.mjs [--verbose]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const VERBOSE = process.argv.includes('--verbose');
+let pass = 0, fail = 0;
+const ok = (c, m, got) => { if (c) { pass++; if (VERBOSE) console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (got !== undefined ? ' -> ' + JSON.stringify(got) : '')); } };
+const section = (s) => console.log('\n== ' + s);
+const imp = (p) => import(pathToFileURL(path.join(REPO, p)).href);
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+const { createKernel, Z } = await imp('app/dravo/kernel.js');
+const { Model, cleanExt, EXT_MAX } = await imp('app/model.js');
+const { foldSteps } = await imp('app/addon-tools-mc.js');
+const A = await imp('app/dravo/ai/attachments.js');
+const { MODEL_TOOLS, MODEL_PROMPT } = await imp('app/dravo/ai/model-tools.js');
+const { bimToolSchemas, BIM_PROMPT } = await imp('app/dravo/ai/bim-tools.js');
+const G = await imp('devshell/ai-gateway.mjs');
+
+const quiet = { error() {} };
+const schema = { type: 'object', properties: {} };
+
+section('features: order, needs, failures');
+{
+  const k = createKernel({ win: null, appReady: Promise.resolve(true), log: quiet });
+  const order = [];
+  k.feature({ id: 'kitchen', requires: ['bim'], activate() { order.push('kitchen'); } });
+  k.feature({ id: 'bim', activate() { order.push('bim'); } });
+  k.feature({ id: 'broken', activate() { throw new Error('boom'); } });
+  k.feature({ id: 'needs-broken', requires: ['broken'], activate() { order.push('x'); } });
+  k.feature({ id: 'orphan', requires: ['nobody'], activate() {} });
+  await tick();
+  const st = Object.fromEntries(k.features().map((f) => [f.id, f]));
+  ok(order.join() === 'bim,kitchen', 'a feature starts after what it needs', order);
+  ok(st.broken.state === 'failed' && st.broken.error === 'boom', 'a feature that throws is marked failed');
+  ok(st['needs-broken'].state === 'failed' && /broken/.test(st['needs-broken'].error), 'what needs a failed feature fails, and says why');
+  ok(st.orphan.state === 'waiting' && st.orphan.waitingFor.join() === 'nobody', 'a missing need is shown as waiting');
+  ok(st.bim.state === 'active' && st.kitchen.state === 'active', 'the rest start anyway');
+  let threw = false; try { k.feature({ id: 'bim', activate() {} }); } catch { threw = true; }
+  ok(threw, 'an id is registered once');
+  threw = false; try { k.feature({ id: 'Bad Id', activate() {} }); } catch { threw = true; }
+  ok(threw, 'ids are lower-case words');
+}
+
+section('features: stop, cleanup, the bus');
+{
+  const k = createKernel({ win: null, appReady: Promise.resolve(true), log: quiet });
+  const seen = [], cleaned = [];
+  k.bus.on('*', (e) => seen.push(e.type + ':' + (e.detail?.id || '')));
+  k.feature({ id: 'a', activate() { return () => cleaned.push('a'); } });
+  k.feature({ id: 'b', requires: ['a'], activate() { return () => cleaned.push('b'); } });
+  await tick();
+  await k.stop('a');
+  ok(cleaned.join() === 'b,a', 'stopping a feature stops what needs it first', cleaned);
+  ok(k.state('a') === 'off' && k.state('b') === 'off', 'both are off');
+  ok(seen.includes('feature.active:a') && seen.includes('feature.off:b'), 'the bus tells', seen);
+  let got = 0;
+  const off = k.bus.on('x', () => got++);
+  k.bus.on('x', () => { throw new Error('a bad listener'); });
+  k.bus.emit('x'); off(); k.bus.emit('x');
+  ok(got === 1, 'on() returns its own off; one listener failing does not stop the others');
+}
+
+section('AI registry: tools and prompt parts belong to their feature');
+{
+  const k = createKernel({ win: null, appReady: Promise.resolve(true), log: quiet });
+  k.feature({ id: 'one', activate(api) { api.ai.prompt.add('second', 20); api.ai.tools.register({ name: 't1', description: 'd', input_schema: schema, run: () => 1 }); } });
+  k.feature({ id: 'two', activate(api) { api.ai.prompt.add('first', 10); api.ai.tools.register({ name: 't2', run: () => 2, group: 'read' }); } });
+  await tick();
+  ok(k.ai.tools.schemas().map((t) => t.name).join() === 't1,t2', 'tools in registration order (a stable prompt cache)');
+  ok(Object.keys(k.ai.tools.schemas()[0]).join() === 'name,description,input_schema', 'what is sent: name, description, schema only');
+  ok(k.ai.tools.get('t2').group === 'read' && k.ai.tools.get('t1').group === 'edit', 'a tool says whether it reads or edits (edit by default)');
+  ok(k.ai.prompt.text() === 'first\n\nsecond', 'prompt parts by their order', k.ai.prompt.text());
+  let threw = false;
+  k.feature({ id: 'thief', activate(api) { try { api.ai.tools.register({ name: 't1', run() {} }); } catch { threw = true; } } });
+  await tick();
+  ok(threw, "a feature cannot take another feature's tool name");
+  await k.stop('two');
+  ok(k.ai.tools.schemas().map((t) => t.name).join() === 't1' && k.ai.prompt.text() === 'second', "a stopped feature's tools and prompt are not sent");
+}
+
+section('AI tools of the app: valid for the API');
+{
+  const all = [...MODEL_TOOLS, ...bimToolSchemas()];
+  let clean = null;
+  try { clean = G.cleanTools(all); } catch (e) { clean = e.message; }
+  ok(Array.isArray(clean) && clean.length === all.length, 'every modelling and BIM tool passes the server check', clean);
+  ok(new Set(all.map((t) => t.name)).size === all.length, 'no name twice');
+  ok(all.some((t) => t.name === 'offset_face') && all.some((t) => t.name === 'bim_build') && all.some((t) => t.name === 'studio_view'), 'the main tools are there');
+  ok(/MODELLING RULES/.test(MODEL_PROMPT) && /METERS/.test(MODEL_PROMPT) && /dravo-oak-parquet/.test(MODEL_PROMPT), 'the modelling part: rules, units, materials');
+  ok(/bim_architect/.test(BIM_PROMPT) && /SKETCH/.test(BIM_PROMPT), 'the BIM part: the stages');
+  const json = JSON.stringify({ tools: G.cleanTools(all), system: [MODEL_PROMPT, BIM_PROMPT] }).length;
+  ok(json < 64 * 1024, 'the whole registry is small enough to send each time', json);
+}
+
+section('views');
+{
+  const k = createKernel({ win: null, appReady: Promise.resolve(true), log: quiet });
+  const log = [];
+  k.views.register({ id: 'model', order: 20, enter: () => log.push('in:model'), leave: () => log.push('out:model') });
+  k.views.register({ id: 'sketch', order: 10, enter: () => log.push('in:sketch') });
+  const changes = []; k.bus.on('view.changed', (d) => changes.push(`${d.from}>${d.to}`));
+  await k.views.set('model'); await k.views.set('sketch');
+  ok(log.join() === 'in:model,out:model,in:sketch', 'leave the old view, then enter the new one', log);
+  ok(changes.join() === 'null>model,model>sketch' && k.views.current() === 'sketch', 'view.changed and current()');
+  ok(k.views.list().map((v) => v.id).join() === 'sketch,model', 'views by their order');
+  let threw = false; try { await k.views.set('nope'); } catch { threw = true; }
+  ok(threw, 'an unknown view is an error');
+}
+
+section('project data: in the file, outside undo');
+{
+  ok(Object.keys(cleanExt({ 'ai-chat': { a: 1 }, Bad: 1, ['x'.repeat(41)]: 1, fn: () => 1, ...JSON.parse('{"__proto__": {"x": 1}}') })).join() === 'ai-chat', 'only lower-case ids and JSON values', cleanExt({ 'ai-chat': { a: 1 }, Bad: 1, fn: () => 1 }));
+  ok(Object.keys(cleanExt({ a: 'x'.repeat(EXT_MAX), b: 1 })).join() === 'b', 'a value over the size limit is left out');
+  ok(Object.keys(cleanExt([1, 2])).length === 0 && Object.keys(cleanExt(null)).length === 0, 'junk is nothing');
+
+  const m = new Model();
+  const win = { modelcraft: { model: m } };
+  const k = createKernel({ win, appReady: Promise.resolve(true), log: quiet });
+  let api = null;
+  k.feature({ id: 'ai-chat', activate(a) { api = a; } });
+  await tick();
+  api.project.set({ messages: [{ role: 'user', text: 'salam' }] });
+  ok(m.ext['ai-chat'].messages[0].text === 'salam' && m.dirty, 'set() keeps it in model.ext and marks the file changed');
+  const got = api.project.get(); got.messages.push('x');
+  ok(m.ext['ai-chat'].messages.length === 1, 'get() is a copy');
+  m.change('a line', (mm) => { mm.root.verts.set(1, [0, 0, 0]); });
+  m.undo();
+  ok(m.ext['ai-chat']?.messages?.length === 1, 'undo leaves project data alone');
+  const text = m.snapshot();
+  ok(JSON.parse(text).ext['ai-chat'].messages[0].text === 'salam', 'it is in the saved file');
+  ok(!('ext' in m.toJSON(true)), 'undo copies do not carry it');
+  const m2 = new Model(); m2.load(JSON.parse(text));
+  ok(m2.ext['ai-chat'].messages[0].text === 'salam', 'opening the file brings it back');
+  const m3 = new Model(); m3.load({ ...JSON.parse(text), ext: { 'ai-chat': 1, BAD: 2 } });
+  ok(Object.keys(m3.ext).join() === 'ai-chat', "a file's data is checked when opened");
+  api.project.set(null);
+  ok(!('ai-chat' in m.ext) && !('ext' in JSON.parse(m.snapshot())), 'set(null) removes it, and an empty ext is not written');
+}
+
+section('one AI request = one undo step');
+{
+  const m = new Model();
+  m.change('before', (mm) => { mm.root.verts.set(1, [0, 0, 0]); });
+  const top = m.lastStep();
+  for (let i = 2; i < 6; i++) m.change('ai ' + i, (mm) => { mm.root.verts.set(i, [i, 0, 0]); });
+  foldSteps(m, top, 'Dravo AI: four points');
+  ok(m.undoStack.length === 2 && m.lastStep().label === 'Dravo AI: four points', 'the steps of a request fold into one', m.undoStack.map((s) => s.label));
+  m.undo();
+  ok(m.root.verts.size === 1 && m.root.verts.has(1), 'one Ctrl+Z takes the whole request back, and nothing before it');
+  const m2 = new Model(); const t2 = m2.lastStep();
+  foldSteps(m2, t2, 'nothing'); ok(m2.undoStack.length === 0, 'a request that changed nothing makes no step');
+}
+
+section('attachments');
+{
+  ok(A.kindOf({ name: 'plan.png', type: 'image/png', size: 9e6 }).kind === 'image', 'an image (scaled down before sending)');
+  ok(A.kindOf({ name: 'brief.pdf', type: 'application/pdf', size: 1e6 }).kind === 'pdf', 'a PDF');
+  ok(A.kindOf({ name: 'big.pdf', type: 'application/pdf', size: 21 * 1024 * 1024 }).error === 'dravo.ai.file.too_big', 'a PDF over 20 MB is refused');
+  ok(A.kindOf({ name: 'site.dxf', type: '', size: 1e5 }).kind === 'text', 'a DXF is read as text');
+  ok(A.kindOf({ name: 'notes.md', type: 'text/markdown', size: 100 }).kind === 'text', 'a text file');
+  ok(A.kindOf({ name: 'model.skp', type: 'application/octet-stream', size: 100 }).error === 'dravo.ai.file.unsupported', 'other files are refused, with a reason');
+  const files = [{ kind: 'image', name: 'a.png', bytes: 10, block: { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } }];
+  const turn = A.userTurn('model it', files);
+  ok(turn.content[0].type === 'image' && turn.content.at(-1).text === 'model it', 'files first, then the words');
+  ok(typeof A.userTurn('hi').content === 'string', 'no files: plain text');
+  const kept = A.turnForSaving('model it', files);
+  ok(kept.files[0].name === 'a.png' && !JSON.stringify(kept).includes('AA=='), "the project keeps the file's name, not its bytes");
+  ok(A.ATTACH_LIMITS.imageBytes <= G.AI_LIMITS.imageBytes && A.ATTACH_LIMITS.pdfBytes <= G.AI_LIMITS.pdfBytes && A.ATTACH_LIMITS.files <= G.AI_LIMITS.files, 'the page asks no more than the server allows');
+}
+
+section("Dravo's language files");
+{
+  const dir = path.join(REPO, 'app/dravo/lang');
+  const read = (l) => JSON.parse(fs.readFileSync(path.join(dir, l + '.json'), 'utf8'));
+  const en = read('en'), keys = Object.keys(en).filter((k) => !k.startsWith('@'));
+  ok(keys.length > 50 && keys.every((k) => /^dravo\.[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(k)), 'every key is a dravo.* key the app accepts');
+  const fills = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
+  for (const l of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))) {
+    const j = read(l);
+    const missing = keys.filter((k) => typeof j[k] !== 'string' || !j[k].trim());
+    ok(!missing.length, `${l}: every key`, missing.slice(0, 5));
+    const wrong = keys.filter((k) => j[k] && fills(j[k]) !== fills(en[k]));
+    ok(!wrong.length, `${l}: the same fills as English`, wrong.slice(0, 5));
+  }
+  const used = new Set();
+  for (const f of ['app/dravo-ai.js', 'app/dravo/ai/attachments.js']) for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/(?:T\(\s*'|dravo\.ai\.)([a-z0-9_.]+)/g)) used.add(m[1].replace(/^dravo\.ai\./, ''));
+  const absent = [...used].filter((k) => !/\.$/.test(k) && !(('dravo.ai.' + k) in en) && !/^(tool|prompt)/.test(k));
+  ok(!absent.length, 'every key the AI panel uses is in en.json', absent);
+}
+
+section('the page');
+{
+  const d = JSON.parse(fs.readFileSync(path.join(REPO, 'app/dravo.json'), 'utf8'));
+  ok(d.css.includes('dravo/dravo.css'), "the kernel's stylesheet is in the Dravo manifest");
+  ok(Object.values(Z).every((v, i, a) => !i || v > a[i - 1]), 'the layer scale goes up: hud < dock < panel < drawer < overlay < modal < toast');
+  const css = fs.readFileSync(path.join(REPO, 'app/dravo/dravo.css'), 'utf8');
+  ok(Object.entries(Z).every(([k, v]) => css.includes(`--dv-z-${k}: ${v};`)), 'the stylesheet has the same scale');
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

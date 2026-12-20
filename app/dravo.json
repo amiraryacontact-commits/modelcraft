@@ -7,7 +7,8 @@
   ],
   "css": [
     "sketchgen-theme.css",
-    "dravo-bim.css"
+    "dravo-bim.css",
+    "dravo/dravo.css"
   ],
   "imports": {
     "three": "assets/dravo-rt/three/build/three.module.js",

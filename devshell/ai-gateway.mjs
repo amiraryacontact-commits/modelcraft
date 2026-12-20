@@ -148,3 +148,88 @@ export function replyFor(msg) {
     },
   };
 }
+
+// ---- what the page may send: its features' tools and prompt parts, and the conversation (files included) ----
+
+export const AI_LIMITS = Object.freeze({
+  tools: 96, toolJson: 256 * 1024, parts: 24, partChars: 24000, messages: 80,
+  files: 20, imageBytes: 5 * 1024 * 1024, pdfBytes: 24 * 1024 * 1024, textChars: 400000, body: 32 * 1024 * 1024,
+});
+const TOOL_NAME = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const b64Bytes = (s) => Math.floor((s.length * 3) / 4) - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0);
+
+/** The page's tools as the API takes them ({name, description, input_schema}), or an AiError (400). */
+export function cleanTools(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > AI_LIMITS.tools) throw new AiError(`tools: at most ${AI_LIMITS.tools}`, { status: 400, code: 'bad_tools' });
+  const seen = new Set(), out = [];
+  for (const t of list) {
+    if (!t || typeof t !== 'object' || !TOOL_NAME.test(t.name || '') || seen.has(t.name)) throw new AiError(`tools: bad or repeated name ${JSON.stringify(t?.name)}`, { status: 400, code: 'bad_tools' });
+    const s = t.input_schema;
+    if (!s || typeof s !== 'object' || Array.isArray(s) || s.type !== 'object') throw new AiError(`tools: ${t.name} needs an object input_schema`, { status: 400, code: 'bad_tools' });
+    seen.add(t.name);
+    out.push({ name: t.name, description: String(t.description || '').slice(0, 4000), input_schema: s });
+  }
+  if (JSON.stringify(out).length > AI_LIMITS.toolJson) throw new AiError('tools: too large', { status: 400, code: 'bad_tools' });
+  return out;
+}
+
+/** The base prompt with the page's parts after it (each a string, in the page's order: stable, so the cache holds). */
+export function systemWith(base, parts) {
+  if (parts === undefined || parts === null) return base;
+  if (!Array.isArray(parts) || parts.length > AI_LIMITS.parts) throw new AiError('system: too many parts', { status: 400, code: 'bad_system' });
+  const ok = parts.map((p) => String(p ?? '').trim()).filter(Boolean);
+  if (ok.some((p) => p.length > AI_LIMITS.partChars)) throw new AiError('system: a part is too long', { status: 400, code: 'bad_system' });
+  return [base, ...ok].join('\n\n');
+}
+
+/** One content block of the conversation, checked; files (image, PDF, text) within the API's limits. */
+function cleanBlock(b, role, count) {
+  if (!b || typeof b !== 'object') throw new AiError('messages: a block is not an object', { status: 400, code: 'bad_messages' });
+  switch (b.type) {
+    case 'text': return { ...b, text: String(b.text ?? '') };
+    case 'image': {
+      if (role !== 'user') break;
+      const s = b.source || {};
+      if (s.type !== 'base64' || !IMAGE_TYPES.has(s.media_type) || typeof s.data !== 'string' || !B64.test(s.data)) throw new AiError('messages: an image must be base64 PNG, JPEG, GIF or WebP', { status: 400, code: 'bad_file' });
+      if (b64Bytes(s.data) > AI_LIMITS.imageBytes) throw new AiError('messages: an image is larger than 5 MB', { status: 413, code: 'file_too_large' });
+      count.files++;
+      return { type: 'image', source: { type: 'base64', media_type: s.media_type, data: s.data }, ...(b.cache_control ? { cache_control: b.cache_control } : {}) };
+    }
+    case 'document': {
+      if (role !== 'user') break;
+      const s = b.source || {}, extra = { ...(b.title ? { title: String(b.title).slice(0, 200) } : {}), ...(b.cache_control ? { cache_control: b.cache_control } : {}) };
+      count.files++;
+      if (s.type === 'base64' && s.media_type === 'application/pdf' && typeof s.data === 'string' && B64.test(s.data)) {
+        if (b64Bytes(s.data) > AI_LIMITS.pdfBytes) throw new AiError('messages: a PDF is larger than 24 MB', { status: 413, code: 'file_too_large' });
+        return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: s.data }, ...extra };
+      }
+      if (s.type === 'text' && s.media_type === 'text/plain' && typeof s.data === 'string') {
+        if (s.data.length > AI_LIMITS.textChars) throw new AiError('messages: a text file is too long', { status: 413, code: 'file_too_large' });
+        return { type: 'document', source: { type: 'text', media_type: 'text/plain', data: s.data }, ...extra };
+      }
+      throw new AiError('messages: a document must be a base64 PDF or plain text', { status: 400, code: 'bad_file' });
+    }
+    case 'tool_result': if (role === 'user') return b; break;
+    case 'tool_use': case 'thinking': case 'redacted_thinking': case 'fallback': if (role === 'assistant') return b; break;
+    default: break;
+  }
+  throw new AiError(`messages: a "${b.type}" block is not allowed from the ${role}`, { status: 400, code: 'bad_messages' });
+}
+
+/** The conversation the page sends, checked: roles, block types, files and their sizes. */
+export function cleanConversation(list) {
+  if (!Array.isArray(list) || !list.length || list.length > AI_LIMITS.messages) throw new AiError(`messages: 1 to ${AI_LIMITS.messages}`, { status: 400, code: 'bad_messages' });
+  const count = { files: 0 };
+  const out = list.map((m) => {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) throw new AiError('messages: bad role', { status: 400, code: 'bad_messages' });
+    if (typeof m.content === 'string') return { role: m.role, content: m.content };
+    if (!Array.isArray(m.content) || !m.content.length) throw new AiError('messages: empty content', { status: 400, code: 'bad_messages' });
+    return { role: m.role, content: m.content.map((b) => cleanBlock(b, m.role, count)) };
+  });
+  if (count.files > AI_LIMITS.files) throw new AiError(`messages: at most ${AI_LIMITS.files} files in one conversation`, { status: 400, code: 'too_many_files' });
+  if (out[0].role !== 'user') throw new AiError('messages: the first turn must be the user\'s', { status: 400, code: 'bad_messages' });
+  return out;
+}

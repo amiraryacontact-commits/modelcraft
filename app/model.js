@@ -2335,6 +2335,8 @@ export class Model {
     this.meshes = new Map();   // 0.7 MD.1: every Mesh a definition or an undo step may refer to, uid → Mesh (gcMeshes trims it)
     this._gcAt = 0;
     this.uid = newUid();
+    this.ext = Object.create(null);   // Dravo: per-feature data saved with the file, outside undo (cleanExt)
+    modelFresh(this);
   }
   get root() { return this.defs.get('root'); }
   def(id) { return this.defs.get(id); }
@@ -3549,6 +3551,7 @@ export class Model {
         return { id, a: end(dm.a), b: end(dm.b), off: dm.off.slice(), move: dm.move };
       }),
       scenes: this.scenes,
+      ...(!noDefs && this.ext && Object.keys(this.ext).length ? { ext: this.ext } : {}),   // Dravo: in the file, never in an undo copy
       ...(writeSheets(this.sheets) ? { sheets: writeSheets(this.sheets) } : {}),   // 0.16: only when there are sheets
       ...(writeSectionHatch(this.sectionHatch) ? { sectionHatch: writeSectionHatch(this.sectionHatch) } : {}),   // 0.15 MW.417: absent = One color (an older file)
       ...(writePens(this.drawingPens) ? { drawingPens: writePens(this.drawingPens) } : {}),   // 0.16: the pens of a line drawing; only when changed
@@ -3679,7 +3682,7 @@ export class Model {
     this.units = UNIT_KEYS.includes(j.units) ? j.units : 'mm';
     this.variables = cleanVariables(j.variables);
     this.nextId = Math.max(Number.isInteger(j.nextId) ? j.nextId : 1, maxId + 1);
-    if (!keepHistory) { this.undoStack = []; this.redoStack = []; this.dirty = false; this._base = null; this.uid = newUid(); }
+    if (!keepHistory) { this.undoStack = []; this.redoStack = []; this.dirty = false; this._base = null; this.uid = newUid(); this.ext = cleanExt(j.ext); modelFresh(this); }   // Dravo: an undo restore keeps ext as it is
     if (made) this.bumpSafe(); else this.version++;   // given definitions are new objects or untouched ones
   }
 }
@@ -3687,6 +3690,31 @@ export class Model {
 export const UNIT_KEYS = ['ft-in', 'in', 'ft', 'yd', 'mi', 'mil', 'm', 'cm', 'mm', 'um', 'km'];
 let uidN = 0;
 const newUid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + (uidN++);
+
+/**
+ * Dravo: the file's per-feature data (model.ext, feature id → plain JSON value), checked: a file is untrusted. Ids are
+ * lower-case words (no "__proto__"), at most 64 of them, 4 MB in all; anything else is left out.
+ */
+export const EXT_MAX = 4 * 1024 * 1024;
+export function cleanExt(raw) {
+  const out = Object.create(null);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let size = 0, n = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (n >= 64 || !/^[a-z][a-z0-9-]{0,39}$/.test(k) || v === undefined) continue;
+    let s;
+    try { s = JSON.stringify(v); } catch { continue; }
+    if (s === undefined || size + s.length > EXT_MAX) continue;
+    size += s.length; n++;
+    out[k] = JSON.parse(s);
+  }
+  return out;
+}
+/** Dravo: tell the page a model is new or freshly opened (after the call that made it has finished). */
+function modelFresh(model) {
+  if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+  queueMicrotask(() => globalThis.dispatchEvent(new CustomEvent('cc-model-fresh', { detail: { model, uid: model.uid } })));
+}
 export const STYLE_MODES = ['shaded', 'hidden', 'wire', 'xray'];
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e7;
 const isPt = (p) => Array.isArray(p) && p.length === 3 && p.every(isNum);

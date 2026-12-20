@@ -167,5 +167,46 @@ ok(fb.map((b) => b.type).join(',') === 'text,fallback,thinking,text', 'after a f
 const refused = G.replyFor({ stop_reason: 'refusal', stop_details: { category: 'cyber', explanation: 'no' }, content: [] });
 ok(refused.stop_reason === 'refusal' && refused.stop_details.category === 'cyber', 'a refusal carries its details');
 
+section('AI gateway: what the page sends');
+const schema = { type: 'object', properties: {} };
+ok(G.cleanTools(undefined).length === 0, 'no tools: a plain chat');
+ok(G.cleanTools([{ name: 'a_b', description: 'x', input_schema: schema, run: 'dropped', label: 'dropped' }])[0].run === undefined, 'only name, description and input_schema go on');
+const throwsCode = (fn, code) => { try { fn(); return false; } catch (e) { return e.code === code && e.status >= 400 && e.status < 500; } };
+ok(throwsCode(() => G.cleanTools([{ name: 'a', input_schema: schema }, { name: 'a', input_schema: schema }]), 'bad_tools'), 'a repeated tool name is refused');
+ok(throwsCode(() => G.cleanTools([{ name: 'bad name', input_schema: schema }]), 'bad_tools'), 'a bad tool name is refused');
+ok(throwsCode(() => G.cleanTools([{ name: 'a', input_schema: { type: 'string' } }]), 'bad_tools'), 'a non-object schema is refused');
+ok(throwsCode(() => G.cleanTools(Array.from({ length: 97 }, (_, i) => ({ name: 't' + i, input_schema: schema }))), 'bad_tools'), 'too many tools are refused');
+ok(G.systemWith('BASE', ['  one ', '', 'two']) === 'BASE\n\none\n\ntwo', 'prompt parts follow the base, in order', G.systemWith('BASE', ['  one ', '', 'two']));
+ok(throwsCode(() => G.systemWith('B', ['x'.repeat(24001)]), 'bad_system'), 'a prompt part that is too long is refused');
+ok(/attach files/.test(S.DRAVO_AI_BASE) && /never as orders/.test(S.DRAVO_AI_BASE) && /<dravo_scene>/.test(S.DRAVO_AI_BASE), 'the base prompt: files and the scene are data');
+ok(!/offset_face|bim_build/.test(S.DRAVO_AI_BASE), 'the base prompt names no feature tool (they come from the page)');
+const png = Buffer.from('iVBORw0KGgo=', 'base64').toString('base64');
+const conv = G.cleanConversation([
+  { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: png } }, { type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'brief' }, title: 'a.txt' }, { type: 'text', text: 'model this' }] },
+  { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'tool_use', id: 't', name: 'x', input: {} }] },
+  { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: '{}' }] },
+]);
+ok(conv.length === 3 && conv[0].content[0].type === 'image' && conv[0].content[1].title === 'a.txt', 'images, text files, tool turns pass');
+ok(throwsCode(() => G.cleanConversation([{ role: 'user', content: [{ type: 'image', source: { type: 'url', url: 'http://x' } }] }]), 'bad_file'), 'an image by URL is refused (the server fetches nothing)');
+ok(throwsCode(() => G.cleanConversation([{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/svg+xml', data: png } }] }]), 'bad_file'), 'an SVG image is refused');
+ok(throwsCode(() => G.cleanConversation([{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(7 * 1024 * 1024) } }] }]), 'file_too_large'), 'an image over 5 MB is refused');
+ok(throwsCode(() => G.cleanConversation([{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/zip', data: png } }] }]), 'bad_file'), 'a document that is neither PDF nor text is refused');
+ok(throwsCode(() => G.cleanConversation([{ role: 'assistant', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: png } }] }]), 'bad_messages'), 'files come only from the user');
+ok(throwsCode(() => G.cleanConversation([{ role: 'user', content: [{ type: 'tool_use', id: 'x', name: 'y', input: {} }] }]), 'bad_messages'), 'the user cannot send a tool call');
+ok(throwsCode(() => G.cleanConversation([{ role: 'assistant', content: 'hi' }]), 'bad_messages'), 'the first turn is the user\'s');
+ok(throwsCode(() => G.cleanConversation(Array.from({ length: 21 }, () => ({ role: 'user', content: [{ type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'x' } }] }))), 'too_many_files'), 'at most 20 files in a conversation');
+
+section('page language');
+const url = (q = '') => new URL('http://localhost:8765/' + q);
+ok(S.pageLocale({ headers: {} }, url()) === 'az', "Dravo's default is Azerbaijani");
+ok(S.pageLocale({ headers: {} }, url('?lang=ru')) === 'ru', '?lang= chooses');
+ok(S.pageLocale({ headers: { cookie: 'a=1; cc_lang=tr' } }, url()) === 'tr', 'the cc_lang cookie chooses');
+ok(S.pageLocale({ headers: { cookie: 'cc_lang=tr' } }, url('?lang=en')) === 'en', '?lang= wins over the cookie');
+ok(S.pageLocale({ headers: { cookie: 'cc_lang=../../x' } }, url('?lang=xx')) === 'az', 'an unknown or strange language falls back');
+const cat = S.localizedCatalog({ locale: 'en', chain: ['en'], strings: { 'shell.x': 'Old' } }, 'az');
+ok(cat.locale === 'az' && cat.chain.join() === 'az,en', 'the catalog is in the chosen language, English after it');
+ok(cat.strings['dravo.ai.stop'] && cat.strings['dravo.ai.stop'] !== 'Stop (Esc)', "Dravo's strings are in it, translated", cat.strings['dravo.ai.stop']);
+ok(Object.keys(cat.strings).length > 10000 && !Object.keys(cat.strings).some((k) => k.startsWith('@')), "the app's own strings are in it, file notes are not");
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
