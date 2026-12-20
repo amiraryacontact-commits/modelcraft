@@ -875,6 +875,8 @@ function initDravoAi() {
       const executedTools = [];
       let finalReply = '';
       const MAX_TURNS = 24;   // a whole project (sketch, BIM, the architect, sheets, cost, package, render) takes many steps
+      let stop = '', refusal = null, unfinished = false;
+      const tokens = { input: 0, output: 0, cached: 0 };
 
       for (let step = 0; step < MAX_TURNS; step++) {
         const res = await fetch('/api/ai/claude', {
@@ -885,17 +887,24 @@ function initDravoAi() {
             scene: { ...buildSceneContext(mc), bim: window.dravoBim?.ai?.brief?.() || null },
           }),
         });
-        const data = await res.json();
+        let data;
+        try { data = await res.json(); } catch { throw new Error(`server cavabı oxunmadı (${res.status})`); }
         if (!res.ok || data.error) {
-          throw new Error(data.error || res.statusText);
+          const err = new Error(data.error || res.statusText);
+          err.partial = executedTools.length > 0;
+          throw err;
         }
 
+        if (data.usage) { tokens.input += data.usage.input || 0; tokens.output += data.usage.output || 0; tokens.cached += data.usage.cache_read || 0; }
         if (data.text) finalReply = data.text;
+        stop = data.stop_reason || '';
+        if (stop === 'refusal') refusal = data.stop_details || {};
         const toolUses = Array.isArray(data.tool_uses) ? data.tool_uses : [];
 
-        if (!toolUses.length || data.stop_reason !== 'tool_use') {
+        if (!toolUses.length || stop !== 'tool_use') {
           break;
         }
+        if (step === MAX_TURNS - 1) { unfinished = true; break; }   // Claude still wants tools, but the step budget is spent
 
         turnMessages.push({ role: 'assistant', content: data.content });
         const toolResults = [];
@@ -918,8 +927,16 @@ function initDravoAi() {
       }
 
       thinking.remove();
-      const replyText = finalReply || (executedTools.length ? 'Əməliyyat tamamlandı.' : 'Hazırdır.');
-      const meta = executedTools.length ? `✓ ${executedTools.length} əməliyyat: ${executedTools.join(' → ')}` : '';
+      // say honestly how the run ended: a cut-off reply, a refusal or a spent step budget is not "done"
+      const notes = [];
+      if (stop === 'max_tokens') notes.push('Cavab uzunluq limitində kəsildi — iş yarımçıq qala bilər. "Davam et" yazın.');
+      if (refusal) notes.push('Claude bu sorğunu icra etmədi' + (refusal.explanation ? ': ' + refusal.explanation : '.'));
+      if (unfinished) notes.push(`Addım limiti (${MAX_TURNS}) doldu, iş yarımçıq qaldı. Davam etmək üçün "davam et" yazın.`);
+      const done = !notes.length;
+      const replyText = [finalReply || (done ? (executedTools.length ? 'Əməliyyat tamamlandı.' : 'Hazırdır.') : ''), ...notes].filter(Boolean).join('\n\n');
+      const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
+      const tokenNote = tokens.input || tokens.output ? ` · ${fmtK(tokens.input + tokens.cached)} giriş (${fmtK(tokens.cached)} keşdən), ${fmtK(tokens.output)} çıxış token` : '';
+      const meta = (executedTools.length ? `${done ? '✓' : '⚠'} ${executedTools.length} əməliyyat: ${executedTools.join(' → ')}` : '') + tokenNote;
       appendMsg(replyText, 'bot', meta);
       history.push({ role: 'user', content: prompt }, { role: 'assistant', content: replyText });
       if (executedTools.length) {
@@ -927,7 +944,7 @@ function initDravoAi() {
       }
     } catch (err) {
       thinking.remove();
-      appendMsg(`Xəta: ${err.message}`, 'bot');
+      appendMsg(`Xəta: ${err.message}` + (err.partial ? '\nDiqqət: bəzi addımlar artıq icra olunub — səhnəni yoxlayın və ya Ctrl+Z ilə geri alın.' : ''), 'bot');
     } finally {
       busy = false;
       sendBtn.disabled = false;

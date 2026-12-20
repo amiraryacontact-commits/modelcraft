@@ -56,6 +56,8 @@ function devshell_pin(mixed $v): mixed
 }
 
 $__manifest = devshell_pin(json_decode((string)@file_get_contents("$__appDir/manifest.json"), true) ?: []);
+// The Dravo layer (stylesheets, import-map entries, scripts): app/dravo.json, the same file serve.mjs reads for index.html.
+$__dravo = json_decode((string)@file_get_contents("$__appDir/dravo.json"), true) ?: [];
 $__area = $edition === null
     ? ['key' => 'lab', 'name' => 'Dev shell', 'label' => 'Dev shell', 'path' => '/', 'public' => false]
     : ['key' => 'edition', 'name' => 'Browser edition', 'label' => 'Browser edition', 'path' => '', 'public' => true];
@@ -87,6 +89,7 @@ if (AppBuilds::input($__build)) foreach ([AppBuilds::INPUT_ENGINE, AppBuilds::IN
 if (AppBuilds::problems($__build)) foreach (AppBuilds::PROBLEMS_MODULES as $__m) $imports[$__m] = $R . ltrim($__m, '/');
 if (AppBuilds::nodes($__build)) $imports[AppBuilds::NODES_SCRIPT] = $R . ltrim(AppBuilds::NODES_SCRIPT, '/');
 if ($__wsCfg) { $imports['cc-workspace'] = $R . 'assets/js/app-workspace.js'; foreach ([...AppBuilds::WORKSPACE_MODULES, ...AppBuilds::WORKSPACE_BLOCK_MODULES] as $__m) if ($__m !== '/assets/js/app-launch.js' || is_file(__DIR__ . '/site/assets/js/app-launch.js') || $edition === null || $edition === 'dev') $imports[$__m] = $R . ltrim($__m, '/'); }
+foreach ($__dravo['imports'] ?? [] as $__k => $__v) $imports[(string)$__k] = $R . ltrim((string)$__v, '/');   // Dravo's entries win
 $__site = 'https://getcadcraft.com';
 // The edition's own facts for the apps and the shell (0.4 part 2 D.4): features that live only on getcadcraft.com are off.
 $__editionData = $edition === null ? null : [
@@ -168,6 +171,9 @@ ob_start();
   <meta name="generator" content="CadCraft browser edition">
 <?php endif; ?>
   <link rel="icon" type="image/svg+xml" href="<?= $R ?>favicon.svg">
+<?php foreach ($__dravo['externalCss'] ?? [] as $__c): ?>
+  <link rel="stylesheet" href="<?= e((string)$__c) ?>">
+<?php endforeach; ?>
 <?php foreach (devshell_shell_css() as $__c): ?>
   <link rel="stylesheet" href="<?= e($__c) ?>">
 <?php endforeach; ?>
@@ -190,7 +196,13 @@ ob_start();
   <link rel="stylesheet" href="<?= e($__build['url'] . $c) ?>">
 <?php endforeach; ?>
   <link rel="stylesheet" href="<?= $R ?>assets/css/help.css">
+<?php foreach ($__dravo['css'] ?? [] as $__c): ?>
+  <link rel="stylesheet" href="<?= e($__build['url'] . $__c) ?>">
+<?php endforeach; ?>
   <script type="importmap"><?= json_embed(['imports' => (object)$imports]) ?></script>
+<?php foreach ($__dravo['scripts'] ?? [] as $__s): ?>
+  <script <?= empty($__s['defer']) ? 'type="module"' : 'defer' ?> src="<?= e($__build['url'] . $__s['src']) ?>"></script>
+<?php endforeach; ?>
 <?php if (!empty($__manifest['module'])): ?>
   <script type="module" src="<?= e($__build['url'] . $__manifest['module']) ?>"></script>
 <?php endif; ?>
