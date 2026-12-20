@@ -667,7 +667,7 @@ function tabRow(search) {
 function closePanel() { if (panel) { panel.remove(); panel = null; } }
 function openPanel() {
   closePanel();
-  const stage = window.modelcraft?.ui?.stage;
+  const stage = document.querySelector('main.mc') || window.modelcraft?.ui?.stage;
   if (!stage) return;
   const search = el('input', { type: 'search', className: 'mc-input', id: 'mc-sh-search', placeholder: t('sh.search'), 'aria-label': t('sh.search'), autocomplete: 'off', dataset: { shSearch: '' } });
   search.value = cur.query;
@@ -682,8 +682,11 @@ function openPanel() {
   const recentBar = el('div', { className: 'mc-sh-keep', hidden: true, dataset: { shRecentBar: '' } }, wipe);
   const insert = el('button', { type: 'button', className: 'btn-line btn-sm-cc', dataset: { shInsert: '' } }, t('sh.insert'));
   insert.addEventListener('click', insertMiddle);
+  const closeBtn = el('button', { type: 'button', className: 'sg-fm-close', title: 'Close' }, el('i', { className: 'ti ti-x', 'aria-hidden': 'true' }));
+  closeBtn.addEventListener('click', () => { closePanel(); window.modelcraft?.tools?.set?.('select'); });
+  const head = el('div', { className: 'mc-sh-head' }, el('strong', {}, t('sh.title')), closeBtn);
   panel = el('div', { className: 'mc-sh', role: 'group', 'aria-label': t('sh.title'), dataset: { shPanel: '' } },
-    el('strong', {}, t('sh.title')), search, ...tabRow(search),
+    head, search, ...tabRow(search),
     el('div', { className: 'mc-sh-tiles', dataset: { shTiles: '' } }), keep, recentBar,
     el('div', { className: 'mc-sh-sizes', dataset: { shSizes: '' } }),
     insert, el('p', { className: 'mc-note' }, t('sh.note')));

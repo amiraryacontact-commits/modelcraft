@@ -82,6 +82,7 @@ export function mountContextMenu(mnt) {
     }
     if (!ST.ctxMenu) {
       ST.ctxMenu = el('div', { className: 'shell-ctx mc-ctx', role: 'menu', 'aria-label': mnt.t('app.ctx.aria'), dataset: { mcCtx: '' }, hidden: true });
+      ST.ctxMenu.addEventListener('contextmenu', (e) => e.preventDefault());
       ST.ctxMenu.addEventListener('click', (e) => {
         const b = e.target.closest('[role="menuitem"]');
         if (!b || b.getAttribute('aria-disabled') === 'true') return;

@@ -438,7 +438,7 @@ class SelectTool extends Tool {
 class LineTool extends ClickTool {
   get hint() { return this.start ? t('m3d.tool.click_the_end_of_the_line') : t('m3d.tool.click_the_start_of_the_line'); }
   get vcbLabel() { return t('m3d.vcb.length'); }
-  reset() { this.start = null; this.plane = null; this.busy = false; }
+  reset() { this.start = null; this.plane = null; this.busy = false; this.chainOrigin = null; this.chainCount = 0; }
   constructor(...a) { super(...a); this.reset(); }
   hover(ev) {
     this.lastEv = ev;
@@ -447,8 +447,88 @@ class LineTool extends ClickTool {
     this.lastDir = r.dir || null; this.lastKind = r.kind;
     const o = { marker: this.marker(r), tip: r.tip };
     if (this.start) {
-      o.lines = [{ a: this.start, b: r.p, kind: r.kind }];
-      this.h.vcb(t('m3d.vcb.length'), this.fmt(dist(this.start, r.p)));
+      const lines = [{ a: this.start, b: r.p, kind: r.kind }];
+      const alignPoints = [];
+      o.gizmoOrigin = this.start;
+
+      // 1. Extended thin axis/direction helper line so direction never drifts
+      const segVec = sub(r.p, this.start);
+      const segLen = len(segVec);
+      const isAxis = r.kind === 'axis-x' || r.kind === 'axis-y' || r.kind === 'axis-z' || r.kind === 'parallel' || r.kind === 'perp' || r.kind === 'lock';
+      if (isAxis && segLen > 1e-5) {
+        const d = norm(segVec);
+        const ext = Math.max(25, segLen * 3);
+        lines.push({ a: add(this.start, mul(d, -ext)), b: add(this.start, mul(d, ext)), kind: r.kind, dash: [5, 5], thin: true });
+      }
+
+      // 2. Magnetic orthogonal alignment & face-closing snap + orange (#D97757) guide lines
+      const ctx = this.T.ctx();
+      const pxTol = Math.max(0.004, this.h.cam.pixelSize(r.p) * 8);
+      const tol = Math.max(pxTol, segLen * 0.012);
+      const hardSnap = ['end', 'mid', 'guidept', 'center'].includes(r.kind);
+      let alignedToOrigin = false;
+      let snappedPt = r.p;
+      const checkVertex = (wp, isOrigin) => {
+        if (dist(wp, this.start) < EPS || dist(wp, snappedPt) < EPS) return false;
+        const dx = Math.abs(snappedPt[0] - wp[0]);
+        const dy = Math.abs(snappedPt[1] - wp[1]);
+        const dz = Math.abs(snappedPt[2] - wp[2]);
+        // Magnetic snap when drawing along a principal axis and passing near a vertex's orthogonal projection
+        if (!hardSnap && isAxis && segLen > 1e-4) {
+          const d = norm(segVec);
+          if (Math.abs(d[0]) > 0.99 && dx < pxTol && dy > EPS && dz < tol) {
+            snappedPt = [wp[0], snappedPt[1], snappedPt[2]];
+            r.p = snappedPt;
+          } else if (Math.abs(d[1]) > 0.99 && dy < pxTol && dx > EPS && dz < tol) {
+            snappedPt = [snappedPt[0], wp[1], snappedPt[2]];
+            r.p = snappedPt;
+          } else if (Math.abs(d[2]) > 0.99 && dz < pxTol && (dx > EPS || dy > EPS)) {
+            snappedPt = [snappedPt[0], snappedPt[1], wp[2]];
+            r.p = snappedPt;
+          }
+        }
+        const adx = Math.abs(snappedPt[0] - wp[0]);
+        const ady = Math.abs(snappedPt[1] - wp[1]);
+        const adz = Math.abs(snappedPt[2] - wp[2]);
+        // Aligned along two coordinates (orthogonal closing alignment on X, Y, or Z!)
+        const aligned = (adx < tol && ady < tol) || (adx < tol && adz < tol) || (ady < tol && adz < tol);
+        if (aligned) {
+          lines[0].b = snappedPt;
+          lines.push({ a: snappedPt, b: wp, kind: 'dravo-guide', dash: [4, 4], thin: true });
+          alignPoints.push(wp);
+          if (isOrigin) alignedToOrigin = true;
+          return true;
+        }
+        return false;
+      };
+
+      if (this.chainOrigin) {
+        checkVertex(this.chainOrigin, true);
+        // Subtle orange closing direction ray once >= 2 edges have been drawn
+        if (!alignedToOrigin && this.chainCount >= 2 && dist(r.p, this.chainOrigin) > EPS) {
+          lines.push({ a: r.p, b: this.chainOrigin, kind: 'dravo-guide', dash: [2, 5], thin: true, faint: true });
+          alignPoints.push(this.chainOrigin);
+        }
+      }
+
+      // Also check up to 60 vertices in the open context for orthogonal alignment
+      let checked = 0;
+      for (const [, lv] of ctx.def.verts) {
+        if (++checked > 60) break;
+        const wp = this.T.world(lv);
+        if (this.chainOrigin && dist(wp, this.chainOrigin) < EPS) continue;
+        if (checkVertex(wp, false) && alignPoints.length >= 3) break;
+      }
+
+      if (alignedToOrigin) {
+        o.tip = (o.tip ? o.tip + ' · ' : '') + 'Aligned to close face';
+      } else if (this.chainOrigin && this.chainCount >= 2 && dist(r.p, this.chainOrigin) < 0.02) {
+        o.tip = 'Close Face';
+      }
+
+      o.lines = lines;
+      if (alignPoints.length) o.alignPoints = alignPoints;
+      this.h.vcb(t('m3d.vcb.length'), this.fmt(segLen));
     }
     this.h.overlay(o);
   }
@@ -456,6 +536,8 @@ class LineTool extends ClickTool {
     const r = this.cur || this.T.snap(ev);
     if (!this.start) {
       this.start = r.p;
+      this.chainOrigin = r.p;
+      this.chainCount = 0;
       this.plane = r.face ? r.face.plane : null;
       this.busy = true;
       this.h.tip(this.hint);
@@ -470,7 +552,14 @@ class LineTool extends ClickTool {
     const a = T.local(this.start), b = T.local(p), hint = T.localDir(T.towardEye(p));
     m.change(t('m3d.undo.line'), () => addEdge(T.ctx().def, a, b, { hint }), [T.ctx().def.id]);
     const closed = T.ctx().def.faces.size > before;
-    this.start = closed ? null : p;
+    if (closed) {
+      this.start = null;
+      this.chainOrigin = null;
+      this.chainCount = 0;
+    } else {
+      this.start = p;
+      this.chainCount += 1;
+    }
     this.busy = !closed;
     this.h.changed();
     this.h.tip(this.hint);
@@ -537,11 +626,20 @@ class RectTool extends ClickTool {
       const ray = this.h.cam.ray(ev.x, ev.y), g = rayPlane(ray.o, ray.d, this.plane);
       if (g && g.t > 0) q = g.p;
     }
-    const w = dot(sub(q, this.p0), this.u), h = dot(sub(q, this.p0), this.v);
+    let w = dot(sub(q, this.p0), this.u), h = dot(sub(q, this.p0), this.v);
+    const hardSnap = ['end', 'mid', 'guidept', 'center'].includes(r.kind);
+    const sqTol = Math.max(0.004, this.h.cam.pixelSize(q) * 8);
+    let sq = false;
+    if (!hardSnap && Math.abs(w) > EPS && Math.abs(h) > EPS && Math.abs(Math.abs(w) - Math.abs(h)) <= sqTol) {
+      h = Math.sign(h) * Math.abs(w);
+      sq = true;
+    } else if (Math.abs(Math.abs(w) - Math.abs(h)) < 1e-6 * Math.max(1, Math.abs(w))) {
+      sq = true;
+    }
     this.wh = [w, h];
     const pts = rectPts(this.p0, this.u, this.v, w, h);
-    const sq = Math.abs(Math.abs(w) - Math.abs(h)) < 1e-9 * Math.max(1, Math.abs(w));
-    this.h.overlay({ poly: pts, polyKind: this.T.planeSel?.kind, marker: this.marker(r), tip: r.tip || (sq ? t('m3d.tip.square') : '') });
+    const diag = sq ? [{ a: pts[0], b: pts[2], kind: 'dravo-guide', dash: [4, 4], thin: true }] : undefined;
+    this.h.overlay({ poly: pts, polyKind: this.T.planeSel?.kind, lines: diag, marker: this.marker(r), tip: r.tip || (sq ? t('m3d.tip.square') : '') });
     this.h.vcb(t('m3d.vcb.dimensions'), this.fmt(Math.abs(w)) + ', ' + this.fmt(Math.abs(h)));
   }
   pickPoint(ev) {
@@ -595,19 +693,39 @@ class RectTool extends ClickTool {
   make(w, h) {
     if (Math.abs(w) <= EPS || Math.abs(h) <= EPS) return;
     const T = this.T;
-    const pts = rectPts(this.p0, this.u, this.v, w, h).map((p) => T.local(p));
-    const hint = T.localDir(this.onFace || Math.abs(dot(this.n, T.axes().z)) > 0.999 ? this.n : T.towardEye(this.p0));
+    const p0 = this.p0, u = this.u, v = this.v, n = this.n, onFace = this.onFace;
+    const pts = rectPts(p0, u, v, w, h).map((p) => T.local(p));
+    const hint = T.localDir(onFace || Math.abs(dot(n, T.axes().z)) > 0.999 ? n : T.towardEye(p0));
     this.h.model.change(t('m3d.undo.rectangle'), () => addPolygon(T.ctx().def, pts, hint), this.scope());
+    this.amend = { step: this.h.model.lastStep(), p0, u, v, n, onFace, sw: Math.sign(w) || 1, sh: Math.sign(h) || 1, path: this.h.path.slice() };
     if (T.lock && !T.lock.shift) T.lock = null;
     this.reset();
     this.h.changed();
     this.h.overlay(null);
+    this.h.vcb(t('m3d.vcb.dimensions'), this.fmt(Math.abs(w)) + ', ' + this.fmt(Math.abs(h)));
     this.h.tip(this.hint);
   }
+  canType() { const a = this.amend; return !!(a && same(a.path, this.h.path) && this.h.model.lastStep() === a.step); }
   value(v) {
-    if (!this.p0 || v.kind !== 'list' || v.vs.length !== 2) return false;
-    const [cw, ch] = this.wh || [1, 1];
-    this.make(Math.sign(cw || 1) * Math.abs(v.vs[0]), Math.sign(ch || 1) * Math.abs(v.vs[1]));
+    let vw = null, vh = null;
+    if (v.kind === 'list' && v.vs.length === 2) { vw = v.vs[0]; vh = v.vs[1]; }
+    else if (v.kind === 'len' && Math.abs(v.v) > EPS) { vw = v.v; vh = v.v; }
+    else return false;
+    if (this.p0) {
+      const [cw, ch] = this.wh || [1, 1];
+      this.make(Math.sign(cw || 1) * Math.abs(vw), Math.sign(ch || 1) * Math.abs(vh));
+      return true;
+    }
+    const a = this.amend;
+    if (!a || !same(a.path, this.h.path) || Math.abs(vw) <= EPS || Math.abs(vh) <= EPS) return false;
+    const T = this.T;
+    const w = a.sw * Math.abs(vw), h = a.sh * Math.abs(vh);
+    const pts = rectPts(a.p0, a.u, a.v, w, h).map((p) => T.local(p));
+    const hint = T.localDir(a.onFace || Math.abs(dot(a.n, T.axes().z)) > 0.999 ? a.n : T.towardEye(a.p0));
+    if (!this.h.model.amendLast(a.step, (m) => addPolygon(m.context(this.h.path).def, pts, hint))) return false;
+    this.h.changed();
+    this.h.vcb(t('m3d.vcb.dimensions'), this.fmt(Math.abs(w)) + ', ' + this.fmt(Math.abs(h)));
+    return true;
   }
   cancel() { this.reset(); }
 }
@@ -673,18 +791,21 @@ class CircleTool extends ClickTool {
   make(rad) {
     if (rad <= EPS) return;
     const T = this.T;
-    const pts = ngonPts(this.c0, this.n, this.u, rad, this.sides).map((p) => T.local(p));
-    const hint = T.localDir(this.onFace || Math.abs(dot(this.n, T.axes().z)) > 0.999 ? this.n : T.towardEye(this.c0));
+    const c0 = this.c0, n = this.n, u = this.u, onFace = this.onFace, sides = this.sides;
+    const pts = ngonPts(c0, n, u, rad, sides).map((p) => T.local(p));
+    const hint = T.localDir(onFace || Math.abs(dot(n, T.axes().z)) > 0.999 ? n : T.towardEye(c0));
     this.h.model.change(this.name === 'circle' ? t('m3d.undo.circle') : t('m3d.undo.polygon'), () => { addPolygon(T.ctx().def, pts, hint); tagCurve(T.ctx().def, pts, this.name, true); }, this.scope());
+    this.amend = { step: this.h.model.lastStep(), c0, n, u, onFace, sides, path: this.h.path.slice() };
     if (T.lock && !T.lock.shift) T.lock = null;   // 0.15 FX.1148: a hold left on never blocks the next circle
     this.reset();
     this.h.changed();
     this.h.overlay(null);
-    this.h.vcb(t('m3d.vcb.sides'), String(this.sides));
+    this.h.vcb(t('m3d.vcb.radius'), this.fmt(rad));
     this.h.tip(this.hint);
   }
+  canType() { const a = this.amend; return !!(a && same(a.path, this.h.path) && this.h.model.lastStep() === a.step); }
   value(v) {
-    if (v.kind === 'sides' || (!this.c0 && v.kind === 'len' && v.num !== null && Number.isInteger(v.num))) {
+    if (v.kind === 'sides' || (!this.c0 && !this.canType() && v.kind === 'len' && v.num !== null && Number.isInteger(v.num))) {
       const n = v.kind === 'sides' ? v.n : v.num;
       if (n < 3 || n > 999) { this.h.print('Use 3 to 999 sides.'); return false; }
       this.sides = n;
@@ -693,8 +814,20 @@ class CircleTool extends ClickTool {
       if (this.lastEv) this.hover(this.lastEv);
       return true;
     }
-    if (!this.c0 || v.kind !== 'len') return false;
-    this.make(Math.abs(v.v));
+    if (v.kind !== 'len' || Math.abs(v.v) <= EPS) return false;
+    if (this.c0) {
+      this.make(Math.abs(v.v));
+      return true;
+    }
+    const a = this.amend;
+    if (!a || !same(a.path, this.h.path)) return false;
+    const T = this.T, rad = Math.abs(v.v);
+    const pts = ngonPts(a.c0, a.n, a.u, rad, a.sides).map((p) => T.local(p));
+    const hint = T.localDir(a.onFace || Math.abs(dot(a.n, T.axes().z)) > 0.999 ? a.n : T.towardEye(a.c0));
+    if (!this.h.model.amendLast(a.step, (m) => { const d = m.context(this.h.path).def; addPolygon(d, pts, hint); tagCurve(d, pts, this.name, true); })) return false;
+    this.h.changed();
+    this.h.vcb(t('m3d.vcb.radius'), this.fmt(rad));
+    return true;
   }
   cancel() { this.reset(); }
 }
@@ -1272,30 +1405,58 @@ class OffsetTool extends ClickTool {
   }
   make(d) {
     const T = this.T, def = T.ctx().def;
+    const fid = this.fid, chain = this.chain, n = this.n;
+    let outFace = null;
     try {
-      if (this.fid !== null) {
-        const fid = this.fid;
-        this.h.model.change(t('m3d.undo.offset'), () => offsetFace(def, fid, d), [def.id]);
+      if (fid !== null) {
+        this.h.model.change(t('m3d.undo.offset'), (m) => { const r = offsetFace(m.context(this.h.path).def, fid, d); outFace = r?.face ?? null; }, [def.id]);
       } else {
-        const chain = this.chain, n = this.n;
-        this.h.model.change(t('m3d.undo.offset'), () => {
-          const r = offsetChainPts(def, chain, d, n);
-          const P = r.pts, kinds = new Set(chain.map((id) => def.edges.get(id)?.curve).filter(Boolean));
-          for (let i = 0; i + 1 < P.length + (r.closed ? 1 : 0); i++) addEdge(def, P[i], P[(i + 1) % P.length], { hint: n });
-          if (kinds.size === 1 && chain.every((id) => def.edges.get(id)?.curve)) tagCurve(def, P, [...kinds][0].split(':')[0], r.closed);
-        });
+        this.h.model.change(t('m3d.undo.offset'), (m) => {
+          const dd = m.context(this.h.path).def;
+          const r = offsetChainPts(dd, chain, d, n);
+          const P = r.pts, kinds = new Set(chain.map((id) => dd.edges.get(id)?.curve).filter(Boolean));
+          for (let i = 0; i + 1 < P.length + (r.closed ? 1 : 0); i++) addEdge(dd, P[i], P[(i + 1) % P.length], { hint: n });
+          if (kinds.size === 1 && chain.every((id) => dd.edges.get(id)?.curve)) tagCurve(dd, P, [...kinds][0].split(':')[0], r.closed);
+        }, [def.id]);
       }
     } catch (err) { this.h.print(t('m3d.tool.offset_failed', { error: err.message })); return; }
     T.lastOffset = d;
-    this.h.print('Offset ' + this.fmt(Math.abs(d)) + (this.fid !== null ? (d > 0 ? ' inward.' : ' outward.') : '.'));
-    this.h.setSel([]);
-    this.reset(); this.h.changed(); this.h.overlay(null); this.h.vcb(t('m3d.vcb.distance'), ''); this.h.tip(this.hint);
+    this.amend = { step: this.h.model.lastStep(), fid, chain, n, sign: d < 0 ? -1 : 1, path: this.h.path.slice() };
+    this.h.print('Offset ' + this.fmt(Math.abs(d)) + (fid !== null ? (d > 0 ? ' inward.' : ' outward.') : '.'));
+    this.h.setSel(outFace !== null ? [{ t: 'f', id: outFace }] : []);
+    this.reset(); this.h.changed(); this.h.overlay(null); this.h.vcb(t('m3d.vcb.distance'), this.fmt(Math.abs(d))); this.h.tip(this.hint);
   }
+  canType() { const a = this.amend; return !!(a && same(a.path, this.h.path) && this.h.model.lastStep() === a.step); }
   value(v) {
-    if (v.kind !== 'len' || (this.fid === null && !this.chain)) return false;
-    if (!v.v) return false;
-    const sign = v.v < 0 ? -1 : 1;
-    this.make(sign * Math.abs(v.v) * (this.d < 0 ? -1 : 1));
+    if (v.kind !== 'len' || !v.v) return false;
+    if (this.fid !== null || this.chain) {
+      const sign = v.v < 0 ? -1 : 1;
+      this.make(sign * Math.abs(v.v) * (this.d < 0 ? -1 : 1));
+      return true;
+    }
+    const a = this.amend;
+    if (!a || !same(a.path, this.h.path)) return false;
+    const d = (v.v < 0 ? -1 : 1) * Math.abs(v.v) * a.sign;
+    let outFace = null;
+    try {
+      const ok = this.h.model.amendLast(a.step, (m) => {
+        const dd = m.context(this.h.path).def;
+        if (a.fid !== null) {
+          const r = offsetFace(dd, a.fid, d);
+          outFace = r?.face ?? null;
+        } else {
+          const r = offsetChainPts(dd, a.chain, d, a.n);
+          const P = r.pts, kinds = new Set(a.chain.map((id) => dd.edges.get(id)?.curve).filter(Boolean));
+          for (let i = 0; i + 1 < P.length + (r.closed ? 1 : 0); i++) addEdge(dd, P[i], P[(i + 1) % P.length], { hint: a.n });
+          if (kinds.size === 1 && a.chain.every((id) => dd.edges.get(id)?.curve)) tagCurve(dd, P, [...kinds][0].split(':')[0], r.closed);
+        }
+      });
+      if (!ok) return false;
+    } catch (err) { this.h.print(t('m3d.tool.offset_failed', { error: err.message })); return true; }
+    this.T.lastOffset = d;
+    this.h.setSel(outFace !== null ? [{ t: 'f', id: outFace }] : []);
+    this.h.changed();
+    this.h.vcb(t('m3d.vcb.distance'), this.fmt(Math.abs(d)));
     return true;
   }
   cancel() { this.reset(); }
@@ -1622,6 +1783,7 @@ class MoveTool extends ClickTool {
     this.reset();
     this.h.overlay(null);
     this.h.changed();
+    if (copy) this.h.vcb(t('m3d.vcb.distance'), '');
     this.h.tip(copy ? liveArrayTip(this.h, src, t('m3d.tool.copied_type_3x_for_more_copies')) : this.hint);
     this.done();
   }
@@ -1665,8 +1827,11 @@ class MoveTool extends ClickTool {
         }
         return out;
       }, this.scope());
+      // Keep lastCopy live so the user can immediately adjust the count (e.g. x5 -> x8 -> /4) just like SketchUp
+      this.lastCopy = { ...this.lastCopy, sel: made.map((x) => x.t + x.id).sort().join(), step: this.h.model.lastStep() };
       this.h.setSel(made);
       this.h.changed();
+      this.h.tip(v.kind === 'array' ? `Copied ×${n} · Type another count (e.g. x${n + 2} or /${n}) to adjust` : `Divided into ${n} copies · Type another count to adjust`);
       return true;
     }
     return false;

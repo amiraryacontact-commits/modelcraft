@@ -33,8 +33,10 @@ const ORIGIN = META.origin || 'https://getcadcraft.com';
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
-  '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8', '.map': 'application/json', '.tza': 'application/octet-stream',
+  '.hdr': 'application/octet-stream',
   '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.icc': 'application/vnd.iccprofile',
   '.data': 'application/octet-stream', '.craft': 'text/plain; charset=utf-8',
 };
@@ -55,9 +57,31 @@ function inside(base, rel) {
   return p === base || p.startsWith(base + path.sep) ? p : null;
 }
 
+// Machine-specific settings come from the environment or a git-ignored .env at the repository root (see .env.example).
+try { if (fs.existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(ROOT, '.env')); } catch (e) { console.warn('serve: .env not read:', e.message); }
+const DRAVO_PBR_DIR = process.env.DRAVO_PBR_DIR ? path.resolve(process.env.DRAVO_PBR_DIR) : null;
+const DRAVO_HDRI_DIR = process.env.DRAVO_HDRI_DIR ? path.resolve(process.env.DRAVO_HDRI_DIR) : null;
+const DRAVO_ICONS_PACK_DIR = path.join(ROOT, 'sketchup-inspired-svg-icon-pack', 'icons');
+const DRAVO_ICONS_ROOT_DIR = path.join(ROOT, 'icons');
+
 /** The local file for a URL path (may not exist yet for vendor files). {file, vendor?: {lib, ver, rest}} | null */
 export function mapUrl(pathname) {
   let m;
+  if ((m = pathname.match(/^\/assets\/dravo-icons\/(.*)$/))) {
+    const p1 = inside(DRAVO_ICONS_PACK_DIR, m[1]);
+    if (p1 && fs.existsSync(p1)) return { file: p1 };
+    const p2 = inside(DRAVO_ICONS_ROOT_DIR, m[1]);
+    return { file: p2 };
+  }
+  if ((m = pathname.match(/^\/assets\/dravo-rt\/(.*)$/))) {
+    return { file: inside(path.join(VENDOR, 'dravo-rt'), m[1]) };
+  }
+  if ((m = pathname.match(/^\/assets\/dravo-pbr\/(.*)$/))) {
+    return DRAVO_PBR_DIR ? { file: inside(DRAVO_PBR_DIR, m[1]) } : null;
+  }
+  if ((m = pathname.match(/^\/assets\/dravo-hdri\/(.*)$/))) {
+    return DRAVO_HDRI_DIR ? { file: inside(DRAVO_HDRI_DIR, m[1]) } : null;
+  }
   if ((m = pathname.match(/^\/assets\/apps\/([a-z0-9-]+)\/dev\/(.*)$/))) {
     return m[1] === SLUG ? { file: inside(APP_DIR, m[2]) } : null;
   }
@@ -108,6 +132,334 @@ function fallbackPage() {
   });
 }
 
+const DRAVO_AI_SYSTEM = `You are Dravo AI, an expert agentic 3D CAD & architectural modeling copilot built directly into Dravo 3D Studio.
+You have direct, live control over the 3D geometry kernel through your tools.
+
+CRITICAL RULES:
+1. ALWAYS EXECUTE geometry operations directly using your tools (offset_face, push_pull, move_selection, rotate_selection, scale_selection, mirror_selection, delete_selection, paint_faces, create_box, create_cylinder, create_polygon, add_edge, modify_geometry, etc.).
+2. NEVER tell the user "I cannot do this" and NEVER substitute switch_tool when you have a tool that performs the operation directly. Only call switch_tool if the user explicitly asks to activate/select a UI tool.
+3. ALL lengths and coordinates in tool arguments MUST be in METERS (convert mm/cm to meters accurately: 30mm = 0.03, 150mm = 0.15, 250cm = 2.5).
+4. Coordinate system: Z is UP (z=0 is ground), X is right, Y is depth.
+5. For offset_face: POSITIVE distance = INWARD (creates an inner face inside the boundary, e.g. 0.03 for 30mm inward offset); NEGATIVE distance = OUTWARD. If the user says "offset 30 mm" without specifying inward/outward, default to inward (+0.03).
+6. For push_pull: POSITIVE distance = along the face's outward normal; NEGATIVE distance = inward (recess/cut opening). You can chain offset_face -> push_pull using the returned innerFaceId!
+7. For multi-step requests (e.g. "offset 30mm and push in 200mm", "cut a window", "make a table with chairs", "create a 3x3 array"), chain tool calls across turns using exact face/instance IDs returned by previous tools.
+8. If a tool returns an error, inspect the error and adjust parameters or inspect_scene to recover automatically.
+9. Reply concisely in the same language as the user (e.g. Azerbaijani or English), confirming exact dimensions and operations performed.
+
+Available material IDs: dravo-oak-parquet, dravo-walnut, dravo-pine-boards, dravo-concrete-exp, dravo-concrete-dark, dravo-brick-red, dravo-plaster-white, dravo-glass-clear, dravo-glass-blue, dravo-alu-7016, dravo-alu-9005, dravo-steel-brushed, dravo-corten, dravo-copper, dravo-marble-white, dravo-granite-grey, dravo-tile-ceramic-w (or any #rrggbb hex color).`;
+
+const DRAVO_AI_TOOLS = [
+  {
+    name: 'inspect_scene',
+    description: 'Inspect the current 3D scene in detail: selected entities (faces with IDs, normals, areas, centers, width/height; edges; instances), all faces (up to limit), groups/instances with bounding boxes, and scene bounds.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        include_all_faces: { type: 'boolean', description: 'Include a summary of all faces in the active context (default false, returns selection + scene overview).' },
+        limit: { type: 'number', description: 'Max faces to list when include_all_faces is true (default 40).' },
+      },
+    },
+  },
+  {
+    name: 'offset_face',
+    description: 'Offset one or more faces by a distance in meters. Positive distance = INWARD (splits face and creates innerFaceId); negative distance = OUTWARD. Uses currently selected faces if face_ids is omitted.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        distance: { type: 'number', description: 'Offset distance in METERS. Positive = inward (e.g. 0.03 for 30mm inward), negative = outward.' },
+        face_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific face IDs. If omitted, operates on currently selected faces.' },
+        select_result: { type: 'boolean', description: 'Select the resulting inner/new face(s) after offset (default true).' },
+      },
+      required: ['distance'],
+    },
+  },
+  {
+    name: 'push_pull',
+    description: 'Push/pull (extrude or recess/cut) one or more faces by distance in meters. Positive = along face normal (outward), negative = opposite face normal (inward/cut). Uses currently selected faces if face_ids is omitted.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        distance: { type: 'number', description: 'Distance in METERS. Positive = along face normal, negative = inward.' },
+        face_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific face IDs. If omitted, operates on currently selected faces.' },
+        select_result: { type: 'boolean', description: 'Keep/select the moved face after push/pull (default true).' },
+      },
+      required: ['distance'],
+    },
+  },
+  {
+    name: 'move_selection',
+    description: 'Move (translate) the current selection (or specified faces/instances) by [dx, dy, dz] in meters. Set copy=true to duplicate, and count>1 for a linear array.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        dx: { type: 'number', description: 'X offset in meters (default 0).' },
+        dy: { type: 'number', description: 'Y offset in meters (default 0).' },
+        dz: { type: 'number', description: 'Z offset in meters (default 0).' },
+        copy: { type: 'boolean', description: 'If true, copy instead of moving original (default false).' },
+        count: { type: 'number', description: 'Number of copies for linear array when copy=true (default 1).' },
+        include_connected: { type: 'boolean', description: 'Include all geometry connected to selected faces/edges (default false).' },
+      },
+    },
+  },
+  {
+    name: 'rotate_selection',
+    description: 'Rotate the current selection around an axis by degrees. Set copy=true and count>1 for a radial array.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        degrees: { type: 'number', description: 'Rotation angle in degrees (right-hand rule).' },
+        axis: { type: 'string', enum: ['x', 'y', 'z'], description: 'Rotation axis (default "z").' },
+        center: { type: 'array', items: { type: 'number' }, description: 'Optional pivot [x, y, z] in meters. Defaults to selection bounding-box center.' },
+        copy: { type: 'boolean', description: 'If true, rotate a copy (default false).' },
+        count: { type: 'number', description: 'Number of rotated copies when copy=true (default 1).' },
+        include_connected: { type: 'boolean', description: 'Include connected geometry (default false).' },
+      },
+      required: ['degrees'],
+    },
+  },
+  {
+    name: 'scale_selection',
+    description: 'Scale the current selection uniformly (factor) or per-axis (sx, sy, sz) around center.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        factor: { type: 'number', description: 'Uniform scale factor (e.g. 1.5 or 0.5).' },
+        sx: { type: 'number', description: 'X scale factor (overrides factor on X).' },
+        sy: { type: 'number', description: 'Y scale factor (overrides factor on Y).' },
+        sz: { type: 'number', description: 'Z scale factor (overrides factor on Z).' },
+        center: { type: 'array', items: { type: 'number' }, description: 'Optional pivot [x, y, z] in meters. Defaults to selection center.' },
+        include_connected: { type: 'boolean', description: 'Include connected geometry (default false).' },
+      },
+    },
+  },
+  {
+    name: 'mirror_selection',
+    description: 'Mirror (flip) the current selection across X, Y, or Z axis plane through center.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        axis: { type: 'string', enum: ['x', 'y', 'z'], description: 'Plane normal axis to mirror across (default "x").' },
+        center: { type: 'array', items: { type: 'number' }, description: 'Optional mirror plane point [x, y, z]. Defaults to selection center.' },
+        copy: { type: 'boolean', description: 'If true, mirror a copy and keep original (default false).' },
+        include_connected: { type: 'boolean', description: 'Include connected geometry (default false).' },
+      },
+    },
+  },
+  {
+    name: 'delete_selection',
+    description: 'Delete the current selection, or specific face_ids / edge_ids / instance_ids.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        face_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific face IDs to delete.' },
+        edge_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific edge IDs to delete.' },
+        instance_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific instance IDs to delete.' },
+      },
+    },
+  },
+  {
+    name: 'paint_faces',
+    description: 'Apply a material ID or #rrggbb color to selected faces, specified face_ids, or all faces.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        material: { type: 'string', description: 'Material ID (e.g. "dravo-oak-parquet") or hex color (e.g. "#d97706").' },
+        face_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific face IDs. If omitted, uses selected faces.' },
+        all: { type: 'boolean', description: 'If true, paint all faces in the active context.' },
+      },
+      required: ['material'],
+    },
+  },
+  {
+    name: 'select_entities',
+    description: 'Programmatically select faces/entities in the scene.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['face_ids', 'all', 'none', 'top_faces', 'largest_face', 'connected'], description: 'Selection mode.' },
+        face_ids: { type: 'array', items: { type: 'number' }, description: 'Face IDs when mode is "face_ids".' },
+      },
+      required: ['mode'],
+    },
+  },
+  {
+    name: 'create_box',
+    description: 'Create a 3D box (rectangular prism) in meters. Returns created face IDs including topFaceId.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number', description: 'Origin X in meters (default 0).' },
+        y: { type: 'number', description: 'Origin Y in meters (default 0).' },
+        z: { type: 'number', description: 'Origin Z in meters (default 0).' },
+        w: { type: 'number', description: 'Width along X in meters.' },
+        d: { type: 'number', description: 'Depth along Y in meters.' },
+        h: { type: 'number', description: 'Height along Z in meters (0 creates a flat 2D rectangle).' },
+        material: { type: 'string', description: 'Optional material ID or #rrggbb color.' },
+      },
+      required: ['w', 'd'],
+    },
+  },
+  {
+    name: 'create_cylinder',
+    description: 'Create a 3D cylinder (or 2D circle if h=0) in meters.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number', description: 'Center X in meters (default 0).' },
+        y: { type: 'number', description: 'Center Y in meters (default 0).' },
+        z: { type: 'number', description: 'Base Z in meters (default 0).' },
+        r: { type: 'number', description: 'Radius in meters.' },
+        h: { type: 'number', description: 'Height in meters (default 2.8, 0 for flat circle).' },
+        segments: { type: 'number', description: 'Circle segments (default 32).' },
+        material: { type: 'string', description: 'Optional material ID or #rrggbb color.' },
+      },
+      required: ['r'],
+    },
+  },
+  {
+    name: 'create_polygon',
+    description: 'Create a planar polygon face from 3D points [[x,y,z], ...] in meters, with optional extrusion height.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'List of [x, y, z] vertices in meters (at least 3).' },
+        extrude: { type: 'number', description: 'Optional push/pull height in meters (default 0).' },
+        material: { type: 'string', description: 'Optional material ID or #rrggbb color.' },
+      },
+      required: ['points'],
+    },
+  },
+  {
+    name: 'add_edge',
+    description: 'Draw a 3D line edge between two points in meters (automatically splits coplanar faces).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        start: { type: 'array', items: { type: 'number' }, description: 'Start point [x, y, z] in meters.' },
+        end: { type: 'array', items: { type: 'number' }, description: 'End point [x, y, z] in meters.' },
+      },
+      required: ['start', 'end'],
+    },
+  },
+  {
+    name: 'create_architecture',
+    description: 'Create high-level architectural presets (room, table, stairs) in meters.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['room', 'table', 'stairs'], description: 'Preset type.' },
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+        w: { type: 'number', description: 'Width in meters.' },
+        d: { type: 'number', description: 'Depth in meters.' },
+        h: { type: 'number', description: 'Height in meters.' },
+        wallThickness: { type: 'number', description: 'Wall thickness for room (default 0.2).' },
+        steps: { type: 'number', description: 'Number of steps for stairs (default 10).' },
+        stepDepth: { type: 'number', description: 'Step tread depth in meters (default 0.28).' },
+        stepHeight: { type: 'number', description: 'Step riser height in meters (default 0.18).' },
+      },
+      required: ['kind'],
+    },
+  },
+  {
+    name: 'modify_geometry',
+    description: 'Run specialized CAD operations on the selection: reverse_faces, divide_edges, follow_me, merge_coplanar, soften_edges, group_selection, explode_selection, hide_selection, unhide_all.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        op: {
+          type: 'string',
+          enum: ['reverse_faces', 'divide_edges', 'follow_me', 'merge_coplanar', 'soften_edges', 'group_selection', 'explode_selection', 'hide_selection', 'unhide_all'],
+        },
+        count: { type: 'number', description: 'Segment count for divide_edges (default 2).' },
+        angle_deg: { type: 'number', description: 'Angle threshold in degrees for soften_edges (default 30).' },
+        name: { type: 'string', description: 'Group name for group_selection.' },
+        face_id: { type: 'number', description: 'Profile face ID for follow_me.' },
+        path_edge_ids: { type: 'array', items: { type: 'number' }, description: 'Path edge IDs for follow_me.' },
+      },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'app_command',
+    description: 'Execute app-level commands: undo, redo, zoom_extents, clear_scene, set_units, set_theme, or switch_tool (ONLY when user explicitly asks to switch UI tool).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', enum: ['undo', 'redo', 'zoom_extents', 'clear_scene', 'set_units', 'set_theme', 'switch_tool'] },
+        units: { type: 'string', enum: ['mm', 'cm', 'm', 'in', 'ft'] },
+        theme: { type: 'string', enum: ['light', 'dark'] },
+        tool: { type: 'string', enum: ['select', 'line', 'rect', 'circle', 'push', 'move', 'rotate', 'scale', 'offset', 'follow', 'paint', 'erase'] },
+      },
+      required: ['command'],
+    },
+  },
+];
+
+/** The Anthropic key: ANTHROPIC_API_KEY, else the first sk-ant-… (or first line) of the file DRAVO_API_KEY_FILE names. */
+function readClaudeApiKey() {
+  if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY.trim();
+  const p = process.env.DRAVO_API_KEY_FILE;
+  if (!p) return '';
+  try {
+    const raw = fs.readFileSync(p, 'utf8').trim();
+    const m = raw.match(/sk-ant-[A-Za-z0-9_-]+/);
+    return m ? m[0] : raw.split(/\r?\n/)[0].trim();
+  } catch { return ''; }
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+/**
+ * Only this page may spend the key: a JSON POST (cross-site pages can't send one without a CORS preflight, which this server
+ * never answers), from this origin, to a loopback Host (no DNS rebinding), from this machine unless DRAVO_AI_ALLOW_LAN=1.
+ * Returns the reason it is refused, or ''.
+ */
+function aiRefusal(req) {
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return 'Content-Type must be application/json';
+  const host = String(req.headers.host || '');
+  const hostName = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const lan = process.env.DRAVO_AI_ALLOW_LAN === '1';
+  if (!lan && !LOOPBACK.has(req.socket.remoteAddress || '')) return 'AI is only served to this computer';
+  if (!lan && !['localhost', '127.0.0.1', '::1'].includes(hostName)) return 'Unexpected Host';
+  const origin = req.headers.origin;
+  if (origin && origin !== 'http://' + host) return 'Cross-origin request refused';
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin') return 'Cross-site request refused';
+  return '';
+}
+
+/** The conversation as Claude takes it: user/assistant turns only, at most 60, content a string or an array of blocks. */
+function cleanMessages(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 60) return null;
+  const out = [];
+  for (const m of list) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) return null;
+    if (typeof m.content !== 'string' && !Array.isArray(m.content)) return null;
+    out.push({ role: m.role, content: m.content });
+  }
+  return out;
+}
+
+function readJsonBody(req, limit = 512 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0, done = false;
+    req.on('data', (chunk) => {
+      if (done) return;
+      size += chunk.length;
+      if (size > limit) { done = true; chunks.length = 0; reject(Object.assign(new Error('Body too large'), { status: 413 })); return; }   // the rest is read and dropped, so the 413 reaches the page
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(Object.assign(new Error('Bad JSON'), { status: 400 })); }
+    });
+    req.on('error', (e) => { if (!done) { done = true; reject(e); } });
+  });
+}
+
 export function start(opts = {}) {
   const o = { ...parseArgs([]), ...opts };
   const isolate = (() => {
@@ -115,6 +467,75 @@ export function start(opts = {}) {
   })();
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/api/v1/library/plants.csv') {
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('');
+      return;
+    }
+    if (u.pathname === '/api/ai/claude') {
+      const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error })); };
+      if (req.method !== 'POST') { fail(405, 'POST only'); return; }
+      const refused = aiRefusal(req);
+      if (refused) { req.resume(); fail(403, refused); return; }
+      try {
+        const apiKey = readClaudeApiKey();
+        if (!apiKey) {
+          req.resume();
+          fail(500, 'No Claude API key: set ANTHROPIC_API_KEY or DRAVO_API_KEY_FILE (environment or .env)');
+          return;
+        }
+        const body = await readJsonBody(req);
+        const sceneNote = body.scene
+          ? `\n\nLIVE DRAVO SCENE CONTEXT (meters, Z-up):\n${JSON.stringify(body.scene)}`
+          : (body.context ? `\n\nLIVE DRAVO SCENE CONTEXT:\n${JSON.stringify(body.context)}` : '');
+        let messages;
+        if (Array.isArray(body.messages) && body.messages.length) {
+          messages = cleanMessages(body.messages);
+          if (!messages) { fail(400, 'Bad messages'); return; }
+        } else {
+          const prompt = String(body.prompt || '').trim();
+          const history = Array.isArray(body.history) ? body.history.slice(-6) : [];
+          messages = [
+            ...history.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
+            { role: 'user', content: prompt },
+          ];
+        }
+        const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify({
+            model: 'claude-sonnet-5-5',
+            max_tokens: 4096,
+            system: DRAVO_AI_SYSTEM + sceneNote,
+            tools: DRAVO_AI_TOOLS,
+            messages,
+          }),
+        });
+        const apiJson = await apiRes.json();
+        if (!apiRes.ok) {
+          res.writeHead(apiRes.status, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: apiJson?.error?.message || 'Claude API error' }));
+          return;
+        }
+        const content = Array.isArray(apiJson.content) ? apiJson.content : [];
+        const text = content.filter((c) => c.type === 'text').map((c) => c.text || '').join('\n').trim();
+        const toolUses = content.filter((c) => c.type === 'tool_use');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+          stop_reason: apiJson.stop_reason || 'end_turn',
+          content,
+          text,
+          tool_uses: toolUses,
+        }));
+      } catch (err) {
+        if (!res.headersSent) fail(err.status || 500, err.message || 'AI request failed');
+      }
+      return;
+    }
     const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     if (['require-corp', 'credentialless'].includes(isolate)) {
       head['Cross-Origin-Opener-Policy'] = 'same-origin';

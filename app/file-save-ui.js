@@ -60,7 +60,7 @@ export function mountFileSave(ctx) {
   // app's own dialogs, where Save writes the opened file in place. Exports are always a copy.
   const fileHost = getHost({ app: 'modelcraft' });
   ST.saveTarget = null;   // the HostFile the open model came from, when Save can write it in place
-  const MODEL_TYPES = [{ description: ctx.t('app.file.type.model'), extensions: ['.modelcraft'] }];
+  const MODEL_TYPES = [{ description: ctx.t('app.file.type.model'), extensions: ['.dravo', '.modelcraft'] }];
   // 0.7 XF.9: USD opens as the model too (Open) and is a choice in Save as — never the default (owner, 2026-10-20)
   const OPEN_TYPES = [...MODEL_TYPES, { description: ctx.t('ifc.file.type'), extensions: ['.ifc', '.ifczip'] }, { description: ctx.t('usd.file.type'), extensions: ['.usd', '.usda', '.usdc', '.usdz'] }];
   const IMPORT_TYPES = [{ description: ctx.t('app.file.type.import'), extensions: ['.ifc', '.ifczip', '.skp', '.dae', '.obj', '.glb', '.gltf', '.dwg', '.dxf', '.ccbundle', '.ply', '.stl', '.abc', '.fbx', '.usd', '.usda', '.usdc', '.usdz', '.step', '.stp', '.3dm', '.sc', '.solidcraft', '.igs', '.iges', '.fcstd', '.sldprt', '.f3d', '.f3z', '.ipt', '.iam', '.catpart', '.prt', '.ics', '.sat', '.sab', '.smt', '.smb', '.ad_prt', '.par', '.psm', '.asm', '.pvz', '.eprt', '.easm', '.3ds', '.wrl', '.x3d', '.off', '.amf', '.vtk', '.vtu', '.vtp', '.splat', '.spz', '.wrz', '.blend', '.scad', '.u3d', '.pdf', '.unitypackage', '.ksplat', '.b3d', '.rlf', '.prisma', '.nas', '.bdf', '.dat', '.las', '.laz', '.e57', '.xyz', '.pts', '.pcd', '.ptx'] }];
@@ -190,14 +190,14 @@ export function mountFileSave(ctx) {
     if (c === 'modelcraft-older') {   // 0.11 DC.27: new ids numbered again into the range 0.10 and older read (ids-mc.js olderCopy); not this model's file
       let data;
       try { data = prettyJson(olderCopy(modelData({ stamp: true }))); } catch { print(ctx.t('file.older.full')); return false; }
-      const name = base() + ' (0.10).modelcraft';   // i18n-ignore: a file name
+      const name = base() + ' (0.10).dravo';   // i18n-ignore: a file name
       const r = await fileHost.save({ target: null, data, name, types: MODEL_TYPES });
       if (!r.ok) { if (!r.cancelled) print(ctx.t('app.save.failed', { error: String(r.error?.message || r.error || '') })); return false; }
       print(ctx.t('file.older.saved', { file: r.path || r.name || name }));
       return true;
     }
     if (c === 'modelcraft') {
-      const name = base() + '.modelcraft';
+      const name = base() + '.dravo';
       const r = await fileHost.save({ target: null, data: modelText(true), name, types: MODEL_TYPES });
       if (!r.ok) { if (!r.cancelled) print(ctx.t('app.save.failed', { error: String(r.error?.message || r.error || '') })); return false; }
       if (r.target?.writable) ST.saveTarget = r.target;
@@ -241,7 +241,7 @@ export function mountFileSave(ctx) {
       asNew = c === 'new';
     }
     const target = asNew ? null : ST.saveTarget;
-    const name = base() + (asNew ? ' (copy)' : '') + '.modelcraft';   // i18n-ignore: a file name
+    const name = base() + (asNew ? ' (copy)' : '') + '.dravo';   // i18n-ignore: a file name
     // writing the opened file in place: the text comes from the worker pool; a save that may open the browser's dialog keeps
     // the click's activation, so its text is written here first (0.10 PERF.38)
     const data = target?.writable ? await modelTextAsync(true) : modelText(true);

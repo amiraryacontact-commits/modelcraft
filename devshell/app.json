@@ -3,7 +3,7 @@
     "version": 1,
     "app": {
         "slug": "modelcraft",
-        "name": "ModelCraft",
+        "name": "Dravo",
         "layer": "orange",
         "role": "3D modeling for design",
         "tagline": "Push, pull and think in three dimensions.",

@@ -218,7 +218,8 @@ function init(root) {
   // (0.7 UNITS: or the length unit starred in Settings › General › Units, when ModelCraft has it)
   const MC_UNITS = Object.keys(UNIT_LABELS);   // the model units ModelCraft has (ids as in the shared table)
   // (0.7.1 71.13: Preferences › New models first, when it keeps a start)
-  const newUnits = () => readTemplate(MC_UNITS)?.units || defaultUnit('length', { offer: MC_UNITS, fallback: localeUnits((navigator.languages && navigator.languages[0]) || navigator.language || '') });
+  const savedUnit = (() => { try { const u = localStorage.getItem('sg-units'); return MC_UNITS.includes(u) ? u : null; } catch { return null; } })();
+  const newUnits = () => savedUnit || readTemplate(MC_UNITS)?.units || 'mm';
   model.units = newUnits();
 
   // ---- host for the tools ----

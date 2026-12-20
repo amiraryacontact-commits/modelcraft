@@ -1399,8 +1399,50 @@ float ccInk(float kind, vec2 q) {
       }
       g.globalAlpha = 1;
     }
-    if (o.poly) for (let i = 0; i < o.poly.length; i++) line(o.poly[i], o.poly[(i + 1) % o.poly.length], o.polyKind ? this.color(o.polyKind) : this.c.ink, 1.5);
-    for (const l of o.lines || []) line(l.a, l.b, this.color(l.kind), l.dash ? 1.25 : 2, l.dash ? [6, 4] : null);
+    if (o.poly) for (let i = 0; i < o.poly.length; i++) line(o.poly[i], o.poly[(i + 1) % o.poly.length], o.polyKind ? this.color(o.polyKind) : this.c.ink, 1.75);
+    // Mini 3-axis RGB hairline gizmo at Line start anchor
+    if (o.gizmoOrigin) {
+      const p0 = o.gizmoOrigin;
+      const s0 = this.cam.project(p0, vp);
+      if (s0) {
+        g.save();
+        g.setLineDash([]);
+        g.lineWidth = 1.2;
+        g.globalAlpha = 0.7;
+        for (const [vec, col] of [[[1, 0, 0], '#EF4444'], [[0, 1, 0], '#22C55E'], [[0, 0, 1], '#3B82F6']]) {
+          const s1 = this.cam.project(add(p0, vec), vp);
+          if (!s1) continue;
+          const dx = s1[0] - s0[0], dy = s1[1] - s0[1], d = Math.hypot(dx, dy);
+          if (d < 0.5) continue;
+          const ux = (dx / d) * 20, uy = (dy / d) * 20;
+          g.strokeStyle = col;
+          g.beginPath(); g.moveTo(s0[0] - ux * 0.35, s0[1] - uy * 0.35); g.lineTo(s0[0] + ux, s0[1] + uy); g.stroke();
+        }
+        g.restore();
+      }
+    }
+    for (const l of o.lines || []) {
+      const col = l.kind === 'dravo-guide' ? '#D97757' : this.color(l.kind);
+      const isInfer = l.kind === 'axis-x' || l.kind === 'axis-y' || l.kind === 'axis-z' || l.kind === 'parallel' || l.kind === 'perp' || l.kind === 'lock';
+      const w = l.thin ? 1.15 : l.dash ? 1.5 : isInfer ? 2.5 : 2;
+      const dash = Array.isArray(l.dash) ? l.dash : l.dash ? [6, 4] : null;
+      g.save();
+      if (l.faint) g.globalAlpha = 0.55;
+      else if (l.thin) g.globalAlpha = 0.85;
+      line(l.a, l.b, col, w, dash);
+      g.restore();
+    }
+    for (const ap of o.alignPoints || []) {
+      const s = this.cam.project(ap, vp);
+      if (!s) continue;
+      g.save();
+      g.setLineDash([]);
+      g.strokeStyle = '#D97757';
+      g.fillStyle = 'rgba(217, 119, 87, 0.25)';
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(s[0], s[1], 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.restore();
+    }
     for (const p of o.points || []) this.cross(g, this.cam.project(p, vp), this.c.ink2);
     // a curve's points while it is edited (M27): squares, the one under the pointer filled
     (o.grips || []).forEach((p, i) => {
@@ -1436,16 +1478,52 @@ float ccInk(float kind, vec2 q) {
       const s = this.cam.project(o.marker.p, vp);
       if (s) this.markerAt(g, s, o.marker.kind);
     }
-    if (o.tip && u.mouse) {
-      g.setLineDash([]);
-      g.font = '600 12px Archivo, system-ui, sans-serif';
-      const w = g.measureText(o.tip).width + 10;
-      let x = u.mouse.x + 16, y = u.mouse.y + 18;
-      if (x + w > this.w - 4) x = u.mouse.x - w - 12;
-      if (y + 20 > this.h - 4) y = u.mouse.y - 28;
-      g.fillStyle = this.c.bg; g.strokeStyle = this.c.ink; g.lineWidth = 1;
-      g.fillRect(x, y, w, 19); g.strokeRect(x + 0.5, y + 0.5, w - 1, 18);
-      g.fillStyle = this.c.ink; g.fillText(o.tip, x + 5, y + 13.5);
+    if ((o.tip || o.marker) && u.mouse) {
+      const vcbEl = document.querySelector('[data-vcb]');
+      const liveVal = vcbEl && vcbEl.value && (o.lines?.length || o.poly?.length || o.faces?.length) ? vcbEl.value.trim() : '';
+      const label = o.tip && liveVal ? `${o.tip}  ·  ${liveVal}` : (o.tip || liveVal);
+      if (label) {
+        g.save();
+        g.setLineDash([]);
+        g.font = '500 11.5px Inter, system-ui, sans-serif';
+        const dotKind = o.marker?.kind || '';
+        const dotColor = dotKind === 'end' ? '#10B981'
+          : dotKind === 'mid' ? '#06B6D4'
+          : dotKind === 'edge' || dotKind === 'guide' ? '#EF4444'
+          : dotKind === 'face' ? '#3B82F6'
+          : dotKind === 'axis-x' ? '#EF4444'
+          : dotKind === 'axis-y' ? '#22C55E'
+          : dotKind === 'axis-z' ? '#3B82F6'
+          : dotKind === 'parallel' || dotKind === 'perp' ? '#D946EF'
+          : '#D97757';
+        const padL = dotKind ? 18 : 9;
+        const w = g.measureText(label).width + padL + 9;
+        const h = 23;
+        let x = u.mouse.x + 16, y = u.mouse.y + 18;
+        if (x + w > this.w - 8) x = u.mouse.x - w - 12;
+        if (y + h > this.h - 8) y = u.mouse.y - h - 10;
+        g.shadowColor = 'rgba(0,0,0,0.16)';
+        g.shadowBlur = 10;
+        g.shadowOffsetY = 3;
+        g.fillStyle = this.c.bg;
+        g.strokeStyle = dotKind ? dotColor : 'rgba(128,128,128,0.28)';
+        g.lineWidth = 1;
+        g.beginPath();
+        if (g.roundRect) g.roundRect(x, y, w, h, 7);
+        else g.rect(x, y, w, h);
+        g.fill();
+        g.shadowColor = 'transparent';
+        g.stroke();
+        if (dotKind) {
+          g.fillStyle = dotColor;
+          g.beginPath();
+          g.arc(x + 9.5, y + h / 2, 3.2, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.fillStyle = this.c.ink;
+        g.fillText(label, x + padL, y + 15.2);
+        g.restore();
+      }
     }
   }
   /** A dimension: extension lines, the dimension line with ticks at its ends, and its length in a box. */
@@ -1577,14 +1655,34 @@ float ccInk(float kind, vec2 q) {
     g.fillStyle = color; g.textAlign = 'center'; g.fillText(text, l.M[0], b.y + b.h * 0.7); g.textAlign = 'start';
   }
   markerAt(g, s, kind) {
-    const col = this.color(kind);
-    g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = col; g.fillStyle = col;
+    const col = kind === 'end' ? '#10B981'
+      : kind === 'mid' ? '#06B6D4'
+      : kind === 'edge' || kind === 'guide' ? '#EF4444'
+      : kind === 'face' ? '#3B82F6'
+      : kind === 'center' || kind === 'origin' ? '#D97757'
+      : this.color(kind);
     const [x, y] = s;
-    g.beginPath();
-    if (kind === 'end' || kind === 'mid' || kind === 'center' || kind === 'origin' || kind === 'guidept') { g.arc(x, y, 5.5, 0, Math.PI * 2); g.globalAlpha = 0.35; g.fill(); g.globalAlpha = 1; g.stroke(); }
-    else if (kind === 'edge' || kind === 'guide') { g.rect(x - 4.5, y - 4.5, 9, 9); g.stroke(); }
-    else if (kind === 'face') { g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke(); }
-    else { g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); }
+    g.save();
+    g.setLineDash([]);
+    // Crisp halo for instant contrast on both Light and Dark canvases
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = 3.5;
+    if (kind === 'end' || kind === 'mid' || kind === 'center' || kind === 'origin' || kind === 'guidept') {
+      g.beginPath(); g.arc(x, y, 5.2, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = col; g.fill();
+      g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
+    } else if (kind === 'edge' || kind === 'guide') {
+      g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+      g.strokeStyle = col; g.lineWidth = 2; g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+    } else if (kind === 'face') {
+      const diamond = () => { g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); };
+      diamond(); g.stroke();
+      g.strokeStyle = col; g.fillStyle = 'rgba(59,130,246,0.22)'; g.lineWidth = 1.8; diamond(); g.fill(); g.stroke();
+    } else {
+      g.beginPath(); g.arc(x, y, 3.8, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = col; g.fill();
+    }
+    g.restore();
   }
   cross(g, s, color) {
     if (!s) return;

@@ -532,12 +532,12 @@
 
 /* 0.9 FX.87: the version / lab build is the title of the area badge (app-bar.inc); app-tooltips.js shows it as the one Bootstrap tooltip. */
 
-/* 2026-11-09 (owner): ONE function sets the tab title for every app. The page's own title (app-shell.inc) is "<App> | CadCraft" on /use and "<App> — Lab | CadCraft" on /lab;
- * with a document open it becomes  [• ]<document name> — <App>[ — Lab] | CadCraft : the unsaved mark first, a long document name cut in its own text (never the app name or the
- * suffix), and the "| CadCraft" suffix always last. ccSetDocTitle(name, dirty) with no name puts the plain page title back.
+/* 2026-11-09 (owner): ONE function sets the tab title for every app. The page's own title (app-shell.inc) is "<App>" on /use and "<App> — Lab" on /lab;
+ * with a document open it becomes  [• ]<document name> — <App>[ — Lab] : the unsaved mark first, a long document name cut in its own text (never the app name or the
+ * suffix), and the "" suffix always last. ccSetDocTitle(name, dirty) with no name puts the plain page title back.
  * THE PATTERN IS THIS ONE FUNCTION (TITLE_MAX is the cut length). */
 (function () {
-  var TITLE_MAX = 48, base = document.title, SUFFIX = ' | CadCraft';
+  var TITLE_MAX = 48, base = document.title, SUFFIX = '';
   var head = base.slice(-SUFFIX.length) === SUFFIX ? base.slice(0, -SUFFIX.length) : base;
   window.ccSetDocTitle = function (name, dirty) {
     var n = String(name == null ? '' : name).trim();

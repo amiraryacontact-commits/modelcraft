@@ -428,10 +428,18 @@ export function mountPointer(ctx) {
     if (k === 'PageDown') { e.preventDefault(); ctx.stepScene(1); return; }
     if (k === 'PageUp') { e.preventDefault(); ctx.stepScene(-1); return; }
     if (k === 'Enter') { if (tools.tool.busy) { e.preventDefault(); tools.tool.finish?.(); } return; }
+    if ((k === 'x' || k === 'X' || k === '*' || k === '/') && tools.copyIsSel?.()) {
+      e.preventDefault();
+      ui.vcb.value = k;
+      ui.vcb.focus();
+      ui.vcb.setSelectionRange(k.length, k.length);
+      return;
+    }
     if (VCB_START.test(k)) {
       e.preventDefault();
       ui.vcb.value = k;
       ui.vcb.focus();
+      ui.vcb.setSelectionRange(k.length, k.length);
       return;
     }
     if (e.altKey) return;

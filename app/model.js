@@ -1063,7 +1063,7 @@ export function pushPull(def, fid, distance) {
     if (-distance > t - EPS) distance = -t;
   }
   const map = new Map();
-  for (const v of vids) map.set(v, vAdd(def, add(def.verts.get(v), mul(n, distance))));
+  for (const v of vids) map.set(v, vertexAt(def, add(def.verts.get(v), mul(n, distance))));
   const orig = f.loops.map((l) => l.slice());
   const top = orig.map((l) => l.map((v) => map.get(v)));
   const lone = !solid;
@@ -1072,19 +1072,53 @@ export function pushPull(def, fid, distance) {
   else if (!lone) def.faces.delete(fid);
   const topId = fAdd(def, flip ? top.map((l) => l.slice().reverse()) : top, f.color);
   const sideEdges = [];
+  const sidePlanes = [];
+  const pushPairs = [];
   for (const l of orig) {
     for (let i = 0; i < l.length; i++) {
       const a = l[i], b = l[(i + 1) % l.length], a2 = map.get(a), b2 = map.get(b);
       const quad = [a, b, b2, a2];
-      fAdd(def, [flip ? quad.reverse() : quad], f.color);
+      const qid = fAdd(def, [flip ? quad.reverse() : quad], f.color);
       sideEdges.push(edgeBetween(def, a, a2), edgeBetween(def, a, b));
+      pushPairs.push([a, b], [a2, b2], [a, a2], [b, b2]);
+      const qf = def.faces.get(qid);
+      if (qf) {
+        const qn = faceNormal(def, qf);
+        if (len(qn) > EPS) {
+          const sp = planeFrom(qn, def.verts.get(a));
+          if (!sidePlanes.some((p) => samePlane(p, sp))) sidePlanes.push(sp);
+        }
+      }
     }
   }
   cleanup(def);
   const topFace = def.faces.get(topId);
   if (topFace) reface(def, planeFrom(n, def.verts.get(topFace.loops[0][0])));
+  if (!lone) {
+    for (const sp of sidePlanes) {
+      let coplanarCount = 0;
+      for (const g of def.faces.values()) {
+        if (g.loops.every((l) => l.every((v) => onPlane(sp, def.verts.get(v))))) {
+          if (++coplanarCount >= 2) break;
+        }
+      }
+      if (coplanarCount >= 2) reface(def, sp);
+    }
+  }
   cleanup(def);
-  mergeCoplanar(def, sideEdges.filter((x) => x !== null));
+  if (!lone) {
+    const efClean = edgeFaces(def);
+    let removedAny = false;
+    for (const [u, v] of pushPairs) {
+      const eid = edgeBetween(def, u, v);
+      if (eid !== null && !(efClean.get(key(u, v))?.length)) {
+        eRemove(def, eid);
+        removedAny = true;
+      }
+    }
+    if (removedAny) removeLooseVerts(def);
+  }
+  mergeCoplanar(def, sideEdges.filter((x) => x !== null && def.edges.has(x)));
   // the sides of a pulled circle read as one smooth surface: soften edges between side faces < 25° apart
   const ef2 = edgeFaces(def);
   for (const l of orig) for (const a of l) {
@@ -1430,7 +1464,7 @@ export function dividePlan(def, what, n) {
   const run = curveRun(def, what.curve, what.edge ?? ci.edges[0]);
   if (run.edges.length !== ci.edges.length) ci = { ...ci, ...run, round: false };
   // an arc or circle whose own corners nothing else uses, lying flat in its faces' planes: re-drawn with n segments
-  if (ci.round && ci.flat && (ci.kind === 'arc' || ci.kind === 'circle') && ci.verts.length === ci.segs + (ci.closed ? 0 : 1)) {
+  if (ci.round && ci.flat && (ci.kind === 'arc' || ci.kind === 'circle' || ci.kind === 'polygon') && ci.verts.length === ci.segs + (ci.closed ? 0 : 1)) {
     const ve = vertEdges(def), inner = ci.closed ? ci.verts : ci.verts.slice(1, -1);
     if (inner.every((v) => (ve.get(v) || []).length === 2)) {
       const p0 = def.verts.get(ci.verts[0]), p1 = def.verts.get(ci.verts[1]), u = norm(sub(p0, ci.center));
@@ -2289,7 +2323,7 @@ export class Model {
     this.tags = [];               // 0.4 M6: [{name, hidden, color?}] (color: 0.15 VX.9) — a placement's `tag` names one; hidden tags are not drawn
     this.objectSets = [];         // 0.14 MW.379: [{id, name, items: [path]}] (object-sets.js) — objects kept under a name
     this.folders = [];            // 0.14 MW.470: [{id, name, parent (id|null), open, locked}] — Outliner folders that only order the list; a placement's `folder` names one
-    this.units = 'ft-in';
+    this.units = 'mm';
     this.variables = [];          // 0.14 MW.274: [{name, text}] sizes with a name (variables.js); replaced, never edited in place
     this.nextId = 1;
     this.version = 0;
@@ -3642,7 +3676,7 @@ export class Model {
     dropDangling(this);
     this.folders = cleanFolders(j.folders, defs);   // 0.14 MW.470
     this.objectSets = readObjectSets(j.objectSets);   // 0.14 MW.379: a damaged set is left out
-    this.units = UNIT_KEYS.includes(j.units) ? j.units : 'ft-in';
+    this.units = UNIT_KEYS.includes(j.units) ? j.units : 'mm';
     this.variables = cleanVariables(j.variables);
     this.nextId = Math.max(Number.isInteger(j.nextId) ? j.nextId : 1, maxId + 1);
     if (!keepHistory) { this.undoStack = []; this.redoStack = []; this.dirty = false; this._base = null; this.uid = newUid(); }

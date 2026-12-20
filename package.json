@@ -1,7 +1,7 @@
 {
-    "name": "modelcraft",
+    "name": "dravo",
     "private": true,
-    "description": "ModelCraft — 3D modeling for design (the CadCraft family)",
+    "description": "Dravo — 3D modeling studio (based on ModelCraft, Apache-2.0)",
     "scripts": {
         "start": "node devshell/serve.mjs",
         "test": "node devshell/test.mjs",

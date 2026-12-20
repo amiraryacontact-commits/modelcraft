@@ -24,7 +24,7 @@ const M = (id, cat, color, look, tex = null, bump = 0.6) => ({ id, cat, color, r
 /** MW.521: a gem: clear, solid, with its own index and Abbe number (diamond: n 2.417, V 55) so the path tracer splits its light into colours. */
 const GEM = (id, color, ior, abbe) => ({ ...M(id, 'glass', color, [0.02, 0, 0.95]), ior, disp: abbe });
 
-export const CATEGORIES = ['brick', 'siding', 'roofing', 'wood', 'stone', 'tile', 'concrete', 'finish', 'ground', 'glass', 'metal'];
+export const CATEGORIES = ['metal', 'glass', 'wood', 'concrete', 'brick', 'finish', 'tile', 'stone', 'plastic', 'siding', 'roofing', 'ground'];
 
 export const MATERIALS = [
   M('brick-red', 'brick', '#94503c', [0.85, 0], { kind: 'brick', color: '#9c4a35', mortar: '#bdb5a8', size: [0.9, 0.6], seed: 11 }),
@@ -62,6 +62,59 @@ export const MATERIALS = [
   GEM('gem-diamond', '#f4f8ff', 2.417, 55),
   M('metal-steel', 'metal', '#9aa0a6', [0.35, 1]),
   M('metal-dark', 'metal', '#3d4247', [0.45, 1]),
+
+  // ---- Dravo Architectural Material Library (imported from Dravo BIM Studio) ----
+  M('dravo-alu-7016', 'metal', '#383e42', [0.45, 0.1]),
+  M('dravo-alu-9016', 'metal', '#f1f0ea', [0.45, 0.1]),
+  M('dravo-alu-9005', 'metal', '#0e0e10', [0.45, 0.1]),
+  M('dravo-alu-anod-dark', 'metal', '#4a4d50', [0.3, 1]),
+  M('dravo-alu-anod-nat', 'metal', '#c8cacc', [0.3, 1]),
+  M('dravo-steel-brushed', 'metal', '#b4b7ba', [0.3, 1]),
+  M('dravo-steel-stainless', 'metal', '#d0d3d6', [0.12, 1]),
+  M('dravo-steel-galv', 'metal', '#a9adb1', [0.55, 1]),
+  M('dravo-corten', 'metal', '#8a4b2a', [0.85, 0.4]),
+  M('dravo-copper', 'metal', '#b87333', [0.35, 1]),
+  M('dravo-zinc-ti', 'metal', '#8c9093', [0.55, 1]),
+  M('dravo-chrome', 'metal', '#e5e7e9', [0.05, 1]),
+
+  M('dravo-glass-clear', 'glass', '#e8f1f2', [0.02, 0, 0.85]),
+  M('dravo-glass-blue', 'glass', '#6f9fc8', [0.03, 0, 0.65]),
+  M('dravo-glass-green', 'glass', '#8fbfa8', [0.03, 0, 0.65]),
+  M('dravo-glass-grey', 'glass', '#5f6a70', [0.03, 0, 0.55]),
+  M('dravo-glass-frosted', 'glass', '#e6eef0', [0.45, 0, 0.4]),
+  M('dravo-glass-reflective', 'glass', '#3b5566', [0.04, 0.6, 0.35]),
+
+  M('dravo-oak-parquet', 'wood', '#b98a5a', [0.45, 0], { kind: 'planks', color: '#b98a5a', boards: 8, size: [1.2, 1.2], seed: 141 }, 0.3),
+  M('dravo-laminate-oak', 'wood', '#c9a57a', [0.4, 0], { kind: 'planks', color: '#c9a57a', boards: 8, size: [1.2, 1.2], seed: 142 }, 0.25),
+  M('dravo-walnut', 'wood', '#6b4a33', [0.5, 0], { kind: 'planks', color: '#6b4a33', boards: 8, size: [1.2, 1.2], seed: 143 }, 0.3),
+  M('dravo-pine-boards', 'wood', '#d8b483', [0.7, 0], { kind: 'planks', color: '#d8b483', boards: 8, size: [1.6, 1.6], seed: 144 }, 0.35),
+  M('dravo-larch', 'wood', '#b07a4a', [0.75, 0], { kind: 'planks', color: '#b07a4a', boards: 8, size: [1.8, 1.8], seed: 145 }, 0.4),
+  M('dravo-timber-white', 'wood', '#f3f1ea', [0.5, 0]),
+
+  M('dravo-concrete-exp', 'concrete', '#a8a8a8', [0.9, 0], { kind: 'concrete', color: '#a8a8a8', size: [2.0, 2.0], seed: 171 }, 0.45),
+  M('dravo-concrete-pol', 'concrete', '#9b9b98', [0.35, 0], { kind: 'concrete', color: '#9b9b98', size: [2.0, 2.0], seed: 172 }, 0.2),
+  M('dravo-concrete-dark', 'concrete', '#6e6e6c', [0.85, 0], { kind: 'concrete', color: '#6e6e6c', size: [2.0, 2.0], seed: 173 }, 0.45),
+
+  M('dravo-brick-red', 'brick', '#b5654a', [0.9, 0], { kind: 'brick', color: '#b5654a', mortar: '#d0c8bc', size: [0.9, 0.6], seed: 111 }),
+  M('dravo-brick-yellow', 'brick', '#d6b98a', [0.9, 0], { kind: 'brick', color: '#d6b98a', mortar: '#e0d8c8', size: [0.9, 0.6], seed: 112 }),
+  M('dravo-brick-clinker', 'brick', '#5a3a30', [0.75, 0], { kind: 'brick', color: '#5a3a30', mortar: '#7c746c', size: [0.9, 0.6], seed: 113 }),
+
+  M('dravo-plaster-white', 'finish', '#f2efe8', [0.9, 0], { kind: 'stucco', color: '#f2efe8', size: [1.0, 1.0], seed: 181 }, 0.3),
+  M('dravo-render-grey', 'finish', '#c9c6c0', [0.9, 0], { kind: 'stucco', color: '#c9c6c0', size: [1.0, 1.0], seed: 182 }, 0.4),
+  M('dravo-paint-white-matt', 'finish', '#f4f4f1', [0.8, 0]),
+  M('dravo-paint-white-satin', 'finish', '#f4f4f1', [0.45, 0]),
+  M('dravo-paint-anthracite', 'finish', '#383e42', [0.6, 0]),
+
+  M('dravo-tile-ceramic-w', 'tile', '#f0f0ee', [0.2, 0], { kind: 'tile', color: '#f0f0ee', tiles: 4, size: [0.6, 0.6], rough: 0.2, seed: 161 }, 0.25),
+  M('dravo-tile-porcelain-g', 'tile', '#8e8e8c', [0.3, 0], { kind: 'tile', color: '#8e8e8c', tiles: 2, size: [1.2, 1.2], rough: 0.3, seed: 162 }, 0.25),
+  M('dravo-granite-grey', 'stone', '#8a8a88', [0.35, 0], { kind: 'stone', ashlar: true, color: '#8a8a88', rows: 4, size: [1.2, 1.2], seed: 151 }, 0.3),
+  M('dravo-marble-white', 'stone', '#ecebe6', [0.15, 0], { kind: 'stone', ashlar: true, color: '#ecebe6', mortar: '#dad8d0', rows: 4, size: [1.2, 1.2], seed: 152 }, 0.15),
+  M('dravo-limestone', 'stone', '#d8cfbd', [0.8, 0], { kind: 'stone', ashlar: true, color: '#d8cfbd', rows: 5, size: [1.5, 1.5], seed: 153 }, 0.5),
+
+  M('dravo-pvc-white', 'plastic', '#f2f2f2', [0.4, 0]),
+  M('dravo-pvc-anthracite', 'plastic', '#3b3f42', [0.4, 0]),
+  M('dravo-fabric-grey', 'plastic', '#7a7a7a', [0.97, 0]),
+  M('dravo-rubber-black', 'plastic', '#1d1d1d', [0.9, 0]),
 ];
 
 const BY_ID = new Map(MATERIALS.map((m) => [m.id, m]));

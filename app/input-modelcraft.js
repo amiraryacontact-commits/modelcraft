@@ -39,9 +39,9 @@
 import { setMouse } from './input-mouse.js';
 
 const C = (id, group, icon, sel, more = {}) => ({ id, group, icon, sel, label: 'input.cmd.' + id, defKeys: [], ...more });
-const A = (act) => `.mc-tools [data-act="${act}"]`;
-const TL = (tool) => `.mc-tools [data-tool="${tool}"]`;
-const X = (fmt) => `.mc-tools [data-export="${fmt}"]`;
+const A = (act) => `.mc [data-act="${act}"]`;
+const TL = (tool) => `.mc [data-tool="${tool}"]`;
+const X = (fmt) => `.mc [data-export="${fmt}"]`;
 /**
  * 0.7.1: the workspaces' own toolbar groups (workspaces.js toolbarGroups; ws-<id>.js), in the page from the start and hidden
  * until that workspace opens; a button only acts in its own workspace (hidden = off, as the toolbar shows it). Command
@@ -531,7 +531,7 @@ export function hooks({ t } = {}) {
     keepKey(combo) {
       // 0.15 FX.1271: a digit (or Shift+digit: * and ( start a calculation) while what was just made can still be adjusted by typing
       // (a dimension just placed, a push/pull just finished, a copy just placed) goes to the value box, not to a docked command line
-      if (/^(Shift\+)?[0-9]$/.test(combo) && window.modelcraft?.tools?.canType?.()) return true;
+      if ((/^(Shift\+)?[0-9]$/.test(combo) || /^(Shift\+)?[xX*/]$/.test(combo) || combo === 'x' || combo === 'X') && window.modelcraft?.tools?.canType?.()) return true;
       const p = window.ccInput?.current();
       if (!p) return false;
       const set = KEYSETS[keySetOf(p)];

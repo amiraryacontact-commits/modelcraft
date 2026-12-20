@@ -1,0 +1,906 @@
+/* Dravo AI — Agentic Claude-powered 3D CAD Copilot & Live Geometry Executor */
+import {
+  addEdge,
+  addPolygon,
+  connected,
+  copySel,
+  divideEdges,
+  eraseSel,
+  faceArea,
+  faceNormal,
+  flipSel,
+  followMe,
+  hideSel,
+  mergeCoplanar,
+  ngonPts,
+  offsetFace,
+  paintFaces,
+  pushPull,
+  reverseFaces,
+  selVerts,
+  softenEdges,
+  transformSel,
+  unhideAll,
+} from './model.js';
+import {
+  apply,
+  bboxAdd,
+  dist,
+  frame,
+  mmul,
+  neg,
+  rotation,
+  to2,
+  translation,
+} from './vec.js';
+
+const r4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
+const r3v = (v) => [r4(v[0]), r4(v[1]), r4(v[2])];
+
+function normalizePaint(matId) {
+  if (!matId) return null;
+  const s = String(matId).trim();
+  if (!s) return null;
+  return s.startsWith('mat:') || s.startsWith('#') ? s : `mat:${s}`;
+}
+
+function scaleMatrixXYZ(sx, sy, sz, about = [0, 0, 0]) {
+  const S = [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1];
+  return mmul(translation(about), mmul(S, translation(neg(about))));
+}
+
+function axisVector(axis) {
+  if (Array.isArray(axis) && axis.length === 3) return axis.map(Number);
+  if (axis === 'x') return [1, 0, 0];
+  if (axis === 'y') return [0, 1, 0];
+  return [0, 0, 1];
+}
+
+function describeFace(def, fid) {
+  const f = def.faces.get(fid);
+  if (!f) return null;
+  const n = faceNormal(def, f);
+  const fr = frame(n);
+  const outer = f.loops[0].map((v) => def.verts.get(v)).filter(Boolean);
+  if (!outer.length) return null;
+  let cx = 0, cy = 0, cz = 0;
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const p of outer) {
+    cx += p[0]; cy += p[1]; cz += p[2];
+    const [u, v] = to2(fr, p);
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  const k = outer.length;
+  return {
+    id: fid,
+    area: r4(faceArea(def, f)),
+    center: r3v([cx / k, cy / k, cz / k]),
+    normal: r3v(n),
+    size: [r4(maxU - minU), r4(maxV - minV)],
+    holes: Math.max(0, f.loops.length - 1),
+    color: f.color || null,
+  };
+}
+
+function selectionBounds(model, def, sel) {
+  let bb = null;
+  const vs = selVerts(def, sel);
+  for (const vid of vs) {
+    const p = def.verts.get(vid);
+    if (p) bb = bboxAdd(bb, p);
+  }
+  for (const s of sel) {
+    if (s.t !== 'i') continue;
+    const inst = def.insts.get(s.id);
+    if (!inst) continue;
+    const subDef = model.defs.get(inst.def);
+    if (subDef && subDef.verts.size) {
+      for (const p of subDef.verts.values()) {
+        bb = bboxAdd(bb, apply(inst.m, p));
+      }
+    } else {
+      bb = bboxAdd(bb, apply(inst.m, [0, 0, 0]));
+    }
+  }
+  if (!bb) return null;
+  return {
+    min: r3v(bb.min),
+    max: r3v(bb.max),
+    center: r3v([(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2]),
+    size: r3v([bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]]),
+  };
+}
+
+function sceneBounds(model, def) {
+  let bb = null;
+  for (const p of def.verts.values()) bb = bboxAdd(bb, p);
+  for (const inst of def.insts.values()) {
+    const subDef = model.defs.get(inst.def);
+    if (subDef) {
+      for (const p of subDef.verts.values()) bb = bboxAdd(bb, apply(inst.m, p));
+    }
+  }
+  if (!bb) return null;
+  return {
+    min: r3v(bb.min),
+    max: r3v(bb.max),
+    size: r3v([bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]]),
+  };
+}
+
+function buildSceneContext(mc, { includeAllFaces = false, limit = 40 } = {}) {
+  const def = mc.model.context(mc.host.path).def;
+  const sel = mc.host.sel || [];
+  const selFaces = sel.filter((s) => s.t === 'f').map((s) => describeFace(def, s.id)).filter(Boolean);
+  const selEdges = sel.filter((s) => s.t === 'e').slice(0, 30).map((s) => {
+    const e = def.edges.get(s.id);
+    if (!e) return null;
+    const a = def.verts.get(e.a), b = def.verts.get(e.b);
+    return a && b ? { id: s.id, length: r4(dist(a, b)), start: r3v(a), end: r3v(b) } : null;
+  }).filter(Boolean);
+  const selInsts = sel.filter((s) => s.t === 'i').map((s) => {
+    const inst = def.insts.get(s.id);
+    if (!inst) return null;
+    const subDef = mc.model.defs.get(inst.def);
+    return { id: s.id, name: inst.name || subDef?.name || `Group ${s.id}`, defId: inst.def };
+  }).filter(Boolean);
+
+  const ctx = {
+    units: mc.model.units,
+    activeTool: mc.tools.name,
+    counts: { faces: def.faces.size, edges: def.edges.size, instances: def.insts.size },
+    sceneBounds: sceneBounds(mc.model, def),
+    selection: {
+      total: sel.length,
+      faces: selFaces,
+      edges: selEdges,
+      instances: selInsts,
+      bounds: selectionBounds(mc.model, def, sel),
+    },
+  };
+
+  if (def.insts.size > 0) {
+    ctx.instances = [...def.insts.entries()].slice(0, 30).map(([id, inst]) => {
+      const subDef = mc.model.defs.get(inst.def);
+      return { id, name: inst.name || subDef?.name || `Group ${id}`, defId: inst.def };
+    });
+  }
+
+  if (includeAllFaces || def.faces.size <= 12) {
+    const maxF = Math.max(1, Math.min(100, Number(limit) || 40));
+    ctx.faces = [...def.faces.keys()].slice(0, maxF).map((fid) => describeFace(def, fid)).filter(Boolean);
+  }
+
+  return ctx;
+}
+
+function createBoxInDef(def, x, y, z, w, d, h, matId) {
+  const pts = [
+    [x, y, z],
+    [x + w, y, z],
+    [x + w, y + d, z],
+    [x, y + d, z],
+  ];
+  const beforeFaces = new Set(def.faces.keys());
+  addPolygon(def, pts);
+  const newFaces = [...def.faces.keys()].filter((fid) => !beforeFaces.has(fid));
+  if (h !== 0 && newFaces.length > 0) {
+    const fid = newFaces[0];
+    const f = def.faces.get(fid);
+    const nz = f ? faceNormal(def, f)[2] : 1;
+    pushPull(def, fid, nz < 0 ? -h : h);
+  }
+  const createdFaces = [...def.faces.keys()].filter((fid) => !beforeFaces.has(fid));
+  const paint = normalizePaint(matId);
+  if (paint && createdFaces.length) {
+    paintFaces(def, createdFaces, paint);
+  }
+  return createdFaces;
+}
+
+function createCylinderInDef(def, x, y, z, r, h, segs = 32, matId) {
+  const pts = ngonPts([x, y, z], [0, 0, 1], [1, 0, 0], Math.max(0.01, r), Math.max(3, Math.min(128, Math.round(segs))));
+  const beforeFaces = new Set(def.faces.keys());
+  const curveId = `circle:${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const eids = addPolygon(def, pts, { curve: curveId });
+  for (const eid of eids) {
+    const ed = def.edges.get(eid);
+    if (ed) ed.curve = curveId;
+  }
+  const newFaces = [...def.faces.keys()].filter((fid) => !beforeFaces.has(fid));
+  if (h !== 0 && newFaces.length > 0) {
+    const fid = newFaces[0];
+    const f = def.faces.get(fid);
+    const nz = f ? faceNormal(def, f)[2] : 1;
+    pushPull(def, fid, nz < 0 ? -h : h);
+  }
+  const createdFaces = [...def.faces.keys()].filter((fid) => !beforeFaces.has(fid));
+  const paint = normalizePaint(matId);
+  if (paint && createdFaces.length) {
+    paintFaces(def, createdFaces, paint);
+  }
+  return createdFaces;
+}
+
+function resolveTargetSelection(def, mc, includeConnected = false) {
+  const sel = mc.host.sel || [];
+  if (!sel.length) return [];
+  return includeConnected ? connected(def, sel) : sel;
+}
+
+function setSelection(mc, sel) {
+  if (typeof mc.host.setSel === 'function') {
+    mc.host.setSel(sel);
+  } else {
+    mc.host.sel = sel;
+  }
+}
+
+function executeTool(mc, name, input = {}) {
+  const ctx0 = mc.model.context(mc.host.path);
+  const defId = ctx0.def.id;
+
+  try {
+    if (name === 'inspect_scene') {
+      return {
+        ok: true,
+        scene: buildSceneContext(mc, {
+          includeAllFaces: Boolean(input.include_all_faces),
+          limit: input.limit || 40,
+        }),
+      };
+    }
+
+    if (name === 'offset_face') {
+      const distance = Number(input.distance);
+      if (!Number.isFinite(distance) || Math.abs(distance) < 1e-6) {
+        return { ok: false, error: 'distance must be a non-zero number in meters.' };
+      }
+      const faceIds = Array.isArray(input.face_ids) && input.face_ids.length
+        ? input.face_ids.map(Number)
+        : (mc.host.sel || []).filter((s) => s.t === 'f').map((s) => s.id);
+      if (!faceIds.length) {
+        return { ok: false, error: 'No face selected and no face_ids provided. Select a face or call inspect_scene to find face IDs.' };
+      }
+      const results = [];
+      const selectAfter = input.select_result !== false;
+      const nextSel = [];
+      mc.model.change(`Dravo AI: Offset (${r4(distance)}m)`, (m) => {
+        const def = m.context(mc.host.path).def;
+        for (const fid of faceIds) {
+          if (!def.faces.has(fid)) {
+            results.push({ sourceFaceId: fid, error: 'Face not found' });
+            continue;
+          }
+          const before = new Set(def.faces.keys());
+          const out = offsetFace(def, fid, distance);
+          const newFaceIds = [...def.faces.keys()].filter((id) => !before.has(id));
+          const innerFaceId = out?.face ?? (newFaceIds.length ? newFaceIds[0] : null);
+          results.push({
+            sourceFaceId: fid,
+            innerFaceId,
+            newFaceIds,
+            innerFace: innerFaceId ? describeFace(def, innerFaceId) : null,
+          });
+          if (innerFaceId && def.faces.has(innerFaceId)) {
+            nextSel.push({ t: 'f', id: innerFaceId });
+          } else if (newFaceIds.length) {
+            nextSel.push({ t: 'f', id: newFaceIds[0] });
+          }
+        }
+      }, [defId]);
+      if (selectAfter && nextSel.length) setSelection(mc, nextSel);
+      mc.host.changed();
+      return { ok: true, distance, results };
+    }
+
+    if (name === 'push_pull') {
+      const distance = Number(input.distance);
+      if (!Number.isFinite(distance) || Math.abs(distance) < 1e-6) {
+        return { ok: false, error: 'distance must be a non-zero number in meters.' };
+      }
+      const faceIds = Array.isArray(input.face_ids) && input.face_ids.length
+        ? input.face_ids.map(Number)
+        : (mc.host.sel || []).filter((s) => s.t === 'f').map((s) => s.id);
+      if (!faceIds.length) {
+        return { ok: false, error: 'No face selected and no face_ids provided.' };
+      }
+      let createdFaceIds = [];
+      const keptFaceIds = [];
+      mc.model.change(`Dravo AI: Push/Pull (${r4(distance)}m)`, (m) => {
+        const def = m.context(mc.host.path).def;
+        const before = new Set(def.faces.keys());
+        for (const fid of faceIds) {
+          if (!def.faces.has(fid)) continue;
+          pushPull(def, fid, distance);
+          if (def.faces.has(fid)) keptFaceIds.push(fid);
+        }
+        createdFaceIds = [...def.faces.keys()].filter((id) => !before.has(id));
+      }, [defId]);
+      if (input.select_result !== false && keptFaceIds.length) {
+        setSelection(mc, keptFaceIds.map((id) => ({ t: 'f', id })));
+      }
+      mc.host.changed();
+      return { ok: true, distance, modifiedFaceIds: keptFaceIds, createdFaceIds };
+    }
+
+    if (name === 'move_selection') {
+      const dx = Number(input.dx) || 0;
+      const dy = Number(input.dy) || 0;
+      const dz = Number(input.dz) || 0;
+      const copy = Boolean(input.copy);
+      const count = copy ? Math.max(1, Math.min(50, Math.round(Number(input.count) || 1))) : 1;
+      const incConn = Boolean(input.include_connected);
+      if (!mc.host.sel?.length) return { ok: false, error: 'Nothing selected to move.' };
+      let finalSel = mc.host.sel;
+      mc.model.change(copy ? `Dravo AI: Copy x${count}` : 'Dravo AI: Move', (m) => {
+        const def = m.context(mc.host.path).def;
+        const base = resolveTargetSelection(def, mc, incConn);
+        if (!copy) {
+          transformSel(def, base, translation([dx, dy, dz]));
+          finalSel = base;
+        } else {
+          let last = base;
+          for (let i = 1; i <= count; i++) {
+            const cp = copySel(def, base);
+            transformSel(def, cp, translation([dx * i, dy * i, dz * i]));
+            last = cp;
+          }
+          finalSel = last;
+        }
+      }, [defId]);
+      setSelection(mc, finalSel);
+      mc.host.changed();
+      return { ok: true, dx, dy, dz, copy, count };
+    }
+
+    if (name === 'rotate_selection') {
+      const degrees = Number(input.degrees);
+      if (!Number.isFinite(degrees)) return { ok: false, error: 'degrees is required.' };
+      if (!mc.host.sel?.length) return { ok: false, error: 'Nothing selected to rotate.' };
+      const axis = axisVector(input.axis || 'z');
+      const copy = Boolean(input.copy);
+      const count = copy ? Math.max(1, Math.min(50, Math.round(Number(input.count) || 1))) : 1;
+      const incConn = Boolean(input.include_connected);
+      let finalSel = mc.host.sel;
+      let usedCenter = null;
+      mc.model.change(copy ? `Dravo AI: Radial Array x${count}` : `Dravo AI: Rotate ${degrees}°`, (m) => {
+        const def = m.context(mc.host.path).def;
+        const base = resolveTargetSelection(def, mc, incConn);
+        const bb = selectionBounds(m, def, base);
+        usedCenter = Array.isArray(input.center) && input.center.length === 3
+          ? input.center.map(Number)
+          : (bb ? bb.center : [0, 0, 0]);
+        const rad = (degrees * Math.PI) / 180;
+        if (!copy) {
+          transformSel(def, base, rotation(axis, rad, usedCenter));
+          finalSel = base;
+        } else {
+          let last = base;
+          for (let i = 1; i <= count; i++) {
+            const cp = copySel(def, base);
+            transformSel(def, cp, rotation(axis, rad * i, usedCenter));
+            last = cp;
+          }
+          finalSel = last;
+        }
+      }, [defId]);
+      setSelection(mc, finalSel);
+      mc.host.changed();
+      return { ok: true, degrees, axis: input.axis || 'z', center: usedCenter, copy, count };
+    }
+
+    if (name === 'scale_selection') {
+      if (!mc.host.sel?.length) return { ok: false, error: 'Nothing selected to scale.' };
+      const f = Number.isFinite(Number(input.factor)) ? Number(input.factor) : 1;
+      const sx = Number.isFinite(Number(input.sx)) ? Number(input.sx) : f;
+      const sy = Number.isFinite(Number(input.sy)) ? Number(input.sy) : f;
+      const sz = Number.isFinite(Number(input.sz)) ? Number(input.sz) : f;
+      if (Math.abs(sx) < 1e-4 || Math.abs(sy) < 1e-4 || Math.abs(sz) < 1e-4) {
+        return { ok: false, error: 'Scale factors must be non-zero.' };
+      }
+      const incConn = Boolean(input.include_connected);
+      let usedCenter = null;
+      mc.model.change('Dravo AI: Scale', (m) => {
+        const def = m.context(mc.host.path).def;
+        const base = resolveTargetSelection(def, mc, incConn);
+        const bb = selectionBounds(m, def, base);
+        usedCenter = Array.isArray(input.center) && input.center.length === 3
+          ? input.center.map(Number)
+          : (bb ? bb.center : [0, 0, 0]);
+        transformSel(def, base, scaleMatrixXYZ(sx, sy, sz, usedCenter));
+      }, [defId]);
+      mc.host.changed();
+      return { ok: true, sx, sy, sz, center: usedCenter };
+    }
+
+    if (name === 'mirror_selection') {
+      if (!mc.host.sel?.length) return { ok: false, error: 'Nothing selected to mirror.' };
+      const axis = axisVector(input.axis || 'x');
+      const copy = Boolean(input.copy);
+      const incConn = Boolean(input.include_connected);
+      let finalSel = mc.host.sel;
+      mc.model.change(copy ? 'Dravo AI: Mirror Copy' : 'Dravo AI: Mirror', (m) => {
+        const def = m.context(mc.host.path).def;
+        const base = resolveTargetSelection(def, mc, incConn);
+        const bb = selectionBounds(m, def, base);
+        const center = Array.isArray(input.center) && input.center.length === 3
+          ? input.center.map(Number)
+          : (bb ? bb.center : [0, 0, 0]);
+        finalSel = flipSel(def, base, center, axis, copy);
+      }, [defId]);
+      setSelection(mc, finalSel);
+      mc.host.changed();
+      return { ok: true, axis: input.axis || 'x', copy };
+    }
+
+    if (name === 'delete_selection') {
+      const explicit = [];
+      if (Array.isArray(input.face_ids)) for (const id of input.face_ids) explicit.push({ t: 'f', id: Number(id) });
+      if (Array.isArray(input.edge_ids)) for (const id of input.edge_ids) explicit.push({ t: 'e', id: Number(id) });
+      if (Array.isArray(input.instance_ids)) for (const id of input.instance_ids) explicit.push({ t: 'i', id: Number(id) });
+      const target = explicit.length ? explicit : (mc.host.sel || []);
+      if (!target.length) return { ok: false, error: 'Nothing selected or specified to delete.' };
+      mc.model.change('Dravo AI: Delete', (m) => {
+        const def = m.context(mc.host.path).def;
+        eraseSel(def, target);
+      }, [defId]);
+      if (!explicit.length) setSelection(mc, []);
+      mc.host.changed();
+      return { ok: true, deletedCount: target.length };
+    }
+
+    if (name === 'paint_faces') {
+      const paint = normalizePaint(input.material);
+      if (!paint) return { ok: false, error: 'Valid material ID or #rrggbb color is required.' };
+      let paintedCount = 0;
+      mc.model.change('Dravo AI: Paint', (m) => {
+        const def = m.context(mc.host.path).def;
+        let fids;
+        if (input.all) {
+          fids = [...def.faces.keys()];
+        } else if (Array.isArray(input.face_ids) && input.face_ids.length) {
+          fids = input.face_ids.map(Number).filter((id) => def.faces.has(id));
+        } else {
+          fids = (mc.host.sel || []).filter((s) => s.t === 'f').map((s) => s.id);
+        }
+        if (fids.length) {
+          paintFaces(def, fids, paint);
+          paintedCount = fids.length;
+        }
+      }, [defId]);
+      if (!paintedCount) return { ok: false, error: 'No faces found to paint.' };
+      mc.host.changed();
+      return { ok: true, material: paint, paintedCount };
+    }
+
+    if (name === 'select_entities') {
+      const def = mc.model.context(mc.host.path).def;
+      const mode = input.mode;
+      let next = [];
+      if (mode === 'none') {
+        next = [];
+      } else if (mode === 'all') {
+        for (const id of def.faces.keys()) next.push({ t: 'f', id });
+        for (const id of def.edges.keys()) next.push({ t: 'e', id });
+        for (const id of def.insts.keys()) next.push({ t: 'i', id });
+      } else if (mode === 'face_ids') {
+        next = (input.face_ids || []).map(Number).filter((id) => def.faces.has(id)).map((id) => ({ t: 'f', id }));
+      } else if (mode === 'top_faces') {
+        for (const [id, f] of def.faces) {
+          if (faceNormal(def, f)[2] > 0.9) next.push({ t: 'f', id });
+        }
+      } else if (mode === 'largest_face') {
+        let bestId = null, bestA = -1;
+        for (const [id, f] of def.faces) {
+          const a = faceArea(def, f);
+          if (a > bestA) { bestA = a; bestId = id; }
+        }
+        if (bestId !== null) next = [{ t: 'f', id: bestId }];
+      } else if (mode === 'connected') {
+        next = connected(def, mc.host.sel || []);
+      }
+      setSelection(mc, next);
+      return { ok: true, mode, selectedCount: next.length, faceIds: next.filter((s) => s.t === 'f').map((s) => s.id) };
+    }
+
+    if (name === 'create_box') {
+      const x = Number(input.x) || 0;
+      const y = Number(input.y) || 0;
+      const z = Number(input.z) || 0;
+      const w = Math.max(0.01, Number(input.w) || 1);
+      const d = Math.max(0.01, Number(input.d) || 1);
+      const h = Number(input.h) || 0;
+      let createdFaces = [];
+      let topFaceId = null;
+      mc.model.change('Dravo AI: Box', (m) => {
+        const def = m.context(mc.host.path).def;
+        createdFaces = createBoxInDef(def, x, y, z, w, d, h, input.material);
+        for (const fid of createdFaces) {
+          const f = def.faces.get(fid);
+          if (f && faceNormal(def, f)[2] > 0.9) topFaceId = fid;
+        }
+      }, [defId]);
+      mc.host.changed();
+      return { ok: true, createdFaceIds: createdFaces, topFaceId };
+    }
+
+    if (name === 'create_cylinder') {
+      const x = Number(input.x) || 0;
+      const y = Number(input.y) || 0;
+      const z = Number(input.z) || 0;
+      const r = Math.max(0.01, Number(input.r) || 0.4);
+      const h = input.h !== undefined ? Number(input.h) : 2.8;
+      const segs = Number(input.segments) || 32;
+      let createdFaces = [];
+      mc.model.change('Dravo AI: Cylinder', (m) => {
+        const def = m.context(mc.host.path).def;
+        createdFaces = createCylinderInDef(def, x, y, z, r, h, segs, input.material);
+      }, [defId]);
+      mc.host.changed();
+      return { ok: true, createdFaceIds: createdFaces };
+    }
+
+    if (name === 'create_polygon') {
+      const pts = Array.isArray(input.points) ? input.points.map((p) => p.map(Number)) : [];
+      if (pts.length < 3) return { ok: false, error: 'At least 3 points are required.' };
+      const extrude = Number(input.extrude) || 0;
+      let createdFaces = [];
+      mc.model.change('Dravo AI: Polygon', (m) => {
+        const def = m.context(mc.host.path).def;
+        const before = new Set(def.faces.keys());
+        addPolygon(def, pts);
+        const newFaces = [...def.faces.keys()].filter((fid) => !before.has(fid));
+        if (extrude !== 0 && newFaces.length) {
+          pushPull(def, newFaces[0], extrude);
+        }
+        createdFaces = [...def.faces.keys()].filter((fid) => !before.has(fid));
+        const paint = normalizePaint(input.material);
+        if (paint && createdFaces.length) paintFaces(def, createdFaces, paint);
+      }, [defId]);
+      mc.host.changed();
+      return { ok: true, createdFaceIds: createdFaces };
+    }
+
+    if (name === 'add_edge') {
+      const a = Array.isArray(input.start) ? input.start.map(Number) : null;
+      const b = Array.isArray(input.end) ? input.end.map(Number) : null;
+      if (!a || !b || a.length !== 3 || b.length !== 3) return { ok: false, error: 'start and end [x,y,z] are required.' };
+      let newFaces = [];
+      mc.model.change('Dravo AI: Line', (m) => {
+        const def = m.context(mc.host.path).def;
+        const before = new Set(def.faces.keys());
+        addEdge(def, a, b);
+        newFaces = [...def.faces.keys()].filter((fid) => !before.has(fid));
+      }, [defId]);
+      mc.host.changed();
+      return { ok: true, newFaceIds: newFaces };
+    }
+
+    if (name === 'create_architecture') {
+      const kind = input.kind;
+      const x = Number(input.x) || 0;
+      const y = Number(input.y) || 0;
+      const z = Number(input.z) || 0;
+      mc.model.change(`Dravo AI: ${kind}`, (m) => {
+        const def = m.context(mc.host.path).def;
+        if (kind === 'room') {
+          const w = Math.max(1, Number(input.w) || 5);
+          const d = Math.max(1, Number(input.d) || 4);
+          const h = Math.max(1, Number(input.h) || 2.9);
+          const t = Math.max(0.08, Number(input.wallThickness) || 0.2);
+          createBoxInDef(def, x, y, z, w, d, 0.15, 'dravo-oak-parquet');
+          createBoxInDef(def, x, y + d - t, z + 0.15, w, t, h, 'dravo-plaster-white');
+          createBoxInDef(def, x, y, z + 0.15, t, d - t, h, 'dravo-plaster-white');
+          createBoxInDef(def, x + w - 0.08, y, z + 0.15, 0.08, d - t, h, 'dravo-glass-clear');
+        } else if (kind === 'table') {
+          const w = Math.max(0.4, Number(input.w) || 1.8);
+          const d = Math.max(0.4, Number(input.d) || 0.9);
+          const h = Math.max(0.3, Number(input.h) || 0.75);
+          const topT = 0.05;
+          const legH = Math.max(0.1, h - topT);
+          const legS = 0.06;
+          const pad = 0.08;
+          createBoxInDef(def, x, y, z + legH, w, d, topT, 'dravo-oak-parquet');
+          createBoxInDef(def, x + pad, y + pad, z, legS, legS, legH, 'dravo-alu-9005');
+          createBoxInDef(def, x + w - pad - legS, y + pad, z, legS, legS, legH, 'dravo-alu-9005');
+          createBoxInDef(def, x + pad, y + d - pad - legS, z, legS, legS, legH, 'dravo-alu-9005');
+          createBoxInDef(def, x + w - pad - legS, y + d - pad - legS, z, legS, legS, legH, 'dravo-alu-9005');
+        } else if (kind === 'stairs') {
+          const steps = Math.max(2, Math.min(40, Math.round(Number(input.steps) || 10)));
+          const sw = Math.max(0.4, Number(input.w) || 1.2);
+          const sd = Math.max(0.15, Number(input.stepDepth) || 0.28);
+          const sh = Math.max(0.1, Number(input.stepHeight) || 0.18);
+          for (let i = 0; i < steps; i++) {
+            createBoxInDef(def, x, y + i * sd, z, sw, sd, (i + 1) * sh, 'dravo-concrete-exp');
+          }
+        }
+      }, [defId]);
+      mc.host.changed();
+      return { ok: true, kind };
+    }
+
+    if (name === 'modify_geometry') {
+      const op = input.op;
+      const sel = mc.host.sel || [];
+      let info = { ok: true, op };
+      mc.model.change(`Dravo AI: ${op}`, (m) => {
+        const def = m.context(mc.host.path).def;
+        if (op === 'reverse_faces') {
+          const fids = sel.filter((s) => s.t === 'f').map((s) => s.id);
+          if (!fids.length) throw new Error('No faces selected.');
+          reverseFaces(def, fids);
+          info.count = fids.length;
+        } else if (op === 'divide_edges') {
+          const eids = sel.filter((s) => s.t === 'e').map((s) => s.id);
+          if (!eids.length) throw new Error('No edges selected.');
+          const n = Math.max(2, Math.min(100, Math.round(Number(input.count) || 2)));
+          divideEdges(def, eids, n);
+          info.count = eids.length;
+          info.segments = n;
+        } else if (op === 'follow_me') {
+          const fid = input.face_id !== undefined ? Number(input.face_id) : sel.find((s) => s.t === 'f')?.id;
+          const pathEids = Array.isArray(input.path_edge_ids) && input.path_edge_ids.length
+            ? input.path_edge_ids.map(Number)
+            : sel.filter((s) => s.t === 'e').map((s) => s.id);
+          if (fid === undefined || !pathEids.length) throw new Error('follow_me requires a profile face and path edges.');
+          followMe(def, fid, pathEids);
+        } else if (op === 'merge_coplanar') {
+          const eids = sel.filter((s) => s.t === 'e').map((s) => s.id);
+          mergeCoplanar(def, eids.length ? eids : [...def.edges.keys()]);
+        } else if (op === 'soften_edges') {
+          const eids = sel.filter((s) => s.t === 'e').map((s) => s.id);
+          if (!eids.length) throw new Error('No edges selected.');
+          softenEdges(def, eids, Number(input.angle_deg) || 30);
+        } else if (op === 'group_selection') {
+          if (!sel.length) throw new Error('Nothing selected to group.');
+          const iid = m.makeGroup(def, sel, 'group', input.name || undefined);
+          info.instanceId = iid;
+          setSelection(mc, [{ t: 'i', id: iid }]);
+        } else if (op === 'explode_selection') {
+          const iids = sel.filter((s) => s.t === 'i').map((s) => s.id);
+          if (!iids.length) throw new Error('No group/component selected to explode.');
+          for (const iid of iids) m.explode(def, iid);
+          setSelection(mc, []);
+        } else if (op === 'hide_selection') {
+          if (!sel.length) throw new Error('Nothing selected to hide.');
+          hideSel(def, sel, true);
+          setSelection(mc, []);
+        } else if (op === 'unhide_all') {
+          info.unhidden = unhideAll(m);
+        } else {
+          throw new Error(`Unknown geometry op: ${op}`);
+        }
+      }, [defId]);
+      mc.host.changed();
+      return info;
+    }
+
+    if (name === 'app_command') {
+      const cmd = input.command;
+      if (cmd === 'undo') {
+        const btn = document.querySelector('[data-act="undo"]');
+        if (btn && !btn.disabled) btn.click();
+        else { mc.model.undo(); setSelection(mc, []); mc.host.changed(); }
+        return { ok: true, command: 'undo' };
+      }
+      if (cmd === 'redo') {
+        const btn = document.querySelector('[data-act="redo"]');
+        if (btn && !btn.disabled) btn.click();
+        else { mc.model.redo(); setSelection(mc, []); mc.host.changed(); }
+        return { ok: true, command: 'redo' };
+      }
+      if (cmd === 'zoom_extents') {
+        const btn = document.querySelector('[data-act="extents"]');
+        if (btn) btn.click();
+        return { ok: true, command: 'zoom_extents' };
+      }
+      if (cmd === 'clear_scene') {
+        const btn = document.querySelector('[data-act="new"]');
+        if (btn && !btn.disabled) btn.click();
+        return { ok: true, command: 'clear_scene' };
+      }
+      if (cmd === 'set_units' && input.units) {
+        const sel = document.querySelector('[data-units]');
+        if (sel) { sel.value = input.units; sel.dispatchEvent(new Event('change')); }
+        return { ok: true, command: 'set_units', units: input.units };
+      }
+      if (cmd === 'set_theme' && input.theme) {
+        const space = input.theme === 'dark' ? 'model' : 'paper';
+        document.documentElement.setAttribute('data-space', space);
+        try { localStorage.setItem('cc-space', space); } catch {}
+        return { ok: true, command: 'set_theme', theme: input.theme };
+      }
+      if (cmd === 'switch_tool' && input.tool) {
+        mc.tools.set(input.tool);
+        return { ok: true, command: 'switch_tool', tool: input.tool };
+      }
+      return { ok: false, error: `Unknown or incomplete app_command: ${cmd}` };
+    }
+
+    return { ok: false, error: `Unknown tool: ${name}` };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+function initDravoAi() {
+  const mc = window.modelcraft;
+  const main = document.querySelector('main.mc');
+  if (!mc || !main || main.querySelector('.sg-ai-drawer')) {
+    if (!mc || !main) setTimeout(initDravoAi, 150);
+    return;
+  }
+
+  const drawer = document.createElement('div');
+  drawer.className = 'sg-ai-drawer';
+  drawer.hidden = true;
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-label', 'Dravo AI Command Assistant');
+  drawer.innerHTML = `
+    <div class="sg-ai-head">
+      <div class="sg-ai-head-title">
+        <i class="ti ti-sparkles" aria-hidden="true"></i>
+        <span>Dravo AI</span>
+        <span class="sg-ai-model-tag">Claude Agent</span>
+      </div>
+      <button type="button" class="sg-fm-close" data-ai-close title="Close (Esc)">
+        <i class="ti ti-x" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="sg-ai-messages" data-ai-msgs>
+      <div class="sg-ai-msg is-bot">
+        Salam! Mən <strong>Dravo AI</strong> (Agent). 3D modellər yarada və seçilmiş üzlər üzərində <strong>offset, push/pull, move, rotate, scale, array, mirror, paint</strong> kimi əməliyyatları birbaşa icra edə bilərəm.
+      </div>
+    </div>
+    <div class="sg-ai-chips">
+      <button type="button" data-ai-chip="Seçili üzü 30 mm içəri offset et">Offset 30mm</button>
+      <button type="button" data-ai-chip="Seçili üzü 30 mm offset et və daxili üzü 150 mm çökdür">Offset + Çökdür</button>
+      <button type="button" data-ai-chip="5000mm x 4000mm x 2900mm otaq yarat">Otaq yarat</button>
+      <button type="button" data-ai-chip="1800mm x 900mm x 750mm modern masa yarat">Modern masa</button>
+    </div>
+    <form class="sg-ai-form" data-ai-form>
+      <input type="text" data-ai-input placeholder="Əmr yazın (məs: seçili üzü 30 mm offset et)..." autocomplete="off" />
+      <button type="submit" class="sg-fm-primary" data-ai-send>
+        <i class="ti ti-send" aria-hidden="true"></i>
+      </button>
+    </form>
+  `;
+  main.appendChild(drawer);
+
+  const msgsEl = drawer.querySelector('[data-ai-msgs]');
+  const formEl = drawer.querySelector('[data-ai-form]');
+  const inputEl = drawer.querySelector('[data-ai-input]');
+  const sendBtn = drawer.querySelector('[data-ai-send]');
+  const history = [];
+  let busy = false;
+
+  const appendMsg = (text, role, meta = '') => {
+    const d = document.createElement('div');
+    d.className = `sg-ai-msg ${role === 'user' ? 'is-user' : 'is-bot'}`;
+    d.textContent = text;
+    if (meta) {
+      const m = document.createElement('div');
+      m.className = 'sg-ai-meta';
+      m.textContent = meta;
+      d.appendChild(m);
+    }
+    msgsEl.appendChild(d);
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+    return d;
+  };
+
+  const setOpen = (open) => {
+    drawer.hidden = !open;
+    const btn = document.querySelector('[data-dravo-ai-toggle]');
+    if (btn) btn.classList.toggle('is-open', open);
+    if (open) setTimeout(() => inputEl.focus(), 30);
+    else mc.ui?.over?.focus({ preventScroll: true });
+  };
+
+  window.addEventListener('dravo-toggle-ai', () => setOpen(drawer.hidden));
+  window.addEventListener('dravo-close-ai', () => setOpen(false));
+  drawer.querySelector('[data-ai-close]').addEventListener('click', () => setOpen(false));
+
+  async function sendPrompt(promptText) {
+    const prompt = String(promptText || '').trim();
+    if (!prompt || busy) return;
+    busy = true;
+    sendBtn.disabled = true;
+    inputEl.value = '';
+    appendMsg(prompt, 'user');
+    const thinking = appendMsg('Claude düşünür…', 'bot');
+
+    try {
+      const turnMessages = [
+        ...history.slice(-10),
+        { role: 'user', content: prompt },
+      ];
+      const executedTools = [];
+      let finalReply = '';
+      const MAX_TURNS = 8;
+
+      for (let step = 0; step < MAX_TURNS; step++) {
+        const res = await fetch('/api/ai/claude', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: turnMessages,
+            scene: buildSceneContext(mc),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || res.statusText);
+        }
+
+        if (data.text) finalReply = data.text;
+        const toolUses = Array.isArray(data.tool_uses) ? data.tool_uses : [];
+
+        if (!toolUses.length || data.stop_reason !== 'tool_use') {
+          break;
+        }
+
+        turnMessages.push({ role: 'assistant', content: data.content });
+        const toolResults = [];
+
+        for (const tu of toolUses) {
+          thinking.textContent = `⚙ İcra olunur: ${tu.name}…`;
+          const result = executeTool(mc, tu.name, tu.input || {});
+          if (tu.name !== 'inspect_scene') {
+            executedTools.push(`${tu.name}${result.ok ? '' : ' (xəta)'}`);
+          }
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: tu.id,
+            content: JSON.stringify(result),
+            is_error: !result.ok,
+          });
+        }
+
+        turnMessages.push({ role: 'user', content: toolResults });
+      }
+
+      thinking.remove();
+      const replyText = finalReply || (executedTools.length ? 'Əməliyyat tamamlandı.' : 'Hazırdır.');
+      const meta = executedTools.length ? `✓ ${executedTools.length} əməliyyat: ${executedTools.join(' → ')}` : '';
+      appendMsg(replyText, 'bot', meta);
+      history.push({ role: 'user', content: prompt }, { role: 'assistant', content: replyText });
+      if (executedTools.length) {
+        mc.print(`Dravo AI: ${executedTools.join(', ')}`);
+      }
+    } catch (err) {
+      thinking.remove();
+      appendMsg(`Xəta: ${err.message}`, 'bot');
+    } finally {
+      busy = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  }
+
+  formEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendPrompt(inputEl.value);
+  });
+
+  drawer.querySelectorAll('[data-ai-chip]').forEach((b) => {
+    b.addEventListener('click', () => sendPrompt(b.dataset.aiChip));
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!drawer.hidden && e.key === 'Escape') {
+      e.preventDefault();
+      setOpen(false);
+    }
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initDravoAi);
+} else {
+  initDravoAi();
+}
