@@ -58,3 +58,14 @@ ona birbaşa yox, Dravo serverinin proxy-si ilə müraciət edir.
 - Smeta qiymətləri 3DGEN-in qiymət kitabxanasından gəlir; boşdursa cəmlər 0-dır (`/api/cost/import`).
 - Hostinq: `manifold` native kitabxanası yalnız win-x64 və osx-arm64 üçün var.
 - `3dgen-ai` qovluğunda LICENSE faylı yoxdur.
+
+## Studio (once a BIM building is in the scene) — done
+
+- **BIM dock** (`app/dravo-bim-studio.js`), left of the bottom dock: Divar, Qapı, Pəncərə, Otaq, Yenilə; the rest in a box
+  (Çəkmə: Sütun, Ölçü, Mətn, Ştrix, Tamamla · Görünüş: Plan, Fasad, Kəsik, Karkas, Vərəqlər · Təhvil: Smeta, IFC, Paket,
+  Memar AI, BIM paneli). In Dravo CAD it stands at the right edge. Icons: `devshell/make-bim-icons.mjs` (the two-tone pack).
+- **Dravo CAD**: the 3DGEN studio page, same-origin under `/cad/` (`devshell/serve.mjs` `cadTarget`/`proxyCad`; its own
+  absolute requests are told apart by the Referer), with Dravo's name, accent and theme (`app/dravo-cad-embed.{js,css}`).
+- **View switch** Eskiz · Model · CAD · Realistik. An edit in Dravo CAD is re-imported into the 3D model when leaving CAD;
+  a changed sketch shows "Eskiz dəyişib · BIM-i yenilə", which rebuilds the building from it (asking first when CAD or
+  architect edits would be lost). Dravo AI drives it with `studio_view`.

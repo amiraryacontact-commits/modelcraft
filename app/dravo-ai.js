@@ -249,7 +249,7 @@ function setSelection(mc, sel) {
 const SYSTEM_TOOL_LABELS = {
   bim_status: 'BIM vəziyyəti', bim_read_sketch: 'Eskiz oxunur', bim_design_house: '3DGEN plan variantları', bim_build: '3DGEN BIM qurur',
   bim_architect: '3DGEN memarı', bim_cost: 'Smeta', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
-  bim_export_ifc: 'IFC', render_realistic: 'Realistik render',
+  bim_export_ifc: 'IFC', render_realistic: 'Realistik render', studio_view: 'Görünüş',
 };
 const isSystemTool = (name) => name in SYSTEM_TOOL_LABELS;
 /** A tool result for the next request: long ones cut, so a whole project stays inside the request size. */
@@ -264,6 +264,12 @@ async function runSystemTool(name, input = {}) {
       if (R.isEnabled()) R.disable();
       R.enable({ sky: input.sky || 'daylight', ground: input.ground || 'brushed_concrete_04', rayTracing: input.ray_tracing !== false });
       return { ok: true, on: true, sky: input.sky || 'daylight', note: 'Render started: WebGPU path tracing to 64 samples with the OIDN denoiser (about 10-20 s).' };
+    }
+    if (name === 'studio_view') {
+      const S = window.dravoBimStudio;
+      if (!S || !S.state.present) return { ok: false, error: 'Səhnədə BIM binası yoxdur: əvvəlcə bim_build.' };
+      await S.setMode(input.view, input.cad_view);
+      return { ok: true, view: S.state.mode, cad_view: S.cadWindow?.()?.dravoCad?.view?.() || null, sketchChanged: !!(S.state.sketchSig && S.sketchSig() !== S.state.sketchSig) };
     }
     const B = window.dravoBim?.ai;
     if (!B) return { ok: false, error: 'BIM paneli hələ yüklənməyib.' };

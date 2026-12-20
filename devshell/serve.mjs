@@ -153,6 +153,7 @@ YOU RUN THE WHOLE PROJECT, FROM THE FIRST SKETCH TO THE FINISHED PACKAGE. Dravo 
  C. DESIGN: for a house, bim_design_house gives room-plan variants inside the footprint (bedrooms, kitchen, office). Compare them for the user (areas, rooms, problems) and pick the best unless the user wants to choose.
  D. BUILD: bim_build with variant_id builds the full BIM (walls, doors, windows, stairs, slabs, structural frame: columns, beams, footings, roof) in 3DGEN and brings it into the Dravo scene as the group "BIM — 3DGEN". mode "concept" builds any outline (also non-orthogonal) as shell + structure without the automatic room plan.
  E. ARCHITECT: bim_architect hands a request in plain words to 3DGEN's own architect agent, which edits the BIM model itself (add a storey, a balcony, curtain wall facade, change a roof, move/resize walls and openings, interior, seismic and norm checks, structural checks, site). Use it for every change to the BIM building after it is built: the result is re-imported into Dravo. Write the request in the user's language, precise and complete.
+ VIEWS: once the building exists, studio_view switches Eskiz (sketch) · Model · CAD (Dravo CAD, the drawings studio) · Realistik. To change the building's form from the sketch: studio_view sketch, edit the masses, then bim_build again.
  F. DELIVER: bim_show_drawing (plans, elevations, sections), bim_cost (bill of quantities / smeta), bim_sheets (title-blocked sheets A-101…), bim_package (ZIP: sketch, IFC, plans, sections, elevations, sheets PDF, smeta CSV, report, render), bim_export_ifc, and render_realistic for a photoreal image.
 When the user asks for a whole project ("make me a 2-storey house 12x10 with 3 bedrooms and give me the drawings and estimate"), go through every stage on your own without stopping to ask, then report briefly what was made at each stage. When the user asks only for one stage, do only that one. bim_* tools take 10-60 s: call them one at a time. Before a stage, the scene context's "bim" says whether a BIM building and variants already exist ("inScene": the BIM group is in the Dravo scene; "built" may still be false after a page reload until bim_status is called): build on that, do not start over unless asked. Never call clear_scene unless the user asks to start from zero.
 
@@ -435,6 +436,8 @@ function dravoSystemTools() {
       { view: { type: 'string', description: 'e.g. "plan", the storey name, "north", "south", "AA", "11".' } }),
     t('bim_package', 'Download the whole project package as one ZIP: sketch, IFC, plans, sections, elevations (SVG), sheets PDF, smeta CSV, report, render, README.'),
     t('bim_export_ifc', 'Download the BIM model as an IFC4 file.'),
+    t('studio_view', 'Switch what the scene shows once a BIM building exists: sketch (the first masses, to edit them; then bim_build rebuilds the building from them), model (the 3D BIM building), cad (Dravo CAD: plans, facades, sections, frame, interior, sheets, drawn and edited 2D; its edits come back into the model when leaving CAD), render (realistic).',
+      { view: { type: 'string', enum: ['sketch', 'model', 'cad', 'render'] }, cad_view: { type: 'string', enum: ['plan', 'facade', 'section', 'karkas', 'interior', '3d', 'sheets'] } }, ['view']),
     t('render_realistic', 'Photoreal render of the scene: WebGPU path tracing with OIDN denoise (on), or back to the modelling view (on: false).',
       { on: { type: 'boolean' }, sky: { type: 'string', enum: ['daylight', 'golden', 'studio', 'dusk'] }, ground: { type: 'string', enum: ['brushed_concrete_04', 'cobblestone_pavement', 'clean_asphalt', 'brick_pavement_03', 'studio_matte'] } }),
   ];
@@ -560,6 +563,84 @@ function bimRefusal(req) {
   return '';
 }
 
+// ---- Dravo CAD: the 3DGEN studio page itself, same-origin under /cad/ (an iframe in Dravo) ----
+// Its own absolute requests (/api/…, /vendor/…, /logos/…) are told apart by their Referer (a page under /cad/), so the
+// studio runs unchanged. The HTML gets the Dravo CAD look and name (app/dravo-cad-embed.{css,js}, inlined).
+
+/** The studio path a request is for, or null when it is Dravo's own. */
+export function cadTarget(req, u) {
+  if (u.pathname === '/cad' || u.pathname.startsWith('/cad/')) return u.pathname.slice(4) || '/';
+  const ref = req.headers.referer;
+  if (!ref) return null;
+  try {
+    const r = new URL(ref);
+    // /vendor/ is the studio's only (Dravo's vendor files are under /assets/vendor/): three.js modules importing each other
+    if (r.host === req.headers.host && (r.pathname.startsWith('/cad/') || r.pathname.startsWith('/vendor/'))) return u.pathname;
+  } catch {}
+  return null;
+}
+
+/** Only this computer and this page, for every method (the studio's own uploads are not always JSON). */
+function cadRefusal(req) {
+  const host = String(req.headers.host || '');
+  const hostName = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const lan = process.env.DRAVO_AI_ALLOW_LAN === '1';
+  if (!lan && !LOOPBACK.has(req.socket.remoteAddress || '')) return 'Dravo CAD is only served to this computer';
+  if (!lan && !['localhost', '127.0.0.1', '::1'].includes(hostName)) return 'Unexpected Host';
+  const origin = req.headers.origin;
+  if (req.method !== 'GET' && req.method !== 'HEAD' && origin && origin !== 'http://' + host) return 'Cross-origin request refused';
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return 'Cross-site request refused';
+  return '';
+}
+
+function readRaw(req, limit = 64 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > limit) { req.destroy(); reject(Object.assign(new Error('Body too large'), { status: 413 })); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+const cadEmbed = () => {
+  const read = (n) => { try { return fs.readFileSync(path.join(APP_DIR, n), 'utf8'); } catch { return ''; } };
+  return { css: read('dravo-cad-embed.css'), js: read('dravo-cad-embed.js') };
+};
+
+async function proxyCad(req, res, u, rest) {
+  const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(error); };
+  const refused = cadRefusal(req);
+  if (refused) { req.resume(); return fail(403, refused); }
+  if (u.pathname === '/cad') { req.resume(); res.writeHead(302, { Location: '/cad/' + u.search }); return res.end(); }
+  if (rest.includes('..') || !/^\/[\w./@%+-]*$/.test(rest)) { req.resume(); return fail(400, 'Bad path'); }
+  if (!(await ensureBim())) { req.resume(); return fail(503, 'Dravo CAD: the 3DGEN studio did not start (set DRAVO_BIM_DIR in .env)'); }
+  let body;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    try { body = await readRaw(req); } catch (e) { return fail(e.status || 400, e.message); }
+  } else req.resume();
+  try {
+    const headers = {};
+    for (const k of ['content-type', 'accept', 'range']) if (req.headers[k]) headers[k] = req.headers[k];
+    const r = await fetch(new URL(rest + u.search, BIM_URL), { method: req.method, headers, body, signal: AbortSignal.timeout(10 * 60 * 1000) });
+    const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+    for (const k of ['content-type', 'content-disposition', 'content-range', 'accept-ranges']) { const v = r.headers.get(k); if (v) head[k] = v; }
+    let buf = Buffer.from(await r.arrayBuffer());
+    if (/text\/html/i.test(head['content-type'] || '') && (rest === '/' || rest === '/index.html')) {
+      const { css, js } = cadEmbed();
+      let html = buf.toString('utf8')
+        .replace(/<title>[^<]*<\/title>/i, '<title>Dravo CAD</title>')
+        .replace(/<head>/i, `<head>\n<script>${js}</script>`)
+        .replace(/<\/head>/i, `<style>${css}</style>\n</head>`);
+      buf = Buffer.from(html, 'utf8');
+    }
+    res.writeHead(r.status, { ...head, 'Content-Length': buf.length });
+    res.end(req.method === 'HEAD' ? undefined : buf);
+  } catch (e) {
+    if (!res.headersSent) fail(502, 'Dravo CAD: the 3DGEN studio did not answer: ' + (e.message || e));
+  }
+}
+
 /** /api/bim/<rest> → <studio>/api/<rest>: the body and the answer passed through as they are (PDF, GLB, IFC, CSV, JSON). */
 async function proxyBim(req, res, u) {
   const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, error })); };
@@ -611,6 +692,8 @@ export function start(opts = {}) {
       return;
     }
     if (u.pathname.startsWith('/api/bim/')) { await proxyBim(req, res, u); return; }
+    const cadRest = cadTarget(req, u);
+    if (cadRest !== null) { await proxyCad(req, res, u, cadRest); return; }
     if (u.pathname === '/api/ai/claude') {
       const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error })); };
       if (req.method !== 'POST') { fail(405, 'POST only'); return; }

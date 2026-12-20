@@ -9,8 +9,8 @@
   z-index: 37;
   display: flex;
   flex-direction: column;
-  background: var(--sg-surface, #fff);
-  color: var(--sg-text, #1f2328);
+  background: var(--sg-surface-solid, #fff);
+  color: var(--ink, #1f2328);
   border: 1px solid var(--sg-border, #d6d9de);
   border-radius: 14px;
   box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
@@ -81,3 +81,103 @@
 .sg-bim-view img { max-width: 100%; max-height: 100%; }
 .sg-bim-view.is-zoom { cursor: zoom-out; align-items: flex-start; justify-content: flex-start; }
 .sg-bim-view.is-zoom img { max-width: none; max-height: none; width: 250%; }
+
+/* ==========================================================================
+   BIM studio (dravo-bim-studio.js): BIM dock, view switch, Dravo CAD
+   ========================================================================== */
+.sg-bim-dock {
+  position: fixed; bottom: 46px; z-index: 37;
+  display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px;
+  background: var(--sg-surface); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--sg-border); border-radius: 14px; box-shadow: var(--sg-shadow);
+}
+.sg-bim-dock[hidden] { display: none !important; }
+.sg-bim-dock-tag {
+  font: 600 9.5px/1 var(--font); letter-spacing: .06em; color: var(--sg-accent);
+  padding: 4px 6px; margin-right: 2px; border-radius: 6px; background: var(--sg-accent-soft);
+}
+.sg-bim-dock .sg-bim-lbl { display: none; }
+body.sg-labels-on .sg-bim-dock .sg-bim-lbl { display: inline; font-size: 10.5px; margin-left: 4px; }
+body.sg-labels-on .sg-bim-dock .sg-dock-btn { width: auto; padding: 0 8px !important; font-size: 10.5px !important; }
+.sg-bim-dock .sg-dock-btn.is-active { background: var(--sg-accent-soft) !important; border-color: var(--sg-accent-ring) !important; }
+
+.sg-bim-more {
+  position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 45;
+  display: grid; grid-template-columns: repeat(5, 62px); gap: 3px; padding: 8px;
+  background: var(--sg-surface-solid); border: 1px solid var(--sg-border); border-radius: 13px; box-shadow: var(--sg-shadow);
+}
+.sg-bim-more[hidden] { display: none !important; }
+.sg-bim-more-h {
+  grid-column: 1 / -1; font: 600 9.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--sg-muted, var(--ink-3)); padding: 6px 4px 2px;
+}
+.sg-bim-more-h:first-child { padding-top: 0; }
+.sg-bim-more-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px 6px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer;
+  font: 500 10px/1.15 var(--font); color: var(--ink-2); text-align: center;
+}
+.sg-bim-more-btn > .sg-ico { width: 18px; height: 18px; }
+.sg-bim-more-btn:hover { background: var(--sg-hover); color: var(--sg-accent); }
+
+/* view switch: Eskiz · Model · CAD · Realistik, over the viewport's top */
+.sg-bvs {
+  position: fixed; z-index: 38; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--sg-surface); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--sg-border); border-radius: 12px; box-shadow: var(--sg-shadow);
+}
+.sg-bvs[hidden] { display: none !important; }
+.sg-bvs-btn, .sg-bim-sync {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
+  border: 0; border-radius: 9px; background: transparent; cursor: pointer;
+  font: 500 11.5px/1 var(--font); color: var(--ink-2); white-space: nowrap;
+}
+.sg-bvs-btn > .sg-ico, .sg-bim-sync > .sg-ico { width: 15px; height: 15px; }
+.sg-bvs-btn:hover { background: var(--sg-hover); color: var(--ink); }
+.sg-bvs-btn.is-on { background: var(--sg-accent); color: #fff; }
+.sg-bvs-btn.is-on > .sg-ico { background-image: var(--ico-mw) !important; }
+.sg-bvs-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--sg-accent); box-shadow: 0 0 0 2px var(--sg-surface-solid); }
+.sg-bvs-btn.is-on .sg-bvs-dot { background: #fff; box-shadow: none; }
+.sg-bvs-dot[hidden] { display: none; }
+.sg-bim-sync { margin-left: 4px; color: var(--sg-accent); background: var(--sg-accent-soft); border: 1px solid var(--sg-accent-ring); }
+.sg-bim-sync:hover { background: var(--sg-accent); color: #fff; }
+.sg-bim-sync:hover > .sg-ico { background-image: var(--ico-mw) !important; }
+.sg-bim-sync[hidden] { display: none !important; }
+
+/* Dravo CAD over the viewport */
+.sg-cad {
+  position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 34;
+  display: flex; flex-direction: column; background: var(--sg-bg, #F7F6F3);
+  border-top: 1px solid var(--sg-border);
+}
+html[data-space="model"] .sg-cad { background: #171717; }
+.sg-cad[hidden] { display: none !important; }
+.sg-cad-head {
+  position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 10px; pointer-events: none;
+}
+.sg-cad-brand {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px; pointer-events: auto;
+  background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 12px; box-shadow: var(--sg-shadow);
+  font: 600 12px/1 var(--font); color: var(--ink);
+}
+.sg-cad-brand > .sg-ico { width: 16px; height: 16px; }
+.sg-cad-brand span { color: var(--sg-accent); }
+.sg-cad-subs {
+  display: inline-flex; gap: 2px; padding: 3px; pointer-events: auto;
+  background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 12px; box-shadow: var(--sg-shadow);
+}
+.sg-cad-subs button {
+  height: 26px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; cursor: pointer;
+  font: 500 11px/1 var(--font); color: var(--ink-2);
+}
+.sg-cad-subs button:hover { background: var(--sg-hover); color: var(--ink); }
+.sg-cad-subs button.is-on { background: var(--sg-accent-soft); color: var(--sg-accent); }
+.sg-cad-frame { flex: 1; width: 100%; border: 0; background: transparent; }
+body.sg-cad-on .sg-bottom-dock { display: none !important; }
+/* in Dravo CAD the studio's own tool dock has the bottom centre: the BIM dock stands at the right edge */
+body.sg-cad-on .sg-bim-dock { flex-direction: column; padding: 7px 5px; }
+body.sg-cad-on .sg-bim-dock .sg-dock-primary { flex-direction: column; }
+body.sg-cad-on .sg-bim-dock-tag { margin: 0 0 2px; }
+body.sg-cad-on .sg-bim-more { left: auto; right: calc(100% + 10px); bottom: 0; }

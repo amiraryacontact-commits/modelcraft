@@ -373,6 +373,8 @@ function initDravoBim() {
     out.closest('.sg-bim-body').scrollTop = 0;
     out.insertAdjacentHTML('afterbegin', `<div class="sg-bim-done"><b>BIM hazırdır</b>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}<div class="sg-bim-hint">${rep.faces} üz Dravo-ya gəldi · Çertyojlar, Smeta və Paket bölmələrinə baxın.</div></div>`);
     say('BIM modeli quruldu və Dravo-ya gətirildi.', 'ok');
+    // the studio bar (dravo-bim-studio.js): which sketch this building came from, to tell when the sketch changed
+    window.dispatchEvent(new CustomEvent('dravo-bim-built', { detail: { kind, version: res.version, read: r?.read || [] } }));
   }
 
   /** The building as GLB into the model: one group "BIM — 3DGEN" (tag BIM) placed where the sketch's origin was; the old one replaced. */
@@ -723,7 +725,21 @@ function initDravoBim() {
     },
   };
 
-  window.dravoBim = { open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai };
+  /** The building as 3DGEN has it now, brought in again where it was (after an edit in Dravo CAD). */
+  async function reimport() {
+    const s = await api('state');
+    if (!s.has_model) return { ok: false, error: '3DGEN-də model yoxdur' };
+    state.storeys = s.storeys || state.storeys;
+    state.built = { ...(state.built || { kind: 'existing' }), version: s.version };
+    state.drawings.clear();
+    current = null;
+    const rep = await importBim(null);
+    window.dispatchEvent(new CustomEvent('dravo-bim-imported', { detail: { version: s.version } }));
+    return { ok: true, version: s.version, faces: rep.faces };
+  }
+  const version = async () => { try { return (await api('state')).version; } catch { return null; } };
+
+  window.dravoBim = { open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, BIM_NAME, showTab };
 }
 
 if (typeof document !== 'undefined') {
