@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fetchVendor } from './fetch-vendor.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -94,7 +94,8 @@ function npmInstall() {
     if (cl.length && !ORACLES) { out.push(`${d}: not installed — needs ${cl.map((n) => `${n} (${COPYLEFT_NPM[n]})`).join(', ')}, a test-only reference reader; run npm test -- --oracles to include it`); continue; }
     console.log(`npm install in tests/tools/${d} …`);
     const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
-    const r = spawnSync('npm', [lock ? 'ci' : 'install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir, stdio: 'inherit' });
+    // Windows: npm is npm.cmd, which Node only starts through a shell
+    const r = spawnSync('npm', [lock ? 'ci' : 'install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir, stdio: 'inherit', shell: process.platform === 'win32' });
     if (r.status !== 0) out.push(`${d}: npm ${lock ? 'ci' : 'install'} failed`);
   }
   return out;
@@ -137,7 +138,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   // Node 22+ warns on stderr for every app module without a "type" (detected as ES by its syntax, on purpose — see
   // pack.php's package.json); tests that check for "no errors logged" would count that warning.
-  const nodeOptions = [process.env.NODE_OPTIONS, '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON'].filter(Boolean).join(' ');
+  // On Windows the tests' import(path.join(...)) needs devshell/win-paths.mjs (a drive path is not a module specifier there).
+  const winPaths = process.platform === 'win32' ? '--import=' + pathToFileURL(path.join(HERE, 'win-paths.mjs')).href : '';
+  const nodeOptions = [process.env.NODE_OPTIONS, '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', winPaths].filter(Boolean).join(' ');
   const results = [];
   for (const t of run) {
     console.log(`\n▶ ${t}`);

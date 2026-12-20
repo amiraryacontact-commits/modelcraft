@@ -2758,7 +2758,9 @@ section('components that stretch or repeat their parts (0.4 M26)');
   const CA = await import(path.join(APP, 'comp-attrs.js'));
   model.change('a', (m) => { m.def(rail.id).attrs = CA.cleanAttrs({ list: [{ name: 'length', kind: 'length', text: '4 m', axis: 'x' }], units: 'm' }); });
   const r6 = model.change('s', (m) => DY.stretchDef(m, m.def(rail.id), [6, 0.05, 1.0], 'Railing'));
-  ok(r6.dyn.values.length === '6 m' && close(model.bbox(r6).max[0] - model.bbox(r6).min[0], 6, 1e-9), 'with a size attribute, stretching sets the attribute');
+  // the value is written in the model's own unit ("6000 mm" in a mm model, "6 m" where 6 m has no exact ft-in text): read it back
+  const U6 = await import(path.join(APP, 'units.js'));
+  ok(close(U6.parseLength(r6.dyn.values.length, model.units), 6, 1e-9) && close(model.bbox(r6).max[0] - model.bbox(r6).min[0], 6, 1e-9), `with a size attribute, stretching sets the attribute (${r6.dyn.values.length})`);
 }
 
 section('view cube with this build\'s camera');
