@@ -500,10 +500,33 @@ section('Dravo Render: a third studio view on its own server; Dravo AI drives it
   ok(names.every((n) => F.RENDER_PROMPT.includes(n)) && F.RENDER_PROMPT.includes('renderstudio'), 'the prompt tells the AI how to use them');
   ok(!names.some((n) => F.FACTORY_TOOLS.some((t) => t.name === n)), 'no name shared with the Factory tools');
   ok(/exportGltf\(mc\.model, \{ lights: false, cameras: false \}\)/.test(src) && /unit: 'm'/.test(src), 'the Dravo model goes as a GLB, in metres');
-  ok(/if \(d\.type === 'ask'\) \{ if \(d\.what === 'ai'\) api\.use\('ai-chat'\)/.test(src) && /'dravo-ask'/.test(embed), "the studio's AI button opens Dravo AI: one assistant");
+  ok(/if \(d\.type === 'ask'\) \{\s+if \(d\.what === 'ai'\) api\.use\('ai-chat'\)/.test(src) && /'dravo-ask'/.test(embed), "the studio's AI button opens Dravo AI: one assistant");
   ok(/STUDIO === 'render' \? 180000 : 15000/.test(embed) && /STUDIO === 'render' \? null : document\.getElementById\('root'\)/.test(embed), 'it waits for the world to be built');
   ok(/\.in-dravo \.eco-header, html\[data-dravo="render"\]\.in-dravo #eco-panel \{ display: none/.test(css) && /color: #DF7F5F !important/.test(css), "inside Dravo: Dravo's header and studios list, Dravo's colour, a plain title");
   ok(/renderstudio \(Dravo Render/.test(read('app/dravo-shell.js')), 'dravo_view knows the view');
+}
+
+section('Dravo Sculpt: a studio view on its own origin, the model sent both ways, Dravo AI drives every tool');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const F = await imp('app/dravo-factory.js');
+  const src = read('app/dravo-factory.js'), host = read('app/dravo-sculpt-host.js'), panel = read('app/dravo-sculpt-panel.js'), css = read('app/dravo-sculpt.css');
+  ok(/sculpt: \{ server: 'sculpt', path: '', label: 'Sculpt', name: 'Dravo Sculpt'/.test(src) && /sculpt: 'Dravo Sculpt' \}/.test(src), "its view is 'sculpt', on its own server");
+  const names = F.SCULPT_TOOLS.map((t) => t.name);
+  for (const n of ['sculpt_state', 'sculpt_send', 'sculpt_to_model', 'sculpt_base_mesh', 'sculpt_stroke', 'sculpt_brush', 'sculpt_tools', 'sculpt_tool_schema', 'sculpt_tool']) ok(names.includes(n), `the AI has ${n}`);
+  ok(F.SCULPT_TOOLS.every((t) => /^[a-z][a-z0-9_]{0,63}$/.test(t.name) && t.input_schema?.type === 'object' && t.description.length > 20 && ['read', 'edit'].includes(t.group)), 'every tool: a name the API takes, a schema, a description, a group');
+  ok(names.every((n) => F.SCULPT_PROMPT.includes(n)) && /big masses first/.test(F.SCULPT_PROMPT) && /world bounds/.test(F.SCULPT_PROMPT), 'the prompt teaches the tools and how a sculptor works (masses, then forms, then detail; aim from the bounds)');
+  ok(!names.some((n) => [...F.FACTORY_TOOLS, ...F.RENDER_TOOLS].some((t) => t.name === n)), 'no name shared with the other studios');
+  ok(F.SCULPT_BRUSHES.join() === 'clay,grab,smooth,flatten,inflate,pinch' && /var BRUSHES = \['clay', 'grab', 'smooth', 'flatten', 'inflate', 'pinch'\]/.test(panel), 'the brushes are the same on both sides');
+  ok(/exportGltf\(mc\.model, \{ lights: false, cameras: false, only \}\)/.test(src) && /only\?\.def\) gltf\.nodes\[0\]\.children\.push\(nodeFor\(only\.def/.test(read('app/io/gltf-write.js')), 'one selected object goes on its own, in its own coordinates');
+  ok(/link\.shift = \[d\[0\], -d\[2\], d\[1\]\]/.test(src) && /mmul\(old\.m, translation\(\[-s\[0\], -s\[1\], -s\[2\]\]\)\)/.test(src) && /p\.insts\.get\(link\.iid\)\.hidden = true/.test(src), 'it comes back where it was: the Mesh Editor\'s recentring undone, the old one hidden, one undo step');
+  ok(/d\.what === 'back' && which === 'sculpt'/.test(src) && /addEventListener\('model-saved'/.test(host), "the studio's own Save button (Send to Dravo) brings it back");
+  ok(/label: 'Dravo Sculpt-da yon'/.test(src), 'right-click: sculpt the selected object');
+  ok(/var DENY = \['modeler_execute_babylon_code', 'modeler_babylon_mcp'/.test(host) && /if \(DENY\.indexOf\(name\) >= 0\) throw/.test(host), 'tools that run arbitrary code (or need outside services) are not run');
+  ok(/HOSTS\.indexOf\(e\.origin\) < 0\) return;/.test(host) && /e\.source !== window\.parent/.test(host), 'the bridge takes messages only from its Dravo parent');
+  ok(/#dialog-ai-agent \{ display: none !important; \}/.test(css) && /data-dialog-id="dialog-ai-agent"/.test(panel), "its own AI agent is Dravo AI: one assistant");
+  ok(['az', 'en', 'ru', 'fa'].every((l) => new RegExp(`\\b${l}: \\{ cm: `).test(panel)) && /'\[' \|\| k === '\]'/.test(panel) && /k === 'q' \|\| k === 'Q'/.test(panel), 'the panel: four languages, keys for size, strength, symmetry and drawing');
+  ok(/sculpt \(Dravo Sculpt/.test(read('app/dravo-shell.js')) && /\{ id: 'sculpt', name: 'Sculpt'/.test(read('app/dravo-welcome.js')), 'dravo_view and the starter know it');
 }
 
 section('one starter for every studio: the Dravo Render opening screen, in Dravo');

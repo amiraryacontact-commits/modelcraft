@@ -22,6 +22,7 @@ import { execFile, spawn } from 'node:child_process';
 import net from 'node:net';
 import { AI_LIMITS, aiConfig, buildRequest, callClaude, cleanConversation, cleanRefs, cleanTools, replyFor, systemWith } from './ai-gateway.mjs';
 import { fileURLToPath } from 'node:url';
+import { startSculptServer, SCULPT_BUNDLE } from './sculpt/sculpt-server.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -290,6 +291,7 @@ export async function dravoStatus(env = process.env) {
     bim: { set: !!BIM_DIR, url: BIM_URL.origin, up: await bimUp(), autostart: !!BIM_DIR },
     factory: { set: !!STUDIO_SERVERS.factory.dir, missing: studioMissing('factory'), up: await studioUp('factory'), url: studioAt('factory') },
     render: { set: !!STUDIO_SERVERS.render.dir, missing: studioMissing('render'), up: await studioUp('render'), url: studioAt('render') },
+    sculpt: { set: !studioMissing('sculpt'), missing: studioMissing('sculpt'), up: await studioUp('sculpt'), url: studioAt('sculpt') },
     realistic: { pbr: folderCount(DRAVO_PBR_DIR), hdri: folderCount(DRAVO_HDRI_DIR), pbrSet: !!DRAVO_PBR_DIR, hdriSet: !!DRAVO_HDRI_DIR },
     offline: {
       rt: fs.existsSync(path.join(VENDOR, 'dravo-rt', 'three', 'build', 'three.module.js')),
@@ -372,6 +374,8 @@ const studioDir = (key) => (process.env[key] ? path.resolve(process.env[key]) : 
 export const STUDIO_SERVERS = {
   factory: { name: 'Dravo Factory', dir: studioDir('DRAVO_FACTORY_DIR'), env: 'DRAVO_FACTORY_DIR', port: Number(process.env.DRAVO_FACTORY_PORT || 8766), needs: ['index.html', 'vite.config.js'] },
   render: { name: 'Dravo Render', dir: studioDir('DRAVO_RENDER_DIR'), env: 'DRAVO_RENDER_DIR', port: Number(process.env.DRAVO_RENDER_PORT || 8767), needs: ['index.html', 'vite.config.js', 'src/main.js'] },
+  // Dravo Sculpt: the Mesh Editor web component, vendored (devshell/dravo-sculpt.json), served in this process (no Vite)
+  sculpt: { name: 'Dravo Sculpt', builtin: true, port: Number(process.env.DRAVO_SCULPT_PORT || 8768) },
 };
 export const FACTORY_PORT = STUDIO_SERVERS.factory.port;
 export const studioAt = (id) => `http://127.0.0.1:${STUDIO_SERVERS[id].port}/`;
@@ -394,6 +398,7 @@ const factoryUp = (timeout) => studioUp('factory', timeout);
 export function studioMissing(id, dir = STUDIO_SERVERS[id]?.dir) {
   const s = STUDIO_SERVERS[id];
   if (!s) return 'unknown';
+  if (s.builtin) return fs.existsSync(SCULPT_BUNDLE) ? null : 'not-fetched';
   if (!dir) return 'not-set';
   if (!s.needs.every((f) => fs.existsSync(path.join(dir, f)))) return 'not-a-studio';
   if (!fs.existsSync(path.join(dir, 'node_modules', 'vite', 'bin', 'vite.js'))) return 'no-node-modules';
@@ -409,6 +414,10 @@ function ensureStudio(id) {
     if (await studioUp(id)) return true;
     if (studioMissing(id)) return false;
     const hosts = [`http://localhost:${hostPort}`, `http://127.0.0.1:${hostPort}`].join(',');
+    if (s.builtin) {   // Dravo Sculpt: static files, in this process
+      try { run.server = await startSculptServer(s.port, { hosts: hosts.split(',') }); console.log(`[${id}] ${s.name}: ${studioAt(id)}`); return true; }
+      catch (e) { console.error(`[${id}] ${s.name} did not start: ${e.message}`); return false; }
+    }
     run.child = spawn(process.execPath, [path.join(s.dir, 'node_modules', 'vite', 'bin', 'vite.js'),
       '--config', path.join(HERE, id, 'vite.dravo.mjs'), '--host', '127.0.0.1', '--port', String(s.port), '--strictPort'], {
       cwd: s.dir,
@@ -429,7 +438,7 @@ function ensureStudio(id) {
   run.starting.then((ok) => { if (!ok) run.starting = null; });
   return run.starting;
 }
-process.on('exit', () => { for (const r of Object.values(studioRun)) try { r.child?.kill(); } catch {} });
+process.on('exit', () => { for (const r of Object.values(studioRun)) try { r.child?.kill(); r.server?.close(); } catch {} });
 
 /** The same guard as the AI proxy, for any method: this computer, this page; a POST only as JSON. */
 function bimRefusal(req) {
@@ -600,7 +609,7 @@ export function start(opts = {}) {
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=3600' });
       return fs.createReadStream(file).pipe(res);
     }
-    const studioStart = /^\/api\/(factory|studio\/(factory|render))\/start$/.exec(u.pathname);
+    const studioStart = /^\/api\/(factory|studio\/(factory|render|sculpt))\/start$/.exec(u.pathname);
     if (studioStart) {   // a Dravo studio (Factory, Render): start it (first use), say where it is
       const id = studioStart[2] || 'factory', s = STUDIO_SERVERS[id];
       const refused = guardRefusal(req, { what: s.name });

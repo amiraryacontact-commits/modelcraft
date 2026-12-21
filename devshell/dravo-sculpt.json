@@ -1,0 +1,29 @@
+{
+ "note": "Dravo Sculpt: the Mesh Editor web component (peer2p/mesheditor, Apache-2.0), served from its own origin (devshell/serve.mjs, port 8768) out of devshell/vendor/dravo-sculpt/ (git-ignored). An unmodified copy of the npm package (\"from\": its folder in the tarball). Check or fetch: node devshell/fetch-dravo-rt.mjs [--check]. Licenses: THIRD_PARTY-DRAVO.md.",
+ "packages": {
+  "mesheditor": {
+   "npm": "mesheditor",
+   "version": "1.13.0",
+   "license": "Apache-2.0",
+   "source": "https://github.com/peer2p/mesheditor",
+   "from": "dist-lib/",
+   "files": [
+    [
+     "LICENSE",
+     11357,
+     "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    ],
+    [
+     "mesheditor.css",
+     217432,
+     "b1c88f72bfec1f4b3716a3f61a68b1a9e3dbd1030870bbb0b7861a098c773ee5"
+    ],
+    [
+     "standalone/mesheditor-element.bundle.js",
+     16250009,
+     "ed860ed208c9905cfb0d25bc83f5f535872f26488e169aebc0e58cae3f9cf569"
+    ]
+   ]
+  }
+ }
+}

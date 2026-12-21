@@ -34,6 +34,16 @@ checks them. Unmodified copies, each with its LICENSE file; nothing is loaded fr
 `app/dravo/fonts.css` is the font package's own `@font-face` rules with the family named `Inter` and the paths pointed
 at the files above.
 
+## Dravo Sculpt (its own origin, from `devshell/vendor/dravo-sculpt/`)
+
+Pinned by version and sha256 in `devshell/dravo-sculpt.json`; `node devshell/fetch-dravo-rt.mjs` fetches it from npm and
+checks it. An unmodified copy of the package's standalone web component, with its LICENSE file. Dravo's name, look and
+bridge are added around it (`devshell/sculpt/`, `app/dravo-sculpt-*.{js,css}`); its own files are not changed.
+
+| What | npm package | Version | License | Source |
+|---|---|---|---|---|
+| Mesh Editor (`<mesh-editor>` web component, Babylon.js inside) | mesheditor | 1.13.0 | Apache-2.0 | https://github.com/peer2p/mesheditor |
+
 ## Still to settle
 
 - `sketchup-inspired-svg-icon-pack/` (the Dravo icons): drawn for this project per its README, but it has no LICENSE

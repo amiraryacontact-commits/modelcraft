@@ -6,7 +6,8 @@
  * Dravo's: devshell/factory/vite.dravo.mjs + app/dravo-factory-embed.{js,css}). Here it is two views in the view switch,
  * Factory and Kitchen, each a frame over the work area, with Dravo's loader while it starts. Dravo Render (the 3DGEN Render
  * Studio: the real-time WebGPU world and the AI render; DRAVO_RENDER_DIR, devshell/render/vite.dravo.mjs) is a third view,
- * on its own server and origin, the same way. Dravo's theme and language
+ * on its own server and origin, the same way. Dravo Sculpt (the Mesh Editor web component, vendored; devshell/sculpt/,
+ * app/dravo-sculpt-*.js) is a fourth: digital clay, the model's objects sent to it and the sculpture back. Dravo's theme and language
  * go to it by message (bridge version PROTO); nothing here reaches into its page.
  *   api (provide): open(which) · close() · status() · post(which, msg)
  */
@@ -19,9 +20,13 @@ const STUDIOS = {
   factory: { server: 'factory', path: '', label: 'Factory', name: 'Dravo Factory', ico: 'bim-view-factory', title: 'Dravo Factory: qapı, pəncərə, fasad, pilləkən, mebel — istehsal siyahısı, çertyoj, qiymət, sifariş' },
   kitchen: { server: 'factory', path: 'kitchen.html', label: 'Kitchen', name: 'Dravo Kitchen', ico: 'bim-view-kitchen', title: 'Dravo Kitchen: mətbəx layihəsi, modullar, istehsal və qiymət' },
   renderstudio: { server: 'render', path: '', label: 'Render Studio', name: 'Dravo Render', ico: 'render', title: 'Dravo Render: modeli real dünya içində (şəhər, meşə, dağ, dəniz) real-vaxt WebGPU və AI ilə render edin' },
+  sculpt: { server: 'sculpt', path: '', label: 'Sculpt', name: 'Dravo Sculpt', ico: 'inflate', title: 'Dravo Sculpt: rəqəmsal gil — fırçalarla yonun, sonra Dravo modelinə qaytarın' },
 };
 /** The studios' servers (devshell/serve.mjs: /api/studio/<server>/start, /api/dravo/status). */
-const SERVERS = { factory: 'Dravo Factory', render: 'Dravo Render' };
+const SERVERS = { factory: 'Dravo Factory', render: 'Dravo Render', sculpt: 'Dravo Sculpt' };
+const WHY_SCULPT = {
+  'not-fetched': 'Dravo Sculpt faylları yüklənməyib: bir dəfə "node devshell/fetch-dravo-rt.mjs" işlədin.',
+};
 const WHY_RENDER = {
   'not-set': 'Dravo Render qoşulmayıb: .env-də DRAVO_RENDER_DIR (3DGEN Render Studio qovluğu) verin və serveri yenidən başladın.',
   'not-a-studio': 'DRAVO_RENDER_DIR-dəki qovluqda 3DGEN Render Studio tapılmadı (index.html, vite.config.js, src/main.js).',
@@ -121,6 +126,53 @@ export const RENDER_TOOLS = [
     input_schema: { type: 'object', properties: {} } },
 ];
 
+/** What the one Dravo AI is told about Dravo Sculpt (sent while it is there). */
+export const SCULPT_PROMPT = `## Dravo Sculpt
+Dravo Sculpt is Dravo's digital-clay studio (view "sculpt"; inside it Y is up and sizes are metres). The sculpt_* tools open it on screen as they work, so the user sees each stroke.
+- It works both ways with the model. sculpt_send takes the selected object (one group, component or mesh; or the whole model) into it; sculpt_to_model brings the sculpture back: place "same" puts it where the object it came from was, with the same placement (that one is hidden; Ctrl+Z undoes both), "beside" adds it next to the model. It comes back as a mesh that Dravo's Mesh and Sculpt workspaces edit further, and it can be sent again.
+- Start from a base: sculpt_base_mesh (sculpt_sphere for free clay; head_bust, humanoid, chibi, quadruped, creature) or a sent object. sculpt_state lists the meshes with their world bounds (center, size, min, max): aim every stroke from those numbers, never guess.
+- sculpt_stroke sculpts one mesh: brush clay (lay clay; invert carves), grab (pull a region from → to, or by delta: silhouettes, nose, jaw, horns, limbs), inflate (swell; invert shrinks), pinch (sharpen creases, lips, eyelids), flatten (plane it off), smooth (relax). Points are in metres on or just over the surface; radius in metres (about a quarter of the form for big masses, a twentieth for detail); strength 0.05..1. Put several strokes in one call; from → to with steps for a line of clay.
+- Work like a sculptor: big masses first (grab, inflate, a big radius), then secondary forms (clay, flatten), then detail (pinch, small clay), smoothing between stages; read sculpt_state after big changes. Faces and bodies keep symmetry (mirrored across X = 0) unless asked otherwise.
+- sculpt_brush sets the brush the user draws with (brush, radius, strength, symmetry, add or take away, drawing on or off): "give me a bigger clay brush" is sculpt_brush, not a stroke.
+- All else the studio does (primitives, booleans, subdivide and smooth, retopology, materials, UV, text, CAD parts…) is its own tool set: sculpt_tools lists them (filter by a word), sculpt_tool_schema gives one tool's parameters, sculpt_tool runs it.`;
+
+const POINT = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } } };
+export const SCULPT_BRUSHES = ['clay', 'grab', 'smooth', 'flatten', 'inflate', 'pinch'];
+export const SCULPT_TOOLS = [
+  { name: 'sculpt_state', group: 'read', label: 'Dravo Sculpt: vəziyyət',
+    description: "Open Dravo Sculpt and read it: the brush (brush, radius m, strength, symmetryX, invert, active = drawing on), and the meshes with vertices, triangles and world bounds (center, size, min, max; Y up, metres).",
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'sculpt_send', group: 'edit', label: 'Dravo Sculpt-a göndər',
+    description: "Send the selected object of the Dravo model (one group, component or mesh) — or what: 'model', the whole model — into Dravo Sculpt to be sculpted (it replaces what is there unless add is true). sculpt_to_model with place 'same' brings it back where it was.",
+    input_schema: { type: 'object', properties: { what: { type: 'string', enum: ['selection', 'model'] }, add: { type: 'boolean' } } } },
+  { name: 'sculpt_to_model', group: 'edit', label: 'Dravo Sculpt-dan modelə',
+    description: "Bring the sculpture from Dravo Sculpt into the Dravo model as a mesh and switch to the model. place 'same' (default when an object was sent): where that object was, same placement, the old one hidden (Ctrl+Z undoes both); 'beside': next to the model.",
+    input_schema: { type: 'object', properties: { place: { type: 'string', enum: ['same', 'beside'] } } } },
+  { name: 'sculpt_base_mesh', group: 'edit', label: 'Dravo Sculpt: başlanğıc forma',
+    description: 'Make a base to sculpt in Dravo Sculpt: sculpt_sphere (free clay), head_bust, humanoid, chibi, quadruped, creature. Clay material by default.',
+    input_schema: { type: 'object', properties: { type: { type: 'string', enum: ['sculpt_sphere', 'head_bust', 'humanoid', 'chibi', 'quadruped', 'creature'] }, name: { type: 'string' }, scale: { type: 'number' }, pose: { type: 'string', enum: ['t_pose', 'a_pose'] }, materialStyle: { type: 'string', enum: ['clay', 'colored'] }, position: POINT }, required: ['type'] } },
+  { name: 'sculpt_stroke', group: 'edit', label: 'Dravo Sculpt: fırça vuruşu',
+    description: 'Sculpt one mesh with brush strokes. Each stroke: a point x,y,z, or from → to (steps 1..32), or a point plus delta (grab); its own radius (m), strength (0.05..1), invert. symmetryX mirrors across X = 0 (default true).',
+    input_schema: { type: 'object', properties: {
+      mesh: { type: 'string', description: 'The mesh name from sculpt_state.' },
+      brush: { type: 'string', enum: SCULPT_BRUSHES },
+      strokes: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }, from: POINT, to: POINT, delta: POINT, steps: { type: 'integer' }, radius: { type: 'number' }, strength: { type: 'number' }, invert: { type: 'boolean' } } } },
+      symmetryX: { type: 'boolean' },
+    }, required: ['mesh', 'brush', 'strokes'] } },
+  { name: 'sculpt_brush', group: 'edit', label: 'Dravo Sculpt: fırça',
+    description: "Set the brush the user draws with in Dravo Sculpt: brush, radius (m), strength (0.05..1), symmetryX, invert (true = take away), active (drawing on/off).",
+    input_schema: { type: 'object', properties: { brush: { type: 'string', enum: SCULPT_BRUSHES }, radius: { type: 'number' }, strength: { type: 'number' }, symmetryX: { type: 'boolean' }, invert: { type: 'boolean' }, active: { type: 'boolean' } } } },
+  { name: 'sculpt_tools', group: 'read', label: 'Dravo Sculpt: alətlər',
+    description: "The rest of Dravo Sculpt's own tools (modelling, booleans, subdivision, retopology, materials, UV, text, CAD parts…): name and what it does. filter: a word to narrow the list.",
+    input_schema: { type: 'object', properties: { filter: { type: 'string' } } } },
+  { name: 'sculpt_tool_schema', group: 'read', label: 'Dravo Sculpt: alətin parametrləri',
+    description: 'The parameters of one Dravo Sculpt tool (from sculpt_tools).',
+    input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
+  { name: 'sculpt_tool', group: 'edit', label: 'Dravo Sculpt: alət',
+    description: 'Run one Dravo Sculpt tool (from sculpt_tools) with its arguments (as sculpt_tool_schema gives them).',
+    input_schema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object', additionalProperties: true } }, required: ['name'] } },
+];
+
 /** The Dravo page's theme and language, as the studio takes them. */
 export const themeOf = (space) => (space === 'model' ? 'dark' : 'light');
 export const langOf = (lang) => (/^(az|en|ru|fa)$/.test(lang) ? lang : String(lang || '').startsWith('tr') ? 'az' : 'en');
@@ -162,7 +214,7 @@ function activateFactory(api) {
   // ---- the studio's own commands (its src/host/dravoBridge.js), one answer per call ----
   const calls = new Map();
   let callSeq = 0;
-  async function call(which, name, input = {}, { ms = STUDIOS[which]?.server === 'render' ? 240000 : 30000 } = {}) {
+  async function call(which, name, input = {}, { ms = { render: 240000, sculpt: 90000 }[STUDIOS[which]?.server] || 30000 } = {}) {
     if (!STUDIOS[which]) throw new Error(`no studio "${which}"`);
     if (api.views.current() !== which) await api.views.set(which);   // the user sees what the AI does
     if (!st.ready[which]) throw new Error(`${STUDIOS[which].name} did not open`);
@@ -181,7 +233,11 @@ function activateFactory(api) {
     const which = Object.keys(st.frames).find((k) => st.frames[k]?.contentWindow === e.source);
     if (!which || e.origin !== originOf(which)) return;
     if (d.type === 'result') { const c = calls.get(d.id); if (c && c.which === which) c.done(d); return; }
-    if (d.type === 'ask') { if (d.what === 'ai') api.use('ai-chat')?.open?.(); return; }
+    if (d.type === 'ask') {
+      if (d.what === 'ai') api.use('ai-chat')?.open?.();
+      else if (d.what === 'back' && which === 'sculpt') run(() => sculptToModel({}))();
+      return;
+    }
     if (d.type === 'ready') { st.ready[which] = true; sync(which); waiters[which]?.(true); }
     api.bus.emit('factory.state', { studio: which, ...d });
   });
@@ -194,7 +250,7 @@ function activateFactory(api) {
       const j = await r.json().catch(() => ({}));
       if (j.ok && j.url) { st.urls[server] = j.url; return true; }
       st.missing[server] = j.missing || null;
-      api.notify((server === 'render' ? WHY_RENDER : WHY)[j.missing] || j.error || `${name} başlamadı.`, { kind: 'warn', ms: 9000 });
+      api.notify(({ render: WHY_RENDER, sculpt: WHY_SCULPT }[server] || WHY)[j.missing] || j.error || `${name} başlamadı.`, { kind: 'warn', ms: 9000 });
     } catch { api.notify(`${name} başlamadı: server cavab vermədi.`, { kind: 'warn' }); }
     return false;
   }
@@ -249,6 +305,10 @@ function activateFactory(api) {
       if (!st.set[v.server]) continue;
       offs.push(api.views.register({ id, label: v.label, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close() }));
       if (studio?.addView) offs.push(studio.addView({ id, ico: v.ico, label: v.label, title: v.title }));
+    }
+    if (st.set.sculpt) {
+      offs.push(api.ai.prompt.add(SCULPT_PROMPT, 42));
+      for (const def of SCULPT_TOOLS) offs.push(api.ai.tools.register({ ...def, run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
     }
     if (st.set.render) {
       offs.push(api.ai.prompt.add(RENDER_PROMPT, 41));
@@ -311,6 +371,22 @@ function activateFactory(api) {
       case 'render_environment': return call('renderstudio', 'environment', { id: input.id });
       case 'render_picture': return renderPicture({ kind: input.kind });
       case 'render_open': return call('renderstudio', 'open_render');
+      case 'sculpt_state': return call('sculpt', 'get_state');
+      case 'sculpt_send': return sendToSculpt({ what: input.what === 'model' ? 'model' : 'selection', add: !!input.add });
+      case 'sculpt_to_model': return sculptToModel({ place: input.place });
+      case 'sculpt_base_mesh': {
+        const r = await call('sculpt', 'tool', { name: 'modeler_spawn_base_mesh', args: { materialStyle: 'clay', style: 'organic', ...input } });
+        await call('sculpt', 'set_brush', { active: true });
+        return r;
+      }
+      case 'sculpt_stroke': {
+        const { mesh, ...rest } = input;
+        return call('sculpt', 'tool', { name: 'modeler_sculpt_mesh', args: { meshName: mesh, ...rest } });
+      }
+      case 'sculpt_brush': return call('sculpt', 'set_brush', input);
+      case 'sculpt_tools': return call('sculpt', 'tools', { filter: input.filter });
+      case 'sculpt_tool_schema': return call('sculpt', 'tool_schema', { name: input.name });
+      case 'sculpt_tool': return call('sculpt', 'tool', { name: input.name, args: input.args || {} });
       default: return { ok: false, error: `no tool ${name}` };
     }
   }
@@ -446,6 +522,78 @@ function activateFactory(api) {
     return { ok: true, kind: r.kind, width: r.width, height: r.height, file };
   }
 
+  // ---- Dravo Sculpt: an object (or the model) out to be sculpted, the sculpture back as a mesh ----
+  /** The one selected object: its definition and where it is placed (the open group's path, its instance). */
+  function selectedObject() {
+    const mc = api.mc, sel = mc.host.sel.filter((x) => x.t === 'i');
+    if (sel.length !== 1 || mc.host.sel.length !== 1) return null;
+    const ctx = mc.model.context(mc.host.path), inst = ctx?.def.insts.get(sel[0].id);
+    const def = inst && mc.model.def(inst.def);
+    return def ? { def, inst, iid: sel[0].id, path: [...mc.host.path], name: inst.name || def.name || 'Obyekt' } : null;
+  }
+  async function sendToSculpt({ what = 'selection', add = false } = {}) {
+    const mc = api.mc;
+    let only = null, name, link = null;
+    if (what !== 'model') {
+      const o = selectedObject();
+      if (!o) return { ok: false, error: 'Bir obyekt seçin (qrup, komponent və ya meş), ya da bütün modeli göndərin.' };
+      only = { def: o.def, name: o.name };
+      name = o.name;
+      link = { path: o.path, iid: o.iid, label: o.name };
+    } else name = (document.title.split(' — ')[0] || '').replace(/^[•*\s]+/, '').trim() || 'Dravo model';
+    const { bytes, report } = exportGltf(mc.model, { lights: false, cameras: false, only });
+    if (!report.triangles) return { ok: false, error: 'Göndəriləcək səth yoxdur.' };
+    const glb = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const r = await call('sculpt', 'import_model', { glb, name, add });
+    // the Mesh Editor puts what it opens in the middle of its floor: how far it moved it (glTF Y up → Dravo Z up)
+    if (link && r.bounds) {
+      const b = mc.model.defBBox(only.def);
+      if (b) { const d = [r.bounds.min[0] - b.min[0], r.bounds.min[1] - b.min[2], r.bounds.min[2] + b.max[1]]; link.shift = [d[0], -d[2], d[1]]; }
+    }
+    st.link.sculpt = link;
+    paintHead();
+    api.notify(link ? `${name} Dravo Sculpt-da. Bitəndə "Yerinə qoy".` : `Model Dravo Sculpt-da.`, { kind: 'ok', ms: 5000 });
+    return { ok: true, name, triangles: report.triangles, meshes: r.meshes, link: !!link };
+  }
+  /** The sculpture into the model: where the sent object was (its own placement; that one hidden), or beside. */
+  async function sculptToModel({ place } = {}) {
+    const link = place === 'beside' ? null : st.link.sculpt || null;
+    const r = await call('sculpt', 'get_glb', {}, { ms: 90000 });
+    if (!r?.glb) return { ok: false, error: 'Dravo Sculpt model vermədi' };
+    const mc = api.mc, model = mc.model;
+    const [{ readGltfFile, importGltfScene }, { translation, mmul }] = await Promise.all([import('./io/gltf.js'), import('./vec.js')]);
+    const scene = await readGltfFile(new Uint8Array(r.glb));
+    for (const n of scene.nodes || []) n.camera = null;   // the Mesh Editor's own camera is not part of the sculpture
+    const name = `Dravo Sculpt · ${String(link?.label || r.name || 'heykəl').replace(/^(Dravo Sculpt · )+/, '')}`.slice(0, 80);
+    const parent = link && model.context(link.path);
+    const old = parent?.def.insts.get(link.iid);
+    const bb = model.bbox();
+    let iid = null, made = null;
+    model.change(name, (m) => {
+      made = importGltfScene(m, scene, name);
+      if (old) {
+        const p = m.context(link.path).def;
+        const s = link.shift || [0, 0, 0];
+        iid = m.place(p, made.def.id, mmul(old.m, translation([-s[0], -s[1], -s[2]])));
+        p.insts.get(iid).name = name;
+        p.insts.get(link.iid).hidden = true;
+      } else {
+        iid = m.place(m.root, made.def.id, translation([bb ? bb.max[0] + 1 : 0, 0, 0]));
+        m.root.insts.get(iid).name = name;
+      }
+      m.purge?.();
+      return made;
+    }, [model.root.id, ...(parent ? [parent.def.id] : [])]);
+    if (old) { st.link.sculpt = null; paintHead(); }
+    mc.host.setSel?.([]);
+    mc.host.changed();
+    await api.views.set('model');
+    const nb = model.bbox();
+    if (nb) mc.cam.fit(nb);
+    mc.view.invalidate();
+    return { ok: true, name, instance: iid, placed: old ? 'where the sent object was (it is hidden now; Ctrl+Z undoes both)' : 'beside the model', bytes: r.bytes, triangles: made?.report?.faces ?? made?.report?.triangles };
+  }
+
   function paintHead() {
     const which = st.open;
     if (!which) { send.replaceChildren(); return; }
@@ -465,6 +613,16 @@ function activateFactory(api) {
       });
       return x;
     };
+    if (which === 'sculpt') {
+      const link = st.link.sculpt;
+      // two at a time, as the other studios: back where it came from (or in), and beside the model
+      send.replaceChildren(...[
+        link ? b('Yerinə qoy', `${link.label}: göndərildiyi yerə, eyni yerləşmə ilə (köhnəsi gizlənir)`, () => sculptToModel({ place: 'same' }), true)
+          : b('Seçiləni göndər', 'Dravo modelində seçilmiş obyekti Dravo Sculpt-a göndər (yonmaq üçün); sağ klik › Dravo Sculpt-da yon da edir', () => sendToSculpt({ what: 'selection' }), false, 'Obyekt Dravo Sculpt-a göndərilir…'),
+        b('Modelə əlavə et', 'Heykəli Dravo modelinə, mövcud modelin yanına əlavə et', () => sculptToModel({ place: 'beside' }), !link),
+      ]);
+      return;
+    }
     if (STUDIOS[which].server === 'render') {
       send.replaceChildren(
         b('Modeli göndər', 'Dravo modelini Dravo Render-in səhnəsinə göndər (əvvəl göndərilən çıxır)', () => sendModel(), true, 'Model Dravo Render-ə göndərilir…'),
@@ -485,12 +643,15 @@ function activateFactory(api) {
     catch (e) { api.notify(String(e?.message || e), { kind: 'error' }); }
   };
   offs.push(api.menu.context((sel) => {
-    if (!sel.some((x) => ['f', 'e', 'i'].includes(x.t)) || !st.available) return [];
+    if (!sel.some((x) => ['f', 'e', 'i'].includes(x.t))) return [];
+    const items = [];
+    if (st.set.sculpt && selectedObject()) items.push({ k: 'sculpt', icon: 'bi-brush', label: 'Dravo Sculpt-da yon', run: run(async () => { await api.views.set('sculpt'); return sendToSculpt({ what: 'selection' }); }) });
+    if (!st.available) return items;
     let r = null;
     try { r = selection(); } catch {}
-    if (!r) return [];
+    if (!r) return items;
     const p = S.productOf(r.names);
-    const items = [{ k: 'factory', icon: 'bi-hammer', label: p ? `Dravo Factory-də düzəlt: ${PRODUCTS[p]}` : 'Dravo Factory-də düzəlt…', run: run(() => factoryFromSelection({ product: p })) }];
+    items.push({ k: 'factory', icon: 'bi-hammer', label: p ? `Dravo Factory-də düzəlt: ${PRODUCTS[p]}` : 'Dravo Factory-də düzəlt…', run: run(() => factoryFromSelection({ product: p })) });
     if (!p && S.footprint(r.tops, r.bbox) && S.kitchenFromShape(S.footprint(r.tops, r.bbox))) items.push({ k: 'kitchen', icon: 'bi-egg-fried', label: 'Dravo Kitchen: mətbəxə çevir', run: run(kitchenFromSelection) });
     return items;
   }));

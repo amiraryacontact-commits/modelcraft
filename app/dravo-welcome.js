@@ -532,6 +532,7 @@ function activateWelcome(api) {
     ['Başla', [
       { id: 'model', name: '3D Studio', note: 'Eskiz və 3D model: buradan başlayır' },
       { id: 'ai', name: 'AI', note: 'Layihəni bir dəfə təsvir edin: Dravo AI bütün studiyaları idarə edir' },
+      { id: 'sculpt', name: 'Sculpt', note: 'Rəqəmsal gil: fırçalarla yonun, modelə qaytarın' },
     ]],
     ['Layihələndir', [
       { id: 'bim', name: 'BIM', note: 'Bina: memarlıq, konstruksiya, IFC, smeta' },

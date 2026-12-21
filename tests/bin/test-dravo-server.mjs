@@ -265,7 +265,7 @@ section('Dravo Factory: its own server, Dravo\'s look and name, nothing written 
   ok(S.factoryMissing(path.join(REPO, 'no-such-folder')) === 'not-a-studio', 'a folder that is not the studio: said so');
   ok(S.factoryUrl() === `http://127.0.0.1:${S.FACTORY_PORT}/` && S.FACTORY_PORT === 8766, 'it runs on 127.0.0.1, its own port');
   const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
-  ok(/\/\^\\\/api\\\/\(factory\|studio\\\/\(factory\|render\)\)\\\/start\$\/[\s\S]{0,260}guardRefusal\(req/.test(src), 'the start route (/api/factory/start, /api/studio/<id>/start) is behind the same guard');
+  ok(/\/\^\\\/api\\\/\(factory\|studio\\\/\(factory\|render\|sculpt\)\)\\\/start\$\/[\s\S]{0,260}guardRefusal\(req/.test(src), 'the start route (/api/factory/start, /api/studio/<id>/start) is behind the same guard');
   ok(/'--host', '127\.0\.0\.1'/.test(src) && /'--strictPort'/.test(src), 'its Vite listens on this computer only, on its port only');
   ok(/env: childEnv\(\{ \[s\.env\]: s\.dir/.test(src), 'it gets the filtered environment (no Claude key)');
   process.env.DRAVO_APP_DIR = path.join(REPO, 'app');
@@ -286,6 +286,29 @@ section('Dravo Factory: its own server, Dravo\'s look and name, nothing written 
   ok(fonts.body.includes('/@dravo/ui/inter/') && !fonts.body.includes('/assets/dravo-ui/'), "Inter comes from Dravo's own copy");
   const cfg = fs.readFileSync(path.join(REPO, 'devshell/factory/vite.dravo.mjs'), 'utf8');
   ok(/cacheDir: path\.join\(HERE, '\.\.', 'vendor'/.test(cfg) && /fs: \{ strict: true, allow: \[DIR\] \}/.test(cfg), "Vite's cache stays in Dravo; it serves only the studio's folder");
+}
+
+section('Dravo Sculpt: the Mesh Editor web component, vendored and pinned, on its own origin with Dravo around it');
+{
+  const SC = await import(pathToFileURL(path.join(REPO, 'devshell/sculpt/sculpt-server.mjs')).href);
+  const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
+  const lock = JSON.parse(fs.readFileSync(path.join(REPO, 'devshell/dravo-sculpt.json'), 'utf8'));
+  const pkg = lock.packages.mesheditor;
+  ok(pkg.npm === 'mesheditor' && pkg.license === 'Apache-2.0' && /^\d+\.\d+\.\d+$/.test(pkg.version), 'the package is pinned: mesheditor, Apache-2.0, an exact version');
+  ok(['LICENSE', 'standalone/mesheditor-element.bundle.js'].every((f) => pkg.files.some((x) => x[0] === f && /^[0-9a-f]{64}$/.test(x[2]))), 'its licence and its bundle, each with a sha256');
+  ok(/sculpt: \{ lock: path\.join\(HERE, 'dravo-sculpt\.json'\)/.test(fs.readFileSync(path.join(REPO, 'devshell/fetch-dravo-rt.mjs'), 'utf8')), 'fetch-dravo-rt.mjs fetches and checks it');
+  ok(/\| Mesh Editor .*\| mesheditor \| [\d.]+ \| Apache-2\.0 \|/.test(fs.readFileSync(path.join(REPO, 'THIRD_PARTY-DRAVO.md'), 'utf8')), 'THIRD_PARTY-DRAVO.md names it and its licence');
+  ok(S.STUDIO_SERVERS.sculpt?.builtin === true && S.STUDIO_SERVERS.sculpt.port === 8768 && S.studioAt('sculpt') === 'http://127.0.0.1:8768/', 'it runs on 127.0.0.1, its own port, served by this process');
+  ok(/sculpt: \{ set: !studioMissing\('sculpt'\)/.test(src) && /if \(s\.builtin\) return fs\.existsSync\(SCULPT_BUNDLE\) \? null : 'not-fetched';/.test(src), "the status says whether it is there ('not-fetched' when its files are missing)");
+  const hosts = ['http://localhost:8765'];
+  const page = SC.sculptFile('/', { hosts });
+  ok(page.body.includes('<title>Dravo Sculpt</title>') && page.body.includes('<mesh-editor id="dv-sculpt"') && ['/@dravo/sculpt.js', '/@dravo/sculpt-panel.js', '/@dravo/sculpt.css', '/@dravo/fonts.css'].every((u) => page.body.includes(u)), "the page: Dravo's name, the web component, Dravo's bridge, panel, look and font");
+  const js = SC.sculptFile('/@dravo/sculpt.js', { hosts }).body;
+  ok(js.includes('var HOSTS = ["http://localhost:8765"]') && !js.includes('__DRAVO_HOSTS__'), 'the bridge takes messages only from the Dravo pages');
+  ok(SC.sculptFile('/mesheditor/../../dravo-ui.json')?.status === 404 && SC.sculptFile('/@dravo/ui/../../../.env')?.status === 404, 'no path out of its folders');
+  ok(SC.sculptFile('/mesheditor/LICENSE')?.file?.endsWith('LICENSE') || !fs.existsSync(SC.SCULPT_BUNDLE), 'its files are served as they are');
+  ok(SC.sculptFile('/api/mcp/status').type === 'application/json' && SC.sculptFile('/nope') === null, 'its relay check answers "none"; anything else is a 404');
+  ok(/frame-ancestors 'self' \$\{hosts\.join\(' '\)\}/.test(fs.readFileSync(path.join(REPO, 'devshell/sculpt/sculpt-server.mjs'), 'utf8')), 'only the Dravo pages may frame it');
 }
 
 section('Dravo Render: its own server and origin, Dravo\'s look and name, the start page\'s picture read from its folder');

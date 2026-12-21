@@ -3,8 +3,9 @@
  * gltf-write.js — ModelCraft → glTF 2.0 binary (.glb), from the Khronos glTF 2.0 specification (0.7 XF.1, session
  * `interchange`). DOM-free. Supersedes io.js's exportGLB for ModelCraft (io.js keeps it: the m3d kernel copies use it).
  *
- *   exportGltf(model, { lights = true, cameras = true, gameSet }) → { bytes: Uint8Array, report }
+ *   exportGltf(model, { lights = true, cameras = true, gameSet, only }) → { bytes: Uint8Array, report }
  *   gameSet (0.14 MW.149): true writes levels of detail and collision shapes also on hidden tags, false leaves them out.
+ *   only: { def, name } writes only that definition, in its own coordinates (Dravo Sculpt: one object sent to be sculpted).
  *
  * - One glTF mesh per definition (and placement paint), one node per placement, under a root node that turns Z up into
  *   Y up — components stay shared. Push/pull faces are triangulated with their soft-edge normals; **mesh definitions**
@@ -40,7 +41,7 @@ function unb64(s) {
   return u;
 }
 
-export function exportGltf(model, { lights = true, cameras = true, gameSet } = {}) {
+export function exportGltf(model, { lights = true, cameras = true, gameSet, only } = {}) {
   const report = { meshes: 0, triangles: 0, materials: 0, textures: 0, lights: 0, cameras: 0, skipped: {} };
   const skip = (k, n = 1) => { report.skipped[k] = (report.skipped[k] || 0) + n; };
   const gltf = {
@@ -225,7 +226,9 @@ export function exportGltf(model, { lights = true, cameras = true, gameSet } = {
     return i;
   };
   gltf.nodes.push({ name: 'ModelCraft (Z up → Y up)', matrix: Z2Y, children: [] });   // i18n-ignore: written into the file
-  gltf.nodes[0].children.push(nodeFor(model.root, null, model.root.name || 'Model', 0));   // i18n-ignore: written into the file
+  // only: { def, name } writes that one definition (a group, a component, a mesh) in its own coordinates, nothing else
+  if (only?.def) gltf.nodes[0].children.push(nodeFor(only.def, null, only.name || only.def.name || 'Model', 0));   // i18n-ignore: written into the file
+  else gltf.nodes[0].children.push(nodeFor(model.root, null, model.root.name || 'Model', 0));   // i18n-ignore: written into the file
 
   // ---- lamps
   if (lights && model.lights?.size) {

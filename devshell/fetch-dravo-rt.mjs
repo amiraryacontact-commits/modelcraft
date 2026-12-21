@@ -4,6 +4,7 @@
  * fetch-dravo-rt.mjs — Dravo's vendored files, each set pinned by version and sha256 in its lock file:
  *   rt  the libraries Dravo Realistic loads from /assets/dravo-rt/ (devshell/vendor/dravo-rt/), lock devshell/dravo-rt.json
  *   ui  the icon fonts and the Inter font the page uses, from /assets/dravo-ui/ (devshell/vendor/dravo-ui/), lock devshell/dravo-ui.json
+ *   sculpt  Dravo Sculpt's Mesh Editor web component (served on its own origin), devshell/vendor/dravo-sculpt/, lock devshell/dravo-sculpt.json
  * (devshell/vendor/ is git-ignored; nothing comes from a CDN while the app runs.)
  *
  *   node devshell/fetch-dravo-rt.mjs            fetch what is missing or wrong (npm registry tarballs), then check all
@@ -22,6 +23,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SETS = {
   rt: { lock: path.join(HERE, 'dravo-rt.json'), root: path.join(HERE, 'vendor', 'dravo-rt') },
   ui: { lock: path.join(HERE, 'dravo-ui.json'), root: path.join(HERE, 'vendor', 'dravo-ui') },
+  sculpt: { lock: path.join(HERE, 'dravo-sculpt.json'), root: path.join(HERE, 'vendor', 'dravo-sculpt') },
 };
 const ROOT = SETS.rt.root;
 
