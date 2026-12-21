@@ -8,7 +8,8 @@
     "dravo/fonts.css",
     "sketchgen-theme.css",
     "dravo-bim.css",
-    "dravo/dravo.css"
+    "dravo/dravo.css",
+    "dravo-mode.css"
   ],
   "imports": {
     "three": "assets/dravo-rt/three/build/three.module.js",
@@ -45,6 +46,9 @@
     },
     {
       "src": "dravo-shell.js"
+    },
+    {
+      "src": "dravo-mode.js"
     },
     {
       "src": "dravo-welcome.js"

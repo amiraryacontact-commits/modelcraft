@@ -605,5 +605,27 @@ section('Sketch → Dravo Kitchen, model ↔ Dravo Factory: the shape read, the 
   ok(kn.contextItems([{ t: 'f', id: 1 }]).length === 0, 'and gone when it takes them back');
 }
 
+section('Advanced and Minimal: the scene and Dravo AI only, the AI brings out the rest');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const js = read('app/dravo-mode.js'), css = read('app/dravo-mode.css'), man = JSON.parse(read('app/dravo.json')), wl = read('app/dravo-welcome.js');
+  const M = await imp('app/dravo-mode.js');
+  ok(man.css.includes('dravo-mode.css') && man.scripts.some((x) => x.src === 'dravo-mode.js'), 'the mode feature and its styles are in the Dravo layer');
+  ok(M.MODES.join() === 'advanced,minimal' && M.MODE_TOOL.name === 'dravo_mode' && M.UI_TOOL.name === 'dravo_ui', 'two modes, and two AI tools: dravo_mode and dravo_ui');
+  const parts = Object.keys(M.PARTS);
+  ok(['header', 'toolbar', 'tools', 'left', 'right', 'dock', 'measure', 'views', 'navcube'].every((p) => parts.includes(p)), 'the AI can bring out each part of the interface');
+  ok(parts.every((p) => css.includes(`:not([data-dv-show~="${p}"])`)), 'every part is hidden in Minimal until it is shown');
+  ok(M.UI_TOOL.input_schema.properties.hide.items.enum.includes('all') && M.UI_TOOL.input_schema.properties.tab.enum.join() === 'info,style,scenes,pro', 'it puts everything away, and picks the right panel tab');
+  ok(/You are the interface/.test(M.MODE_PROMPT) && /dravo_ui hide/.test(M.MODE_PROMPT) && /keep their own panels/.test(M.MODE_PROMPT), 'the AI is told: open only what a request needs, put it away, studios keep their panels');
+  ok(/if \(!offPrompt\) offPrompt = api\.ai\.prompt\.add\(MODE_PROMPT/.test(js) && /offPrompt\?\.\(\); offPrompt = null;/.test(js), 'that prompt is sent only while Minimal is on');
+  ok(!/\.remove\(\)/.test(js.replace(/(chip|aiTab|fs)\.remove\(\)/g, '')), 'Minimal only hides: nothing of the page is taken away');
+  ok(/html\[data-dravo-mode="minimal"\] \.sg-ai-drawer \{/.test(css) && /\.dv-ai-open \.mc-stage/.test(css) && /\.dv-ai-open \.dv-ext/.test(css), 'Dravo AI docked on the right, the scene and the studios beside it');
+  ok(/e\.code !== 'KeyM'/.test(js) && /!e\.altKey/.test(js), 'Alt+M switches (Ctrl+Shift+M stays the Problems panel)');
+  ok(/api\.storage\.set\('mode', mode\)/.test(js) && /data-dv-set-mode/.test(js), 'kept in this browser; Settings › Dravo has the switch');
+  ok(/data-wl-mode="minimal"/.test(wl) && !/Minimal · tezliklə/.test(wl) && /api\.use\('mode'\)\?\.set\(b\.dataset\.wlMode\)/.test(wl), 'the start page switches the mode');
+  ok(/const on = !\/\^\(select\|orbit\|pan\|zoom\)\$\/\.test\(name\)/.test(js), 'a drawing tool in hand shows the measurement box');
+  ok(/#touchViewportControls/.test(read('app/dravo-sculpt.css')), "Dravo Sculpt: the Mesh Editor's touch bar is hidden too");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

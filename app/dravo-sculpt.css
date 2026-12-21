@@ -15,7 +15,7 @@ html[data-theme="light"] .dv-sc-loader { color: #1f1d1b; }
    Dravo's panel (app/dravo-sculpt-panel.js) are all there is. Modelling stays in the Dravo model and Dravo Factory. ---- */
 #top-toolbar, #bottom-bar, #dockToolBarSlot, #dockToolBar, .floating-dialog, .dialog-drawer, .dock-drawer, .minimized-dialogs,
 #dialog-ai-agent, #help-assistant, .help-assistant-modal, .gizmo-toolbar, #btnStackpanelDrawerToggle, .stackpanel-drawer-toggle,
-#appStartupLoader, #sceneInitLoader { display: none !important; }   /* its own start-up screens: Dravo Sculpt has its own (#dv-sc-loader) */
+#appStartupLoader, #sceneInitLoader, #touchViewportControls { display: none !important; }   /* its own start-up screens: Dravo Sculpt has its own (#dv-sc-loader) */
 #app-container { top: 0 !important; bottom: 0 !important; }
 
 /* ---- the bar: Dravo Sculpt, the form's name, undo, redo, frame ---- */

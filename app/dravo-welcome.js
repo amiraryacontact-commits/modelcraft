@@ -222,8 +222,8 @@ function activateWelcome(api) {
           <button type="button" data-wl-theme="model"><i class="ti ti-moon" aria-hidden="true"></i> Tünd</button>
         </div>
         <div class="sg-wl-seg" role="group" aria-label="İş rejimi">
-          <button type="button" class="is-on" aria-pressed="true" title="Bütün alətlər və panellər"><i class="ti ti-layout-dashboard" aria-hidden="true"></i> Advanced</button>
-          <button type="button" disabled aria-pressed="false" title="Tezliklə: tam ekran səhnə və yalnız Dravo AI paneli; alətləri AI açıb bağlayır"><i class="ti ti-sparkles" aria-hidden="true"></i> Minimal · tezliklə</button>
+          <button type="button" data-wl-mode="advanced" title="Bütün alətlər və panellər"><i class="ti ti-layout-dashboard" aria-hidden="true"></i> Advanced</button>
+          <button type="button" data-wl-mode="minimal" title="Tam ekran səhnə və yalnız Dravo AI paneli: alətləri və panelləri AI istəyinizə görə açıb bağlayır (Alt+M)"><i class="ti ti-sparkles" aria-hidden="true"></i> Minimal</button>
         </div>
         <label><span>Ölkə</span><select data-wl-country aria-label="Ölkə">${Object.entries(REGIONS).map(([id, r]) => `<option value="${id}">${r.name}</option>`).join('')}</select></label>
         <label><span>Vahid</span><select data-wl-unit aria-label="Ölçü vahidi">${UNITS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
@@ -477,6 +477,9 @@ function activateWelcome(api) {
     countrySel.value = p.country;
     unitSel.value = p.unit;
     for (const b of setupEl.querySelectorAll('[data-wl-theme]')) b.classList.toggle('is-on', (b.dataset.wlTheme === 'model') === isDark());
+    // the work mode (app/dravo-mode.js): Advanced, or Minimal with only the scene and Dravo AI
+    const mode = api.use('mode')?.get?.() || 'advanced';
+    for (const b of setupEl.querySelectorAll('[data-wl-mode]')) { const on = b.dataset.wlMode === mode; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = !api.use('mode'); }
     const t = regionTerms(p.country);
     termsEl.textContent = `Standart: ${t.standard} · Valyuta: ${t.currency} · ${t.measure === 'imperial' ? 'İmperial (ft, in)' : 'Metrik'}`;
     const sum = backdrop.querySelector('[data-wl-summary]');
@@ -489,6 +492,9 @@ function activateWelcome(api) {
     head.value = langSel.value;
     head.dispatchEvent(new Event('change'));
   });
+  for (const b of setupEl.querySelectorAll('[data-wl-mode]')) {
+    b.addEventListener('click', () => { api.use('mode')?.set(b.dataset.wlMode); paintSetup(); });
+  }
   for (const b of setupEl.querySelectorAll('[data-wl-theme]')) {
     b.addEventListener('click', () => {
       if ((b.dataset.wlTheme === 'model') !== isDark()) document.querySelector('[data-dv-theme]')?.click();
