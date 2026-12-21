@@ -522,9 +522,18 @@ section('Dravo Sculpt: a studio view on its own origin, the model sent both ways
   ok(/link\.shift = \[d\[0\], -d\[2\], d\[1\]\]/.test(src) && /mmul\(old\.m, translation\(\[-s\[0\], -s\[1\], -s\[2\]\]\)\)/.test(src) && /p\.insts\.get\(link\.iid\)\.hidden = true/.test(src), 'it comes back where it was: the Mesh Editor\'s recentring undone, the old one hidden, one undo step');
   ok(/d\.what === 'back' && which === 'sculpt'/.test(src) && /addEventListener\('model-saved'/.test(host), "the studio's own Save button (Send to Dravo) brings it back");
   ok(/label: 'Dravo Sculpt-da yon'/.test(src), 'right-click: sculpt the selected object');
-  ok(/var DENY = \['modeler_execute_babylon_code', 'modeler_babylon_mcp'/.test(host) && /if \(DENY\.indexOf\(name\) >= 0\) throw/.test(host), 'tools that run arbitrary code (or need outside services) are not run');
+  {
+    // decoration only: Dravo AI runs only the sculpting and painting tools; modelling, CAD and arbitrary code stay out
+    const allow = (host.match(/var ALLOW = \[([^\]]*)\]/) || [])[1] || '';
+    ok(/'modeler_sculpt_mesh'/.test(allow) && /'modeler_paint_texture'/.test(allow) && /'modeler_spawn_base_mesh'/.test(allow), 'its AI tools: sculpt, paint and the start shapes');
+    ok(!/execute_babylon_code|babylon_mcp|cad_|create_wall|boolean_operation|generate_neural_mesh|generate_texture/.test(allow), 'no modelling, CAD parts or arbitrary code in Dravo Sculpt');
+    ok(/if \(ALLOW\.indexOf\(name\) < 0\) throw/.test(host) && /if \(ALLOW\.indexOf\(name\) < 0 \|\| \(f &&/.test(host), 'the allow-list holds for running and for the list Dravo AI reads');
+    ok(/name: 'sculpt_paint'/.test(src) && /name: 'modeler_paint_texture', args: \{ targetMesh: mesh/.test(src) && /decoration only/.test(src), 'Dravo AI paints too (sculpt_paint), and is told the studio is for decoration');
+    ok(/#top-toolbar, #bottom-bar, #dockToolBarSlot/.test(css) && /\.floating-dialog/.test(css), "the Mesh Editor's own menus, dock and windows are hidden: Dravo's panel is all there is");
+    ok(/tool: 'paint'/.test(panel) && /data-colour/.test(panel) && /PMODES = \['brush', 'eraser', 'smudge'\]/.test(panel) && /function setScene\(t\)/.test(host), 'the panel: Yon and Boya; the scene in Dravo\'s colours');
+  }
   ok(/HOSTS\.indexOf\(e\.origin\) < 0\) return;/.test(host) && /e\.source !== window\.parent/.test(host), 'the bridge takes messages only from its Dravo parent');
-  ok(/#dialog-ai-agent \{ display: none !important; \}/.test(css) && /data-dialog-id="dialog-ai-agent"/.test(panel), "its own AI agent is Dravo AI: one assistant");
+  ok(/#dialog-ai-agent, #help-assistant/.test(css) && /case 'ai': return window\.__dravoSculptAsk/.test(panel), "its own AI agent is hidden; the panel's button opens Dravo AI: one assistant");
   ok(['az', 'en', 'ru', 'fa'].every((l) => new RegExp(`\\b${l}: \\{ cm: `).test(panel)) && /'\[' \|\| k === '\]'/.test(panel) && /k === 'q' \|\| k === 'Q'/.test(panel), 'the panel: four languages, keys for size, strength, symmetry and drawing');
   ok(/sculpt \(Dravo Sculpt/.test(read('app/dravo-shell.js')) && /\{ id: 'sculpt', name: 'Sculpt'/.test(read('app/dravo-welcome.js')), 'dravo_view and the starter know it');
 }

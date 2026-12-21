@@ -28,12 +28,26 @@
   function ed() { return document.getElementById('dv-sculpt'); }
   function svc() { var e = ed(); return e && e.service; }
   function sculptor() { var s = svc(); return s && s.sculptController; }
+  function painter() { var s = svc(); return s && s.texturePaintController; }
 
   // ---- theme and language ----
+  // the panels' colours, and the scene's: Dravo's model view (a plain floor, a quiet grid, the accent on the selection)
   var THEMES = {
-    dark: { bg: '#1b1b1d', text: '#ececec', accent: '#DF7F5F', accentText: '#ffffff' },
-    light: { bg: '#f6f4f1', text: '#1f1d1b', accent: '#D97757', accentText: '#ffffff' },
+    dark: { bg: '#1b1b1d', text: '#ececec', accent: '#DF7F5F', accentText: '#ffffff', scene: '#191919', grid: '#3a3a3a' },
+    light: { bg: '#f6f4f1', text: '#1f1d1b', accent: '#D97757', accentText: '#ffffff', scene: '#ecebe8', grid: '#c4c1bb' },
   };
+  function setScene(t) {
+    var s = svc();
+    if (!s || !s.sceneParams) return;
+    try {
+      s.sceneParams.meshSelectionColor = t.accent;
+      s.setSceneBackgroundMode('solid');
+      s.setClearColor(t.scene);
+      s.setGridLineColor(t.grid);
+      s.setGridFillTransparent(true);
+      if (s.highlightLayer) { s.highlightLayer.innerGlow = false; s.highlightLayer.blurHorizontalSize = s.highlightLayer.blurVerticalSize = 0.6; }
+    } catch (e) { console.warn('Dravo Sculpt: scene look', e); }
+  }
   function theme() { return root.dataset.theme === 'light' ? 'light' : 'dark'; }
   function lang() { return root.lang || 'az'; }
   function setTheme(want) {
@@ -41,6 +55,7 @@
     root.dataset.theme = want;
     var t = THEMES[want], e = ed();
     try { if (e && e.app) e.setTheme({ background: t.bg, text: t.text, accent: t.accent, accentText: t.accentText }); } catch (x) {}
+    setScene(t);
   }
   var SAVE = { az: 'Dravo-ya göndər', en: 'Send to Dravo', ru: 'Отправить в Dravo', fa: 'ارسال به Dravo' };
   function setLang(want) {
@@ -76,15 +91,22 @@
     }
     return lo ? { min: lo, max: hi } : null;
   }
+  var PMODES = ['brush', 'eraser', 'smudge'];
+  var tool = 'sculpt';   // which of the two is in hand: sculpt (Yon) or paint (Boya)
   function brushState() {
-    var c = sculptor();
+    var c = sculptor(), p = painter();
     if (!c) return null;
-    return { active: !!c.isActive, brush: c.brushType, radius: c.radius, strength: c.strength, symmetryX: !!c.symmetryX, invert: !!c.invert };
+    return {
+      tool: tool,
+      sculpt: { active: !!c.isActive, brush: c.brushType, radius: c.radius, strength: c.strength, symmetryX: !!c.symmetryX, invert: !!c.invert },
+      paint: p ? { active: !!p.isActive, mode: PMODES.indexOf(p.mode) >= 0 ? p.mode : 'brush', color: p.colorHex || '#e0503f', radius: p.brushRadius, opacity: p.brushOpacity, hardness: p.brushHardness, symmetryX: !!p.symmetryX } : null,
+    };
   }
-  /** The brush, and the meshes with their world bounds (from the Mesh Editor's own scene report). */
+  window.__dravoSculptState = brushState;
+  /** The brushes, and the meshes with their world bounds (from the Mesh Editor's own scene report). */
   function getState() {
     needEditor();
-    var base = { brush: brushState(), brushes: BRUSHES, file: (svc().currentFilename || ''), up: 'Y', units: 'm' };
+    var base = { brush: brushState(), brushes: BRUSHES, paintModes: PMODES, file: (svc().currentFilename || ''), up: 'Y', units: 'm' };
     return runTool('modeler_get_scene_info', {}).then(function (r) {
       base.selected = r.selectedMeshNames || [];
       base.triangles = r.totalSceneTriangles;
@@ -95,25 +117,44 @@
       return base;
     }, function () { base.meshes = meshes(); return base; });
   }
+  /** The brushes: tool (sculpt | paint); sculpt: brush, radius, strength, invert; paint: color, paintMode, paintRadius,
+      opacity, hardness; both: symmetryX and active (drawing on the surface, or the camera free) for the tool in hand. */
   function setBrush(o) {
-    var c = sculptor();
-    if (!c) throw new Error('Dravo Sculpt has no sculpt brushes yet');
+    var c = sculptor(), p = painter();
+    if (!c) throw new Error('Dravo Sculpt has no brushes yet');
+    if (o.tool != null) {
+      if (o.tool !== 'sculpt' && o.tool !== 'paint') throw new Error('tool is sculpt or paint');
+      if (o.tool !== tool) { var was = tool === 'paint' ? p && p.isActive : c.isActive; tool = o.tool; if (o.active == null && was) o.active = true; }
+    }
     if (o.brush != null) { if (BRUSHES.indexOf(o.brush) < 0) throw new Error('No brush "' + o.brush + '". Brushes: ' + BRUSHES.join(', ')); c.setBrushType(o.brush); }
     if (o.radius != null) c.setRadius(Math.max(0.01, Math.min(10, Number(o.radius))));
     if (o.strength != null) c.setStrength(Math.max(0.01, Math.min(1, Number(o.strength))));
-    if (o.symmetryX != null) c.setSymmetry(!!o.symmetryX);
     if (o.invert != null) c.setInvert(!!o.invert);
+    if (p) {
+      if (o.color != null) { if (!/^#[0-9a-f]{6}$/i.test(o.color)) throw new Error('color is #rrggbb'); p.colorHex = o.color.toLowerCase(); try { p.updateBrushCursorVisual && p.updateBrushCursorVisual(); } catch (x) {} }
+      if (o.paintMode != null) { if (PMODES.indexOf(o.paintMode) < 0) throw new Error('paintMode is ' + PMODES.join(', ')); p.setMode(o.paintMode); }
+      if (o.paintRadius != null) p.setRadius(Math.max(0.005, Math.min(5, Number(o.paintRadius))));
+      if (o.opacity != null) p.setOpacity(Math.max(0.02, Math.min(1, Number(o.opacity))));
+      if (o.hardness != null) p.setHardness(Math.max(0, Math.min(1, Number(o.hardness))));
+    }
+    if (o.symmetryX != null) { if (tool === 'paint' && p) p.setSymmetry(!!o.symmetryX); else c.setSymmetry(!!o.symmetryX); }
     if (o.active != null) setDraw(!!o.active);
+    else if (o.tool != null) setDraw(false);
     window.dispatchEvent(new CustomEvent('dravo-sculpt-brush'));
     return brushState();
   }
   function setDraw(on) {
-    var c = sculptor();
-    if (!c || !!c.isActive === on) return;
-    var s = svc();
-    if (on && s.deactivateOtherInteractive3DTools) try { s.deactivateOtherInteractive3DTools('sculpt'); } catch (e) {}
-    c.setActive(on);
+    var c = sculptor(), p = painter(), s = svc();
+    var mine = tool === 'paint' ? p : c, other = tool === 'paint' ? c : p;
+    if (!mine) throw new Error('Dravo Sculpt has no ' + tool + ' brush');
+    if (on) {
+      if (other && other.isActive) other.setActive(false);
+      if (s.deactivateOtherInteractive3DTools) try { s.deactivateOtherInteractive3DTools(tool === 'paint' ? 'texture_paint' : 'sculpt'); } catch (e) {}
+    }
+    if (!!mine.isActive !== on) mine.setActive(on);
   }
+  function frame() { var s = svc(); if (s && s.focusOnAll) s.focusOnAll(); return { ok: true }; }
+  function press(id) { var b = document.getElementById(id); if (!b || b.disabled) return { ok: false }; b.click(); return { ok: true }; }
   function agent() {
     var s = svc(), a = s && s.aiAgent;
     if (!a || !a.toolRegistry) throw new Error('Dravo Sculpt has no tools yet');
@@ -123,21 +164,26 @@
     var all = agent().toolRegistry.getAll(), out = [], f = String(filter || '').toLowerCase();
     for (var i = 0; i < all.length; i++) {
       var t = all[i], name = t.name || (t.definition && t.definition.name) || '', d = t.description || (t.definition && t.definition.description) || '';
-      if (DENY.indexOf(name) >= 0 || (f && (name + ' ' + d).toLowerCase().indexOf(f) < 0)) continue;
+      if (ALLOW.indexOf(name) < 0 || (f && (name + ' ' + d).toLowerCase().indexOf(f) < 0)) continue;
       out.push({ name: name, description: String(d).slice(0, 220) });
     }
     return out;
   }
   function toolSchema(name) {
+    if (ALLOW.indexOf(name) < 0) throw new Error('No tool "' + name + '" in Dravo Sculpt');
     var defs = agent().toolRegistry.getOpenAITools();
     for (var i = 0; i < defs.length; i++) { var fn = defs[i].function || defs[i]; if (fn.name === name) return fn; }
     throw new Error('No tool "' + name + '"');
   }
-  // tools Dravo AI does not run here: arbitrary code, and services the studio would need its own keys for
-  var DENY = ['modeler_execute_babylon_code', 'modeler_babylon_mcp', 'modeler_generate_neural_mesh', 'modeler_generate_texture'];
+  // Dravo Sculpt is for decoration: Dravo AI runs only these of the Mesh Editor's tools here (sculpting, painting and
+  // what they need). Modelling, CAD parts, booleans, text, terrain… are the Dravo model's and Dravo Factory's work, and
+  // the tools that run arbitrary code or need outside keys are left out with them.
+  var ALLOW = ['modeler_get_scene_info', 'modeler_spawn_base_mesh', 'modeler_sculpt_mesh', 'modeler_subdivide_mesh', 'modeler_subd_smooth',
+    'modeler_retopologize_mesh', 'modeler_paint_texture', 'modeler_decal', 'modeler_create_material', 'modeler_apply_material',
+    'modeler_auto_uv_mapping', 'modeler_uv_unwrap', 'modeler_delete_mesh'];
   function runTool(name, args) {
     var a = agent();
-    if (DENY.indexOf(name) >= 0) throw new Error('"' + name + '" is not available in Dravo Sculpt');
+    if (ALLOW.indexOf(name) < 0) throw new Error('"' + name + '" is not in Dravo Sculpt: it is for sculpting and painting; model and build in the Dravo model or Dravo Factory');
     if (!a.toolRegistry.has(name)) throw new Error('No tool "' + name + '"');
     return Promise.resolve(a.executeToolCall(name, JSON.stringify(args || {}))).then(function (r) {
       var txt = typeof r === 'string' ? r : JSON.stringify(r);
@@ -171,6 +217,9 @@
     tool_schema: function (o) { return toolSchema(String(o.name || '')); },
     tool: function (o) { return runTool(String(o.name || ''), o.args || {}); },
     clear: function () { needEditor().clearScene(); return { ok: true }; },
+    undo: function () { return press('btnUndo'); },
+    redo: function () { return press('btnRedo'); },
+    frame: frame,
   };
   window.__dravoSculpt = { call: function (name, input) { return call0(name, input); }, commands: Object.keys(COMMANDS) };
   function call0(name, input) {

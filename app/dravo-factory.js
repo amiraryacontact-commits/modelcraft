@@ -128,19 +128,20 @@ export const RENDER_TOOLS = [
 
 /** What the one Dravo AI is told about Dravo Sculpt (sent while it is there). */
 export const SCULPT_PROMPT = `## Dravo Sculpt
-Dravo Sculpt is Dravo's digital-clay studio (view "sculpt"; inside it Y is up and sizes are metres). The sculpt_* tools open it on screen as they work, so the user sees each stroke.
+Dravo Sculpt is Dravo's studio for decoration only: sculpting a form and painting it (view "sculpt"; inside it Y is up and sizes are metres). Modelling, CAD parts and building things are the Dravo model's and Dravo Factory's work, not this studio's. The sculpt_* tools open it on screen as they work, so the user sees each stroke.
 - It works both ways with the model. sculpt_send takes the selected object (one group, component or mesh; or the whole model) into it; sculpt_to_model brings the sculpture back: place "same" puts it where the object it came from was, with the same placement (that one is hidden; Ctrl+Z undoes both), "beside" adds it next to the model. It comes back as a mesh that Dravo's Mesh and Sculpt workspaces edit further, and it can be sent again.
 - Start from a base: sculpt_base_mesh (sculpt_sphere for free clay; head_bust, humanoid, chibi, quadruped, creature) or a sent object. sculpt_state lists the meshes with their world bounds (center, size, min, max): aim every stroke from those numbers, never guess.
 - sculpt_stroke sculpts one mesh: brush clay (lay clay; invert carves), grab (pull a region from → to, or by delta: silhouettes, nose, jaw, horns, limbs), inflate (swell; invert shrinks), pinch (sharpen creases, lips, eyelids), flatten (plane it off), smooth (relax). Points are in metres on or just over the surface; radius in metres (about a quarter of the form for big masses, a twentieth for detail); strength 0.05..1. Put several strokes in one call; from → to with steps for a line of clay.
 - Work like a sculptor: big masses first (grab, inflate, a big radius), then secondary forms (clay, flatten), then detail (pinch, small clay), smoothing between stages; read sculpt_state after big changes. Faces and bodies keep symmetry (mirrored across X = 0) unless asked otherwise.
-- sculpt_brush sets the brush the user draws with (brush, radius, strength, symmetry, add or take away, drawing on or off): "give me a bigger clay brush" is sculpt_brush, not a stroke.
-- All else the studio does (primitives, booleans, subdivide and smooth, retopology, materials, UV, text, CAD parts…) is its own tool set: sculpt_tools lists them (filter by a word), sculpt_tool_schema gives one tool's parameters, sculpt_tool runs it.`;
+- sculpt_paint paints the form's colour: fill (all of it, or as a base), stroke (points over the surface, brush / eraser / smudge), stamp (circle, oval, ring, star, stripe, eye, heart, dot_pattern at a point or a face), gradient, stylized_base (a hand-painted look: a bottom and top colour, soft shadow, edge light). Paint big areas first, then details; mirrorX for eyes, cheeks and bands.
+- sculpt_brush sets the brush the user draws with: tool sculpt or paint; for sculpt brush, radius, strength, add or take away (invert); for paint color, paintMode, paintRadius, opacity, hardness; symmetryX; active (drawing on or off). "give me a bigger clay brush" or "paint red" is sculpt_brush, not a stroke.
+- Its few other decoration tools (more detail by subdividing, smoothing, retopology, decals, materials, UVs) are in sculpt_tools; sculpt_tool_schema gives one's parameters, sculpt_tool runs it.`;
 
 const POINT = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } } };
 export const SCULPT_BRUSHES = ['clay', 'grab', 'smooth', 'flatten', 'inflate', 'pinch'];
 export const SCULPT_TOOLS = [
   { name: 'sculpt_state', group: 'read', label: 'Dravo Sculpt: vəziyyət',
-    description: "Open Dravo Sculpt and read it: the brush (brush, radius m, strength, symmetryX, invert, active = drawing on), and the meshes with vertices, triangles and world bounds (center, size, min, max; Y up, metres).",
+    description: "Open Dravo Sculpt and read it: the brushes (tool in hand: sculpt or paint; sculpt: brush, radius m, strength, symmetryX, invert, active = drawing on; paint: color, mode, radius, opacity, hardness), and the meshes with vertices, triangles and world bounds (center, size, min, max; Y up, metres).",
     input_schema: { type: 'object', properties: {} } },
   { name: 'sculpt_send', group: 'edit', label: 'Dravo Sculpt-a göndər',
     description: "Send the selected object of the Dravo model (one group, component or mesh) — or what: 'model', the whole model — into Dravo Sculpt to be sculpted (it replaces what is there unless add is true). sculpt_to_model with place 'same' brings it back where it was.",
@@ -159,11 +160,27 @@ export const SCULPT_TOOLS = [
       strokes: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }, from: POINT, to: POINT, delta: POINT, steps: { type: 'integer' }, radius: { type: 'number' }, strength: { type: 'number' }, invert: { type: 'boolean' } } } },
       symmetryX: { type: 'boolean' },
     }, required: ['mesh', 'brush', 'strokes'] } },
+  { name: 'sculpt_paint', group: 'edit', label: 'Dravo Sculpt: boya',
+    description: "Paint a mesh's colour in Dravo Sculpt. action fill (color; the whole form), stroke (points [[x,y,z]…] on the surface; radius m, mode brush|eraser|smudge, brushAlpha round|soft|chalk|watercolor|noise), stamp (shape at position [x,y,z] or face front|back|top|bottom|left|right; radius, secondaryColor for an eye), gradient (bottomColor → topColor, gradientType vertical|radial|normal_top|normal_front), stylized_base (bottomColor, topColor, aoStrength, edgeHighlightStrength). Colours are #rrggbb; opacity 0.02..1, hardness 0..1; mirrorX mirrors across the form's middle.",
+    input_schema: { type: 'object', properties: {
+      mesh: { type: 'string', description: 'The mesh name from sculpt_state.' },
+      action: { type: 'string', enum: ['fill', 'stroke', 'stamp', 'gradient', 'stylized_base'] },
+      color: { type: 'string' }, secondaryColor: { type: 'string' }, bottomColor: { type: 'string' }, topColor: { type: 'string' },
+      points: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
+      position: { type: 'array', items: { type: 'number' } },
+      face: { type: 'string', enum: ['front', 'back', 'top', 'bottom', 'left', 'right', 'camera'] },
+      shape: { type: 'string', enum: ['circle', 'oval', 'ring', 'star', 'stripe', 'eye', 'heart', 'dot_pattern'] },
+      gradientType: { type: 'string', enum: ['vertical', 'radial', 'normal_top', 'normal_front'] },
+      radius: { type: 'number' }, opacity: { type: 'number' }, hardness: { type: 'number' },
+      mode: { type: 'string', enum: ['brush', 'eraser', 'smudge'] },
+      brushAlpha: { type: 'string', enum: ['round', 'soft', 'chalk', 'watercolor', 'noise', 'square'] },
+      mirrorX: { type: 'boolean' }, aoStrength: { type: 'number' }, edgeHighlightStrength: { type: 'number' },
+    }, required: ['mesh', 'action'] } },
   { name: 'sculpt_brush', group: 'edit', label: 'Dravo Sculpt: fırça',
-    description: "Set the brush the user draws with in Dravo Sculpt: brush, radius (m), strength (0.05..1), symmetryX, invert (true = take away), active (drawing on/off).",
-    input_schema: { type: 'object', properties: { brush: { type: 'string', enum: SCULPT_BRUSHES }, radius: { type: 'number' }, strength: { type: 'number' }, symmetryX: { type: 'boolean' }, invert: { type: 'boolean' }, active: { type: 'boolean' } } } },
+    description: "Set the brush the user draws with in Dravo Sculpt. tool sculpt | paint (which one is in hand). Sculpt: brush, radius (m), strength (0.05..1), invert (true = take away). Paint: color (#rrggbb), paintMode brush|eraser|smudge, paintRadius (m), opacity, hardness. Both: symmetryX, active (drawing on/off).",
+    input_schema: { type: 'object', properties: { tool: { type: 'string', enum: ['sculpt', 'paint'] }, brush: { type: 'string', enum: SCULPT_BRUSHES }, radius: { type: 'number' }, strength: { type: 'number' }, invert: { type: 'boolean' }, color: { type: 'string' }, paintMode: { type: 'string', enum: ['brush', 'eraser', 'smudge'] }, paintRadius: { type: 'number' }, opacity: { type: 'number' }, hardness: { type: 'number' }, symmetryX: { type: 'boolean' }, active: { type: 'boolean' } } } },
   { name: 'sculpt_tools', group: 'read', label: 'Dravo Sculpt: alətlər',
-    description: "The rest of Dravo Sculpt's own tools (modelling, booleans, subdivision, retopology, materials, UV, text, CAD parts…): name and what it does. filter: a word to narrow the list.",
+    description: "Dravo Sculpt's few other decoration tools (more detail by subdividing, smoothing, retopology, decals, materials, UVs): name and what it does. filter: a word to narrow the list.",
     input_schema: { type: 'object', properties: { filter: { type: 'string' } } } },
   { name: 'sculpt_tool_schema', group: 'read', label: 'Dravo Sculpt: alətin parametrləri',
     description: 'The parameters of one Dravo Sculpt tool (from sculpt_tools).',
@@ -382,6 +399,10 @@ function activateFactory(api) {
       case 'sculpt_stroke': {
         const { mesh, ...rest } = input;
         return call('sculpt', 'tool', { name: 'modeler_sculpt_mesh', args: { meshName: mesh, ...rest } });
+      }
+      case 'sculpt_paint': {
+        const { mesh, ...rest } = input;
+        return call('sculpt', 'tool', { name: 'modeler_paint_texture', args: { targetMesh: mesh, ...rest } });
       }
       case 'sculpt_brush': return call('sculpt', 'set_brush', input);
       case 'sculpt_tools': return call('sculpt', 'tools', { filter: input.filter });
