@@ -1,12 +1,10 @@
 /* Dravo AI — Agentic Claude-powered 3D CAD Copilot & Live Geometry Executor.
- * Three kernel features (app/dravo/kernel.js): "ai-model" and "ai-bim" register the tools the AI may use, "ai-chat" is the
- * panel. One request is one undo step; the conversation is kept with the project; files can be attached. */
+ * Two kernel features (app/dravo/kernel.js): "ai-model" registers the modelling tools, "ai-chat" is the panel. The add-ons bring
+ * their own tools and prompt parts (Dravo BIM's: app/dravo/addons/bim/ai.js; the core's: dravo-core.js, dravo-viewbar.js). One request is one undo step; the conversation is kept with the project; files can be attached. */
 import { dravo } from './dravo/kernel.js';
-import { dravoNames } from './dravo/brand.js';
 import { ripple } from './dravo/loader.js';
 import { foldSteps } from './addon-tools-mc.js';
 import { MODEL_PROMPT, MODEL_TOOLS } from './dravo/ai/model-tools.js';
-import { BIM_PROMPT, bimToolSchemas } from './dravo/ai/bim-tools.js';
 import { ACCEPT, ATTACH_LIMITS, toBlock, turnForSaving, userTurn } from './dravo/ai/attachments.js';
 import {
   addEdge,
@@ -258,54 +256,17 @@ function setSelection(mc, sel) {
   }
 }
 
-// ---- the whole project, past the sketch: Dravo BIM (BIM, the architect agent, drawings, cost, package) and the realistic render ----
-const SYSTEM_TOOL_LABELS = {
-  bim_status: 'BIM vəziyyəti', bim_read_sketch: 'Eskiz oxunur', bim_design_house: 'Plan variantları', bim_build: 'Dravo BIM qurur',
-  bim_architect: 'Dravo memarı', bim_cost: 'Smeta', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
-  bim_export_ifc: 'IFC', render_realistic: 'Realistik render', studio_view: 'Görünüş',
-};
-const isSystemTool = (name) => name in SYSTEM_TOOL_LABELS;
 /** A tool result for the next request: long ones cut, so a whole project stays inside the request size. */
+/** A tool's result as the API takes it: its text, and the pictures it brought (viewport_snapshot) as pictures. */
+export function toolContent(result) {
+  const { images, ...rest } = result && typeof result === 'object' ? result : { value: result };
+  if (!Array.isArray(images) || !images.length) return clipJson(result);
+  return [{ type: 'text', text: clipJson(rest) }, ...images.slice(0, 4).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } }))];
+}
 const clipJson = (r, max = 14000) => { const j = JSON.stringify(r); return j.length > max ? j.slice(0, max) + '…(kəsildi)' : j; };
 
-async function runSystemTool(name, input = {}) {
-  try {
-    if (name === 'render_realistic') {
-      const R = dravo.use('realistic');
-      if (!R) return { ok: false, error: 'Realistik modul hələ yüklənməyib.' };
-      if (input.on === false) { R.disable(); return { ok: true, on: false }; }
-      if (R.isEnabled()) R.disable();
-      R.enable({ sky: input.sky || 'daylight', ground: input.ground || 'brushed_concrete_04', rayTracing: input.ray_tracing !== false });
-      return { ok: true, on: true, sky: input.sky || 'daylight', note: 'Render started: WebGPU path tracing to 64 samples with the OIDN denoiser (about 10-20 s).' };
-    }
-    if (name === 'studio_view') {
-      const S = dravo.use('studio');
-      if (!S || !S.state.present) return { ok: false, error: 'Səhnədə BIM binası yoxdur: əvvəlcə bim_build.' };
-      await S.setMode(input.view, input.cad_view);
-      return { ok: true, view: S.state.mode, cad_view: S.state.mode === 'cad' ? S.cadView() : null, sketchChanged: !!(S.state.sketchSig && S.sketchSig() !== S.state.sketchSig) };
-    }
-    const B = dravo.use('bim')?.ai;
-    if (!B) return { ok: false, error: 'BIM paneli hələ yüklənməyib.' };
-    const run = {
-      bim_status: () => B.status(),
-      bim_read_sketch: () => B.readSketch(input),
-      bim_design_house: () => B.design(input),
-      bim_build: () => B.build(input),
-      bim_architect: () => B.architect(input),
-      bim_cost: () => B.cost(),
-      bim_sheets: () => B.sheets(),
-      bim_show_drawing: () => B.drawing(input),
-      bim_package: () => B.package(),
-      bim_export_ifc: () => B.ifc(),
-    }[name];
-    return dravoNames({ ok: true, ...(await run()) });   // the engine's own words, under Dravo's name
-  } catch (err) {
-    return { ok: false, error: dravoNames(err?.message || String(err)) };
-  }
-}
 
-function executeTool(mc, name, input = {}) {
-  if (isSystemTool(name)) return runSystemTool(name, input);
+async function executeTool(mc, name, input = {}) {
   const ctx0 = mc.model.context(mc.host.path);
   const defId = ctx0.def.id;
 
@@ -816,27 +777,22 @@ function executeTool(mc, name, input = {}) {
 
     if (name === 'app_command') {
       const cmd = input.command;
-      if (cmd === 'undo') {
-        const btn = document.querySelector('[data-act="undo"]');
-        if (btn && !btn.disabled) btn.click();
-        else { mc.model.undo(); setSelection(mc, []); mc.host.changed(); }
-        return { ok: true, command: 'undo' };
-      }
-      if (cmd === 'redo') {
-        const btn = document.querySelector('[data-act="redo"]');
-        if (btn && !btn.disabled) btn.click();
-        else { mc.model.redo(); setSelection(mc, []); mc.host.changed(); }
-        return { ok: true, command: 'redo' };
+      // the shared core's tools (dravo.tools: the page's own commands), the page's buttons where it is not there
+      const T = dravo.tools;
+      const press = async (act) => { if (T) return T.run(act); const b = document.querySelector(`[data-act="${act}"]`); if (b && !b.disabled) b.click(); };
+      if (cmd === 'undo' || cmd === 'redo') {
+        if (T || document.querySelector(`[data-act="${cmd}"]:not(:disabled)`)) await press(cmd);
+        else { mc.model[cmd](); setSelection(mc, []); mc.host.changed(); }
+        return { ok: true, command: cmd };
       }
       if (cmd === 'zoom_extents') {
-        const btn = document.querySelector('[data-act="extents"]');
-        if (btn) btn.click();
+        if (dravo.scene) dravo.scene.fit(); else await press('extents');
         return { ok: true, command: 'zoom_extents' };
       }
       if (cmd === 'clear_scene') {
-        const btn = document.querySelector('[data-act="new"]');
-        if (btn && !btn.disabled) btn.click();
-        return { ok: true, command: 'clear_scene' };
+        await press('new');   // asks about unsaved changes itself
+        const left = mc.model.root?.faces?.size || mc.model.root?.insts?.size;
+        return left ? { ok: false, declined: true, error: 'The user kept the model.' } : { ok: true, command: 'clear_scene' };
       }
       if (cmd === 'set_units' && input.units) {
         const sel = document.querySelector('[data-units]');
@@ -845,12 +801,20 @@ function executeTool(mc, name, input = {}) {
       }
       if (cmd === 'set_theme' && input.theme) {
         const space = input.theme === 'dark' ? 'model' : 'paper';
-        document.documentElement.setAttribute('data-space', space);
-        try { localStorage.setItem('cc-space', space); } catch {}
+        // the header's theme switch: it stores the choice and tells the page (cc-space-change), so every panel follows
+        if (document.documentElement.getAttribute('data-space') !== space) {
+          const b = document.querySelector('[data-dv-theme]');
+          if (b) b.click();
+          else {
+            document.documentElement.setAttribute('data-space', space);
+            try { localStorage.setItem('cc-space', space); } catch {}
+            window.dispatchEvent(new CustomEvent('cc-space-change', { detail: { space } }));
+          }
+        }
         return { ok: true, command: 'set_theme', theme: input.theme };
       }
       if (cmd === 'switch_tool' && input.tool) {
-        mc.tools.set(input.tool);
+        if (dravo.tools) dravo.tools.use(input.tool); else mc.tools.set(input.tool);
         return { ok: true, command: 'switch_tool', tool: input.tool };
       }
       return { ok: false, error: `Unknown or incomplete app_command: ${cmd}` };
@@ -863,7 +827,7 @@ function executeTool(mc, name, input = {}) {
 }
 
 // ---- the AI's tools, owned by the features that run them (the kernel sends the active ones; the server only checks them) ----
-const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'find_objects', 'bim_status', 'bim_read_sketch']);
+const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'find_objects']);
 
 dravo.feature({
   id: 'ai-model',
@@ -873,29 +837,19 @@ dravo.feature({
       off.push(api.ai.tools.register({
         ...s,
         group: READ_TOOLS.has(s.name) ? 'read' : 'edit',
+        ...(s.name === 'app_command' ? { safety: (i) => (i?.command === 'clear_scene' ? 'destructive' : 'edit'), asks: true } : {}),
         label: () => api.t(`dravo.ai.tool.${s.name}`, {}, s.name.replace(/_/g, ' ')),
-        run: (input) => executeTool(api.mc, s.name, input || {}),
+        // what the schema requires must be there: a wrong or missing name is an error the AI can correct, not a guess (a 1 m box)
+        run: (input) => {
+          const miss = (s.input_schema?.required || []).filter((k) => input?.[k] === undefined || input[k] === null || input[k] === '');
+          return miss.length ? { ok: false, error: `${s.name}: missing ${miss.join(', ')} (the tool takes: ${Object.keys(s.input_schema?.properties || {}).join(', ')})` } : executeTool(api.mc, s.name, input || {});
+        },
       }));
     }
     return () => off.forEach((f) => f());
   },
 });
 
-dravo.feature({
-  id: 'ai-bim',
-  activate(api) {
-    const off = [api.ai.prompt.add(BIM_PROMPT, 20)];
-    for (const s of bimToolSchemas()) {
-      off.push(api.ai.tools.register({
-        ...s,
-        group: READ_TOOLS.has(s.name) ? 'read' : 'project',
-        label: () => api.t(`dravo.ai.tool.${s.name}`, {}, SYSTEM_TOOL_LABELS[s.name] || s.name),
-        run: (input) => runSystemTool(s.name, input || {}),
-      }));
-    }
-    return () => off.forEach((f) => f());
-  },
-});
 
 /** Claude's reply with its light Markdown shown (**bold**, \`code\`, # headings): built as nodes, never as HTML. */
 function richText(el, text) {
@@ -1162,11 +1116,10 @@ dravo.feature({
             if (ctrl.signal.aborted) { results.push({ type: 'tool_result', tool_use_id: tu.id, content: 'Stopped by the user.', is_error: true }); continue; }
             const label = def ? (typeof def.label === 'function' ? def.label() : def.label) : tu.name;
             const end = def?.group === 'read' ? null : step(label);
-            let result;
-            try { result = def ? await def.run(tu.input || {}, { signal: ctrl.signal }) : { ok: false, error: `Unknown tool: ${tu.name}` }; } catch (e) { result = { ok: false, error: e?.message || String(e) }; }
+            const result = await dravo.ai.tools.run(tu.name, tu.input || {}, { signal: ctrl.signal });   // a destructive one asks the user first
             end?.(result?.ok !== false);
             if (def?.group !== 'read') done.push(label + (result?.ok === false ? ' ⚠' : ''));
-            results.push({ type: 'tool_result', tool_use_id: tu.id, content: clipJson(result), is_error: result?.ok === false });
+            results.push({ type: 'tool_result', tool_use_id: tu.id, content: toolContent(result), is_error: result?.ok === false });
           }
           turn.push({ role: 'user', content: results });
         }

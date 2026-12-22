@@ -1,0 +1,10 @@
+{
+  "note": "Dravo Sculpt as one add-on package: sculpting and painting in Dravo's own scene, on the model's own objects (H8 of docs/audit/dravo-hybrid-plan.md). The brushes are the base app's sculpt workspace (mesh/sculpt.js, mesh/paint.js); its own engine (engine.js) makes the start forms, cuts an object fine enough to sculpt and makes Dravo AI's strokes. With this folder here the Mesh Editor studio (dravo-factory.js) stays only as a command of the Addon menu; without it that studio is Dravo Sculpt, as before.",
+  "id": "sculpt",
+  "title": "Dravo Sculpt",
+  "version": "2.0.0",
+  "provides": ["sculpt"],
+  "requires": ["core", "viewbar"],
+  "css": ["sculpt.css"],
+  "scripts": [{ "src": "sculpt.js" }]
+}

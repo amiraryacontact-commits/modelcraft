@@ -801,7 +801,8 @@ export class View3D {
       const pb = this.placedBox(def, g, wm);
       if (pb) { box = bboxAdd(box, pb.min); box = bboxAdd(box, pb.max); }
       // presentation view (0.6 DC.21): the whole model as it is, so nothing fades outside an open group
-      const active = u.present || (path.length >= u.path.length && u.path.every((x, i) => path[i] === x));
+      // (Dravo: nor in a photo-real view, whatever is open for editing: view.noFade, dravo-realistic.js)
+      const active = u.present || this.noFade || (path.length >= u.path.length && u.path.every((x, i) => path[i] === x));
       const see = !!seeCut && active && !ghost && seeCut.cuts(path);
       const m = see ? seeMats() : active && !ghost ? mats.on : mats.off;
       const own = active || !hideRest;   // its own faces and edges (its placements are visited either way: the open one is inside)
@@ -1154,7 +1155,7 @@ float ccInk(float kind, vec2 q) {
       if (grow) r.setSize(this.w, this.h, false); else r.setViewport(0, 0, this.w, this.h);
     }
   }
-  /** Dravo: work of a feature around each frame, without replacing draw(): `{ before(), after() }` → a function that takes it away. */
+  /** Dravo: work of a feature around each frame, without replacing draw(): `{ before(), built(), drawn(cam), after() }` (built: the scene is up to date, not drawn yet; drawn: its picture is on the canvas, a saved picture's too) → a function that takes it away. */
   addDrawHook(h) {
     (this.drawHooks ||= new Set()).add(h);
     this.invalidate?.();
@@ -1169,6 +1170,7 @@ float ccInk(float kind, vec2 q) {
     if (key !== this.builtFor) { this.build(); this.builtFor = key; }
     if (this.meshEditState) this.buildMeshEdit();   // 0.7 MD.2: the mesh being edited
     if (this.curveEditState) this.buildCurveEdit();   // 0.7 MD.6: the curve being edited
+    if (this.drawHooks?.size) for (const h of this.drawHooks) h.built?.();
     this.cam.clip(this.radius || 20);
     this.floats?.draw();   // 0.14 MW.156: floating views that are stale; before the others, which draw over the same canvas
     this.panes?.drawOthers();   // 0.9 RH.1: the other views of a four-view window are drawn first; the active one last, so it is what stays on the canvas
@@ -1199,7 +1201,11 @@ float ccInk(float kind, vec2 q) {
   stereoOn() { return !!(this.stereo && this.stereo.on && this.cam.persp); }
   drawScene(tc) {
     this.underlay?.();   // MW.534: the map under the model follows its square (map-under-mc.js)
-    if (!this.stereoOn()) { this.renderer.render(this.scene, tc); return; }
+    if (!this.stereoOn()) {
+      this.renderer.render(this.scene, tc);
+      if (this.drawHooks?.size) for (const h of this.drawHooks) h.drawn?.(tc);
+      return;
+    }
     const st = this.stereo, focus = this.cam.distance * (Number.isFinite(st.depth) && st.depth > 0 ? st.depth : 1);
     const eyes = stereoEyes(this.cam, { focus, eye: focus / 30 * (Number.isFinite(st.strength) ? st.strength : 1) });
     this.stereoPass ||= new StereoPass(THREE, this.renderer);

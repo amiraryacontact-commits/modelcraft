@@ -13,9 +13,11 @@
  *                   (dravo/loader.js) over the window or over `scope`, for every wait a feature makes the user sit through
  *   api.bus         on(type, fn) → off · emit(type, detail): 'feature.active', 'project.fresh', 'view.changed', 'ai.run.*', …
  *   api.project     get() / set(value) / update(fn): this feature's data in the open file (model.ext[id]), outside undo
- *   api.views       register({ id, label, order, enter, leave }) · set(id, opts) · current() · list()   (opts.already: only say so)
- *   api.ai.tools    register({ name, description, input_schema, label, group, confirm?, run(input, ctx) })
- *   api.ai.prompt   add(text, order?): a part of the system prompt, sent while this feature is active
+ *   api.views       register({ id, label, order, enter, leave, addon?, icon?, title? }) · set(id, opts) · current() · list()   (opts.already: only say so)
+ *   api.ai.tools    register({ name, description, input_schema, label, group, safety?, ask?, addon?, run(input, ctx) })
+ *                   safety: 'read' | 'edit' | 'destructive', or (input) => one of them (default: by the group). A destructive
+ *                   call (what cannot be undone) is asked of the user first, in ask(input)'s words; asks: true = it asks itself
+ *   api.ai.prompt   add(text, order?, { addon? }): a part of the system prompt, sent while this feature (and its addon) is on
  *   api.notify      (text, { kind: 'info'|'ok'|'warn'|'error', ms })
  *   api.confirm     (text, { ok, danger }) → Promise<boolean>   (the shell's own dialog)
  *   api.storage     get(key, fallback) / set(key, value): this feature's preferences (localStorage, "dravo:<id>:<key>")
@@ -23,11 +25,22 @@
  *   api.z           the layer scale: { hud, dock, panel, drawer, overlay, modal, toast } (also CSS --dv-z-*)
  *   api.provide(x)  what this feature offers the others; api.use(id) → that feature's offer while it is active, else null
  *   api.listen(target, type, fn, opts)   an event listener taken away when the feature stops; api.onStop(fn) likewise
- *   api.slots.header.add(el, order)      a button in the header's Dravo group, in order (welcome 10, realistic 20, bim 30…)
+ *   api.slots.<name>.add(el, order) → off   a place in the page, in order, taken away when the feature stops:
+ *                   header (the header's Dravo group: welcome 10, addons 12, realistic 20, bim 30…) · subheader · sidebar ·
+ *                   panel · toolbar (in the bottom dock) · footer
+ *   api.addon(manifest) → off            a plugin as the user sees it (SketchUp's Extensions): { id, title, icon, version,
+ *                   description, workModes: ['sketch'|'bim'|'furniture'|'sculpt'|'render'], commands: [{ id, label, icon,
+ *                   title, run(input) }] }. A feature may declare several. Its tools, prompt parts, views and menu items
+ *                   say which addon they belong to ({ addon }); the user turns an addon off (Addon menu) or the work
+ *                   mode leaves it out, and they go with it: from the AI, the view switch and the menus.
  *   api.menu.context(fn) → off           items for the model's right-click menu: fn(sel, { path }) → [{ k, icon, label, run }]
  *                                        (shown after the app's own selection items, while this feature is active)
  *
- * The bus also carries 'model.changed' (a step made, undone or redone; at most once per task) and 'project.fresh'.
+ * The bus also carries 'model.changed' (a step made, undone or redone; at most once per task), 'project.fresh',
+ * 'addon.changed' { id, on }, 'addon.pins' and 'work.changed' { mode }.
+ *
+ * The kernel itself: dravo.addons (list · get · enabled · usable · setEnabled · run · pins · pin · restart),
+ * dravo.work (get · set · modes) and dravo.start(id) (a stopped or failed feature, again).
  *
  * Node-safe: nothing touches the DOM until the kernel is used in a page (tests build one with createKernel()).
  */
@@ -83,14 +96,17 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   const viewsApi = {
     register(v) {
       if (!v || !ID.test(v.id)) throw new Error('dravo: a view needs an id');
-      views.set(v.id, { order: 100, ...v });
-      return () => views.delete(v.id);
+      const entry = { order: 100, ...v };
+      views.set(v.id, entry);
+      bus.emit('views.changed', { id: v.id, on: true });   // the view switch (dravo-viewbar.js) shows what there is
+      return () => { if (views.get(v.id) === entry) { views.delete(v.id); bus.emit('views.changed', { id: v.id, on: false }); } };
     },
-    list() { return [...views.values()].sort((a, b) => a.order - b.order); },
+    list() { return [...views.values()].filter((v) => usable(v.addon)).sort((a, b) => a.order - b.order); },
     current() { return view; },
     async set(id, opts = {}) {
       const next = views.get(id);
       if (!next) throw new Error(`dravo: no view "${id}"`);
+      if (!usable(next.addon)) throw new Error(`dravo: view "${id}" belongs to ${addons.get(next.addon)?.title || next.addon}, which is off`);
       const prev = view && views.get(view);
       if (!opts.already) {   // { already: true }: the owner is in that view already (it says so; nothing is entered or left)
         if (prev && view !== id) await prev.leave?.(opts);
@@ -116,13 +132,36 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
         return () => tools.delete(def.name);
       },
       get: (name) => tools.get(name) || null,
-      list: () => [...tools.values()].filter((d) => state(d.owner) === 'active'),
+      /** How careful a call must be: 'read', 'edit' (one undo step takes it back) or 'destructive' (the user is asked). */
+      safety(name, input = {}) {
+        const d = tools.get(name), s = typeof d?.safety === 'function' ? d.safety(input) : d?.safety;
+        return ['read', 'edit', 'destructive'].includes(s) ? s : d?.group === 'read' ? 'read' : 'edit';
+      },
+      /** Run a tool as the AI does: a destructive one only after the user's yes. Never throws: { ok: false, error } says why. */
+      async run(name, input = {}, ctx = {}) {
+        const d = tools.get(name);
+        if (!d || state(d.owner) !== 'active' || !usable(d.addon)) return { ok: false, error: `Unknown tool: ${name}` };
+        try {
+          if (!d.asks && ai.tools.safety(name, input) === 'destructive') {
+            const text = (typeof d.ask === 'function' ? d.ask(input) : d.ask) || `Dravo AI: ${typeof d.label === 'function' ? d.label() : d.label}?`;
+            if (!(await confirm(text, { danger: true }))) return { ok: false, declined: true, error: 'The user said no to this step. Do not try it again; ask what they want instead.' };
+          }
+          return await d.run(input, ctx);
+        } catch (e) { return { ok: false, error: e?.message || String(e) }; }
+      },
+      list: () => [...tools.values()].filter((d) => state(d.owner) === 'active' && usable(d.addon)),
+      /** Every tool of an active feature, the addons left out included (the Addon manager's audit). */
+      all: () => [...tools.values()].filter((d) => state(d.owner) === 'active'),
       /** What the API gets: name, description, input_schema, in registration order (stable, so the prompt cache holds). */
       schemas: () => ai.tools.list().map((d) => ({ name: d.name, description: String(d.description || ''), input_schema: d.input_schema })),
     },
     prompt: {
-      add(owner, text, order = 100) { const key = owner + ':' + (promptSeq++); prompts.set(key, { owner, text: String(text), order, seq: promptSeq }); return () => prompts.delete(key); },
-      text: () => [...prompts.values()].filter((p) => state(p.owner) === 'active').sort((a, b) => a.order - b.order || a.seq - b.seq).map((p) => p.text).join('\n\n'),
+      add(owner, text, order = 100, { addon = null } = {}) { const key = owner + ':' + (promptSeq++); prompts.set(key, { owner, addon, text: String(text), order, seq: promptSeq }); return () => prompts.delete(key); },
+      /** addon: one id, or several (the part goes while any of them is on). */
+      text: () => [...prompts.values()].filter((p) => state(p.owner) === 'active' && usable(p.addon))
+        .sort((a, b) => a.order - b.order || a.seq - b.seq).map((p) => p.text).join('\n\n'),
+      /** Every part of an active feature with its addon (the audit). */
+      parts: () => [...prompts.values()].filter((p) => state(p.owner) === 'active').map((p) => ({ owner: p.owner, addon: p.addon, text: p.text })),
     },
   };
 
@@ -147,29 +186,142 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   });
 
   // ---- slots: places in the page features put things into, in a stable order ----
-  const slots = {
-    header: {
-      el: null,
-      host() {
-        const doc = win?.document;
-        if (!doc) return null;
-        if (this.el?.isConnected) return this.el;
-        const bar = doc.querySelector('header.app-bar');
-        if (!bar) return null;
-        this.el = doc.createElement('div');
-        this.el.className = 'dv-slot dv-slot-header';
-        const quick = bar.querySelector('.sg-quick-controls');
-        if (quick) bar.insertBefore(this.el, quick); else bar.appendChild(this.el);
-        return this.el;
-      },
-      add(el, order = 100) {
-        const host = this.host();
-        if (!host) return () => {};
-        el.dataset.dvOrder = String(order);
-        const next = [...host.children].find((c) => Number(c.dataset.dvOrder) > order);
-        host.insertBefore(el, next || null);
-        return () => el.remove();
-      },
+  // The header's is in the header; the toolbar's in the bottom dock (before Dravo AI); the others are their own boxes on
+  // the page, empty (and so not shown) until something is put in, laid out by the screen mode (dravo-mode.css).
+  const SLOT_PLACE = {
+    header(doc, el) {
+      const bar = doc.querySelector('header.app-bar');
+      if (!bar) return false;
+      const quick = bar.querySelector('.sg-quick-controls');
+      if (quick) bar.insertBefore(el, quick); else bar.appendChild(el);
+      return true;
+    },
+    toolbar(doc, el) {
+      const dock = doc.querySelector('.sg-bottom-dock');
+      const sep = dock?.querySelector(':scope > .sg-dock-sep');
+      if (dock) dock.insertBefore(el, sep || null); else doc.body.appendChild(el);
+      return true;
+    },
+  };
+  const makeSlot = (name) => ({
+    el: null,
+    host() {
+      const doc = win?.document;
+      if (!doc?.body) return null;
+      if (this.el?.isConnected) return this.el;
+      const el = doc.createElement('div');
+      el.className = 'dv-slot dv-slot-' + name;
+      el.dataset.dvSlot = name;
+      if (!(SLOT_PLACE[name] || ((d, e) => (d.body.appendChild(e), true)))(doc, el)) return null;
+      this.el = el;
+      return el;
+    },
+    add(el, order = 100) {
+      const host = this.host();
+      if (!host || !el) return () => {};
+      el.dataset.dvOrder = String(order);
+      const next = [...host.children].find((c) => Number(c.dataset.dvOrder) > order);
+      host.insertBefore(el, next || null);
+      return () => el.remove();
+    },
+  });
+  const SLOTS = ['header', 'subheader', 'sidebar', 'panel', 'toolbar', 'footer'];
+  const slots = Object.fromEntries(SLOTS.map((n) => [n, makeSlot(n)]));
+
+  // ---- work modes and addons ----
+  const ls = {
+    get(k, fallback) { try { const v = win?.localStorage?.getItem(k); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
+    set(k, v) { try { win?.localStorage?.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+  const WORK = Object.freeze(['all', 'sketch', 'bim', 'furniture', 'sculpt', 'render']);
+  let workMode = WORK.includes(ls.get('dravo:work', 'all')) ? ls.get('dravo:work', 'all') : 'all';
+  const addons = new Map();
+  const offAddons = new Set([].concat(ls.get('dravo:addons:off', [])).filter((x) => typeof x === 'string'));
+  const pins = [].concat(ls.get('dravo:addons:pins', [])).filter((x) => typeof x === 'string' && x.includes('/'));
+  /** On: its feature is active and the user has not turned it off. An id no addon declares is on (a tool of the core). */
+  const addonOn = (aid) => { const a = addons.get(aid); return !a || (state(a.owner) === 'active' && !offAddons.has(aid)); };
+  const inWork = (aid) => { const a = addons.get(aid); return workMode === 'all' || !a || !a.workModes.length || a.workModes.includes(workMode); };
+  /** What the AI, the menus and the views use: no addon (the core), or an addon that is on and in the work mode
+   *  (several addons: any of them). */
+  const usable = (aid) => (Array.isArray(aid) ? !aid.length || aid.some(usable) : !aid || (addonOn(aid) && inWork(aid)));
+  const CMD = /^[a-z][a-z0-9_-]{0,39}$/;
+  function declareAddon(owner, m) {
+    if (!m || !ID.test(m.id || '')) throw new Error('dravo: an addon needs an id (lower-case word)');
+    if (addons.has(m.id) && addons.get(m.id).owner !== owner) throw new Error(`dravo: addon ${m.id} is ${addons.get(m.id).owner}'s`);
+    const commands = [];
+    for (const c of m.commands || []) {
+      if (!c || !CMD.test(c.id || '') || typeof c.run !== 'function') throw new Error(`dravo: addon ${m.id}: a command needs an id and run()`);
+      if (commands.some((x) => x.id === c.id)) throw new Error(`dravo: addon ${m.id}: command ${c.id} twice`);
+      commands.push({ id: c.id, label: String(c.label || c.id), icon: c.icon || null, title: String(c.title || c.label || c.id), run: c.run });
+    }
+    const a = {
+      id: m.id, owner, title: String(m.title || m.id), icon: m.icon || null, version: String(m.version || '1.0.0'),
+      description: String(m.description || ''), workModes: [].concat(m.workModes || []).filter((w) => WORK.includes(w) && w !== 'all'),
+      commands, seq: addons.get(m.id)?.seq ?? addons.size,
+    };
+    addons.set(m.id, a);
+    bus.emit('addon.changed', { id: m.id, on: addonOn(m.id) });
+    return () => { if (addons.get(m.id) === a) { addons.delete(m.id); bus.emit('addon.changed', { id: m.id, on: false }); } };
+  }
+  const addonInfo = (a) => ({
+    id: a.id, owner: a.owner, title: a.title, icon: a.icon, version: a.version, description: a.description, workModes: [...a.workModes],
+    on: addonOn(a.id), inWork: inWork(a.id), usable: usable(a.id), state: state(a.owner),
+    commands: a.commands.map(({ id, label, icon, title }) => ({ id, label, icon, title, pinned: pins.includes(a.id + '/' + id) })),
+  });
+  const addonsApi = {
+    list: () => [...addons.values()].sort((x, y) => x.seq - y.seq).map(addonInfo),
+    get: (id) => (addons.has(id) ? addonInfo(addons.get(id)) : null),
+    enabled: addonOn,
+    usable,
+    async setEnabled(id, on) {
+      const a = addons.get(id);
+      if (!a) throw new Error(`dravo: no addon "${id}"`);
+      if (on) offAddons.delete(id); else offAddons.add(id);
+      ls.set('dravo:addons:off', [...offAddons]);
+      const cur = view && views.get(view);
+      if (!on && cur?.addon === id && views.has('model')) await viewsApi.set('model').catch(() => {});
+      bus.emit('addon.changed', { id, on: !!on });
+      return addonOn(id);
+    },
+    async run(id, cmd, input = {}) {
+      const a = addons.get(id);
+      if (!a) throw new Error(`dravo: no addon "${id}"`);
+      if (!addonOn(id)) throw new Error(`${a.title} is turned off (Addon menu)`);
+      const c = a.commands.find((x) => x.id === cmd);
+      if (!c) throw new Error(`${a.title} has no command "${cmd}". Its commands: ${a.commands.map((x) => x.id).join(', ')}`);
+      bus.emit('addon.run', { id, cmd });
+      return c.run(input || {});
+    },
+    pins: () => [...pins],
+    pin(id, cmd, on = true) {
+      const k = id + '/' + cmd, i = pins.indexOf(k);
+      if (on && i < 0) pins.push(k); else if (!on && i >= 0) pins.splice(i, 1); else return;
+      ls.set('dravo:addons:pins', pins);
+      bus.emit('addon.pins', { pins: [...pins] });
+    },
+    async restart(id) {
+      const a = addons.get(id);
+      if (!a) throw new Error(`dravo: no addon "${id}"`);
+      const owner = a.owner;
+      await kernel.stop(owner);
+      kernel.start(owner);
+      // it waits for what it needs, then starts: until it is active or failed (or what it needs is not there)
+      for (let i = 0; i < 400 && ['waiting', 'starting'].includes(state(owner)); i++) await new Promise((r) => setTimeout(r, 25));
+      return state(owner);
+    },
+  };
+  const work = {
+    get: () => workMode,
+    modes: () => [...WORK],
+    set(m) {
+      if (!WORK.includes(m)) throw new Error(`dravo: work mode is one of ${WORK.join(', ')}`);
+      if (m === workMode) return m;
+      workMode = m;
+      ls.set('dravo:work', m);
+      const cur = view && views.get(view);
+      if (cur && !usable(cur.addon) && views.has('model')) viewsApi.set('model').catch(() => {});
+      bus.emit('work.changed', { mode: m });
+      return m;
     },
   };
 
@@ -185,10 +337,10 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   let ctxSeq = 0;
   function contextItems(sel, info = {}) {
     const out = [];
-    for (const { owner, fn } of ctxProviders.values()) {
-      if (state(owner) !== 'active') continue;
+    for (const { owner, fn, addon } of ctxProviders.values()) {
+      if (state(owner) !== 'active' || !usable(addon)) continue;
       try {
-        for (const x of fn(sel || [], info) || []) if (x && x.label && typeof x.run === 'function') out.push({ k: String(x.k || 'dravo'), icon: x.icon || 'bi-stars', label: String(x.label), run: x.run, off: !!x.off });
+        for (const x of fn(sel || [], info) || []) if (x && x.label && typeof x.run === 'function' && usable(x.addon || (addons.has(x.k) ? x.k : null))) out.push({ k: String(x.k || 'dravo'), icon: x.icon || 'bi-stars', label: String(x.label), run: x.run, off: !!x.off });
       } catch (e) { log.warn?.(`dravo: ${owner}'s menu items failed:`, e); }
     }
     return out;
@@ -199,7 +351,9 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   const state = (id) => feats.get(id)?.state || null;
   const use = (other) => { const g = feats.get(other); return g && g.state === 'active' ? g.offer : null; };
   const apiFor = (id) => Object.freeze({
-    id, get mc() { return mc(); }, bus, z: Z, slots,
+    id, get mc() { return mc(); }, bus, z: Z,
+    slots: Object.freeze(Object.fromEntries(SLOTS.map((n) => [n, Object.freeze({ host: () => slots[n].host(), add(el, order) { const off = slots[n].add(el, order); feats.get(id)?.disposers.push(off); return off; } })]))),
+    addon(m) { const off = declareAddon(id, m); feats.get(id)?.disposers.push(off); return off; },
     provide(x) { const f = feats.get(id); if (f) f.offer = x; return x; },
     use,
     listen(target, type, fn, opts) {
@@ -210,11 +364,12 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
       return off;
     },
     onStop(fn) { feats.get(id)?.disposers.push(fn); },
-    project: project(id), views: viewsApi, storage: storage(id), notify, confirm, busy,
+    project: project(id), storage: storage(id), notify, confirm, busy,
+    views: Object.freeze({ ...viewsApi, register(v) { const off = viewsApi.register({ ...v, owner: id }); feats.get(id)?.disposers.push(off); return off; } }),
     menu: Object.freeze({
-      context(fn) {
+      context(fn, { addon = null } = {}) {
         const key = ++ctxSeq;
-        ctxProviders.set(key, { owner: id, fn });
+        ctxProviders.set(key, { owner: id, fn, addon });
         const off = () => ctxProviders.delete(key);
         feats.get(id)?.disposers.push(off);
         return off;
@@ -223,7 +378,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
     t: (key, vars, fallback) => i18nT(key, vars, fallback),
     ai: Object.freeze({
       tools: { register: (def) => ai.tools.register(id, def) },
-      prompt: { add: (text, order) => ai.prompt.add(id, text, order) },
+      prompt: { add: (text, order, opts) => ai.prompt.add(id, text, order, opts) },
     }),
   });
 
@@ -260,7 +415,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   }
 
   const kernel = {
-    Z, bus, views: viewsApi, ai, notify, confirm, slots, use, busy, contextItems,
+    Z, bus, views: viewsApi, ai, notify, confirm, slots, use, busy, contextItems, addons: addonsApi, work,
     get mc() { return mc(); },
     feature(def) {
       if (!def || !ID.test(def.id || '')) throw new Error('dravo: a feature needs an id (lower-case word)');
@@ -273,12 +428,25 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
     async stop(id) {
       const f = feats.get(id);
       if (!f || f.state !== 'active') return;
-      for (const g of feats.values()) if (g.requires.includes(id)) await kernel.stop(g.id);   // what needs it goes first
+      for (const g of feats.values()) if (g.requires.includes(id) && g.state === 'active') { await kernel.stop(g.id); g.offBy = id; }   // what needs it goes first
       try { await f.cleanup?.(); } catch (e) { log.error(`dravo: feature "${id}" did not stop cleanly:`, e); }
       for (const d of f.disposers.splice(0).reverse()) { try { d(); } catch (e) { log.error(`dravo: feature "${id}" did not stop cleanly:`, e); } }
       f.offer = null;
       f.state = 'off';
       bus.emit('feature.off', { id });
+    },
+    /** A feature that was stopped (or failed) starts again, and with it what was stopped because it stopped. */
+    start(id) {
+      const f = feats.get(id);
+      if (!f || !['off', 'failed'].includes(f.state)) return false;
+      const again = (x) => {
+        x.state = 'waiting'; x.error = null; x.cleanup = null;
+        for (const g of feats.values()) if (g.state === 'off' && g.offBy === x.id) again(g);
+        x.offBy = null;
+      };
+      again(f);
+      queueMicrotask(pump);
+      return true;
     },
     features: () => [...feats.values()].map((f) => ({ id: f.id, state: f.state, requires: f.requires, error: f.error, waitingFor: f.state === 'waiting' ? f.requires.filter((r) => state(r) !== 'active') : [] })),
     state,

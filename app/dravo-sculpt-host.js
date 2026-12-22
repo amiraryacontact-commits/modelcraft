@@ -99,6 +99,7 @@
     return {
       tool: tool,
       sculpt: { active: !!c.isActive, brush: c.brushType, radius: c.radius, strength: c.strength, symmetryX: !!c.symmetryX, invert: !!c.invert },
+      nav: nav,
       paint: p ? { active: !!p.isActive, mode: PMODES.indexOf(p.mode) >= 0 ? p.mode : 'brush', color: p.colorHex || '#e0503f', radius: p.brushRadius, opacity: p.brushOpacity, hardness: p.brushHardness, symmetryX: !!p.symmetryX } : null,
     };
   }
@@ -152,8 +153,62 @@
       if (s.deactivateOtherInteractive3DTools) try { s.deactivateOtherInteractive3DTools(tool === 'paint' ? 'texture_paint' : 'sculpt'); } catch (e) {}
     }
     if (!!mine.isActive !== on) mine.setActive(on);
+    if (!on && s.setGizmoMode && typeof GIZMO !== 'undefined') try { s.setGizmoMode(GIZMO[nav]); s.refreshGizmoAttachment && s.refreshGizmoAttachment(); } catch (x) {}
   }
   function frame() { var s = svc(); if (s && s.focusOnAll) s.focusOnAll(); return { ok: true }; }
+
+  // ---- the hand, with the brushes put down: select · move · rotate (the Mesh Editor's gizmos) · orbit · pan (the camera) ----
+  var NAVS = ['select', 'move', 'rotate', 'orbit', 'pan'];
+  var nav = 'orbit';
+  var GIZMO = { select: 'none', move: 'translate', rotate: 'rotate', orbit: 'none', pan: 'none' };
+  function drawing() { var c = sculptor(), p = painter(); return !!((c && c.isActive) || (p && p.isActive)); }
+  function centre() {
+    var b = bounds(), s = svc(), m = s && s.selectedMesh;
+    if (m && m.getBoundingInfo) { m.computeWorldMatrix(true); var c = m.getBoundingInfo().boundingBox.centerWorld; return [c.x, c.y, c.z]; }
+    return b ? [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2] : null;
+  }
+  function setNav(o) {
+    var want = String((o && o.mode) || '');
+    if (NAVS.indexOf(want) < 0) throw new Error('mode is ' + NAVS.join(', '));
+    var s = svc();
+    if (!s) throw new Error('Dravo Sculpt is still loading');
+    setDraw(false);
+    nav = want;
+    if (s.setGizmoMode) s.setGizmoMode(GIZMO[want]);
+    if ((want === 'move' || want === 'rotate') && !(s.selectedNodes && s.selectedNodes.length)) {
+      var first = (s.importedMeshes || []).filter(function (m) { return m && !(m.isDisposed && m.isDisposed()) && m.getTotalVertices && m.getTotalVertices(); })[0];
+      if (first && s.selectMesh) try { s.selectMesh(first); } catch (x) {}
+    }
+    if (s.refreshGizmoAttachment) try { s.refreshGizmoAttachment(); } catch (x) {}
+    window.dispatchEvent(new CustomEvent('dravo-sculpt-brush'));
+    return brushState();
+  }
+  // orbit and pan take the left button's drag on the scene (the wheel still zooms, the right button still looks around)
+  var drag = null;
+  window.addEventListener('pointerdown', function (e) {
+    var s = svc();
+    if (!s || e.button !== 0 || (nav !== 'orbit' && nav !== 'pan') || drawing() || e.target !== s.canvas) return;
+    if (nav === 'orbit' && s.touchOrbitTarget) { var c = centre(); if (c) s.touchOrbitTarget.set(c[0], c[1], c[2]); }
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    try { s.canvas.setPointerCapture(e.pointerId); } catch (x) {}
+    s.canvas.style.cursor = 'grabbing';
+    e.stopPropagation(); e.preventDefault();
+  }, true);
+  window.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var s = svc(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (nav === 'orbit') s.orbitTouchCamera(dx, dy); else s.zoomAndPanTouchCamera(0, dx, dy);
+    e.stopPropagation();
+  }, true);
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    var s = svc(); drag = null;
+    if (s && s.canvas) s.canvas.style.cursor = '';
+    if (e) e.stopPropagation();
+  }
+  window.addEventListener('pointerup', endDrag, true);
+  window.addEventListener('pointercancel', endDrag, true);
   function press(id) { var b = document.getElementById(id); if (!b || b.disabled) return { ok: false }; b.click(); return { ok: true }; }
   function agent() {
     var s = svc(), a = s && s.aiAgent;
@@ -220,6 +275,7 @@
     undo: function () { return press('btnUndo'); },
     redo: function () { return press('btnRedo'); },
     frame: frame,
+    nav: setNav,
   };
   window.__dravoSculpt = { call: function (name, input) { return call0(name, input); }, commands: Object.keys(COMMANDS) };
   function call0(name, input) {
@@ -281,6 +337,7 @@
     if (isReady) return;
     isReady = true;
     setTheme(theme());
+    try { svc().setGizmoMode(GIZMO[nav]); } catch (x) {}   // the hand starts on orbit: a drag turns round the form
     var l = document.getElementById('dv-sc-loader');
     if (l) l.remove();
     window.dispatchEvent(new CustomEvent('dravo-sculpt-ready'));

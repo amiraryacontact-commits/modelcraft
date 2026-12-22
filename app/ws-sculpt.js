@@ -16,6 +16,7 @@ const G = (cmd, icon) => ({ cmd: 'sculpt-' + cmd, icon, labelKey: 'app.sculpt.cm
 
 export const SCULPT_WS = registerWorkspace({
   id: 'sculpt', labelKey: 'app.ws.sculpt', icon: 'brush',
+  camera: true,   // Orbit, Pan and Zoom work while it is open; a brush picked again goes on sculpting (resume)
   groups: [
     { labelKey: 'app.sculpt.group.brush', items: BRUSHES.map((b) => G(b, ICON[b])) },
     { labelKey: 'app.sculpt.group.options', items: [G('invert', 'dash-circle'), G('symmetry', 'symmetry-vertical'), G('detail', 'triangle'), G('reduce', 'funnel'), G('mask-clear', 'eraser'), G('mask-invert', 'circle-half'), G('done', 'box-arrow-left')] },
@@ -28,7 +29,7 @@ export const SCULPT_WS = registerWorkspace({
   toolState(cmd, host) {
     const name = cmd.slice(7), set = settings(host);
     if (name === 'done') return { ok: true };
-    if (!sculpting(host)) return { ok: false, why: host.t('app.mesh.why.no_mesh') };
+    if (!sculpting(host) && !open(host)) return { ok: false, why: host.t('app.mesh.why.no_mesh') };
     if (BRUSHES.includes(name)) return { ok: true, pressed: set.brush === name };
     if (name === 'invert') return { ok: true, pressed: !!set.invert };
     if (name === 'symmetry') return { ok: true, pressed: symAxes(set.sym).includes('x') };
@@ -39,10 +40,21 @@ export const SCULPT_WS = registerWorkspace({
   changed(host) {
     const tool = sculpting(host);
     if (host.tools.name === 'meshsculpt' && (!tool || !tool.mesh)) host.setWorkspace('model');
+    // the camera's tool in hand, and the mesh gone (an undo): there is nothing to go on sculpting
+    else if (['orbit', 'pan', 'zoom'].includes(host.tools.name) && !open(host)) host.setWorkspace('model');
   },
 });
 
 const sculpting = (host) => (host.tools.name === 'meshsculpt' ? host.tools.tool : null);
+/** The mesh that is open for sculpting (the tool in hand may be the camera's). */
+const open = (host) => (host.path.length && host.model.context(host.path)?.def.mesh ? host.path.slice() : null);
+function resume(host) {
+  const path = open(host);
+  if (!path || sculpting(host)) return sculpting(host);
+  host.tools.set('meshsculpt', { path });
+  host.viewEl?.classList.remove('is-orbit', 'is-select');
+  return sculpting(host);
+}
 const settings = (host) => host.tools.meshSculpt || (host.tools.meshSculpt = { ...SCULPT_DEFAULTS });
 
 /** 0.13 MW.84: editing an inflated shape as a mesh ends its link to the curve: asked once; yes turns it into a mesh and opens it. */
@@ -86,17 +98,19 @@ function enter(host) {
   return true;
 }
 function leave(host) {
-  const tool = sculpting(host), path = tool?.path;
+  const path = sculpting(host)?.path || open(host);
   host.tools.set('select');
   host.view.showMask = false; host.view.dropCache(); host.view.builtFor = null;
   host.tools.host.overlay?.(null);
   if (path) { host.setPath(path.slice(0, -1)); host.selectPlacement(path); }
+  host.print('');   // "… is being sculpted" is over
   host.view.invalidate();
 }
 
 function command(name, host) {
-  const { t } = host, set = settings(host), tool = sculpting(host);
+  const { t } = host, set = settings(host);
   if (name === 'done') { host.setWorkspace('model'); return true; }
+  const tool = sculpting(host) || resume(host);
   if (!tool) { host.print(t('app.mesh.why.no_mesh')); return false; }
   const after = () => { host.tip(tool.hint); host.renderPanel(); };
   if (BRUSHES.includes(name)) { set.brush = name; after(); return true; }
@@ -143,7 +157,9 @@ export function triangulateAll(m) {
 }
 
 function keydown(e, host) {
-  const tool = sculpting(host), set = settings(host);
+  const set = settings(host), k0 = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  // with the camera's tool in hand a brush's key takes the brush up again
+  const tool = sculpting(host) || (!e.ctrlKey && !e.metaKey && !e.altKey && 'dcsgiptm'.includes(k0) ? resume(host) : null);
   const k = e.key, l = k.length === 1 ? k.toLowerCase() : k, ctrl = e.ctrlKey || e.metaKey, alt = e.altKey, shift = e.shiftKey;
   const B = host.settings.keys === 'blender';
   const run = (c) => { command(c, host); host.renderPanel(); return true; };

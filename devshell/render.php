@@ -58,6 +58,16 @@ function devshell_pin(mixed $v): mixed
 $__manifest = devshell_pin(json_decode((string)@file_get_contents("$__appDir/manifest.json"), true) ?: []);
 // The Dravo layer (stylesheets, import-map entries, scripts): app/dravo.json, the same file serve.mjs reads for index.html.
 $__dravo = json_decode((string)@file_get_contents("$__appDir/dravo.json"), true) ?: [];
+// its add-on packages (serve.mjs dravoLayer() does the same): each folder under "addons" with an addon.json adds its stylesheets and
+// scripts after Dravo's own; a folder that is not there is left out (Dravo starts without that add-on)
+foreach ($__dravo['addons'] ?? [] as $__a) {
+    $__a = trim((string)$__a, '/');
+    if (!preg_match('~^[\w./-]+$~', $__a) || in_array('..', explode('/', $__a), true)) continue;
+    $__m = json_decode((string)@file_get_contents("$__appDir/$__a/addon.json"), true);
+    if (!is_array($__m)) continue;
+    foreach ($__m['css'] ?? [] as $__c) $__dravo['css'][] = "$__a/$__c";
+    foreach ($__m['scripts'] ?? [] as $__s) { $__s['src'] = "$__a/" . $__s['src']; $__dravo['scripts'][] = $__s; }
+}
 $__area = $edition === null
     ? ['key' => 'lab', 'name' => 'Dev shell', 'label' => 'Dev shell', 'path' => '/', 'public' => false]
     : ['key' => 'edition', 'name' => 'Browser edition', 'label' => 'Browser edition', 'path' => '', 'public' => true];

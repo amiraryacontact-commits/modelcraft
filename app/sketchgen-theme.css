@@ -837,6 +837,9 @@ dialog.mc-dialog,
   max-height: calc(100dvh - 48px) !important;
   overflow-y: auto !important;
 }
+/* the command finder: its list scrolls, not the whole window (its field and its footer stay) */
+dialog.shell-palette { max-height: min(38rem, calc(100dvh - 9rem)) !important; overflow: hidden !important; }
+dialog.shell-palette[open] > .shell-palette-input { min-height: 40px; flex: 0 0 40px; padding: 0 38px 0 14px !important; font-size: 13px !important; }
 
 .mc-hint {
   pointer-events: auto !important;

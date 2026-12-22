@@ -66,5 +66,19 @@
   "dravo.ai.tool.studio_view": "Görünüm",
   "dravo.ai.tool.find_objects": "Parçalar aranıyor",
   "dravo.ai.tool.select_objects": "Parça seçiliyor",
-  "dravo.ai.tool.close_group": "Gruptan çık"
+  "dravo.ai.tool.close_group": "Gruptan çık",
+  "input.cmd.export.bdf": "NASTRAN ağını dışa aktar (.bdf)",
+  "dravo.look.title": "Sahne",
+  "dravo.look.pro": "Profesyonel",
+  "dravo.look.classic": "Klasik",
+  "dravo.look.grid": "Zemin ızgarası",
+  "dravo.look.ai": "Sahnenin görünümü",
+  "dravo.look.note": "Profesyonel: yumuşak geçişli arka plan, ortam ışığı, temas gölgesi ve uzaklaştıkça solan ızgara. Klasik: sade görünüm. Zayıf ekran kartında hafif sürüm kendiliğinden seçilir.",
+  "dravo.ai.tool.viewport_snapshot": "Sahneye bak",
+  "dravo.ai.tool.problems_list": "Sorunlar",
+  "dravo.ai.tool.help_search": "Yardım",
+  "dravo.ai.tool.start_page": "Başlangıç sayfası",
+  "dravo.ai.tool.set_snap": "Yakalama ve çarpışma",
+  "dravo.ai.tool.set_language": "Dil",
+  "dravo.ai.ask.language": "Dravo AI dili değiştirmek istiyor: sayfa yeniden yüklenecek. Kaydedilmemiş işiniz varsa önce kaydedin."
 }

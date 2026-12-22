@@ -1,5 +1,5 @@
 {
-  "note": "The Dravo layer of the page, in one place (nothing from a CDN: vendorCss is served by the app, devshell/dravo-ui.json): serve.mjs (pre-rendered index.html) and render.php (dev shell and editions) both read it. Paths: css and scripts relative to the app build; imports relative to the site root.",
+  "note": "The Dravo layer of the page, in one place (nothing from a CDN: vendorCss is served by the app, devshell/dravo-ui.json): serve.mjs (pre-rendered index.html) and render.php (dev shell and editions) both read it. Paths: css and scripts relative to the app build; imports relative to the site root. addons: add-on package folders (each with an addon.json: its css and scripts, relative to the folder), put in after these; a folder that is not there is left out.",
   "vendorCss": [
     "/assets/dravo-ui/tabler-icons/tabler-icons.min.css",
     "/assets/dravo-ui/bootstrap-icons/bootstrap-icons.min.css"
@@ -7,9 +7,10 @@
   "css": [
     "dravo/fonts.css",
     "sketchgen-theme.css",
-    "dravo-bim.css",
+    "dravo/ui.css",
     "dravo/dravo.css",
-    "dravo-mode.css"
+    "dravo-mode.css",
+    "dravo-hybrid.css"
   ],
   "imports": {
     "three": "assets/dravo-rt/three/build/three.module.js",
@@ -38,6 +39,12 @@
       "src": "sketchgen-face-studio.js"
     },
     {
+      "src": "dravo-core.js"
+    },
+    {
+      "src": "dravo-viewbar.js"
+    },
+    {
       "src": "dravo-ai.js"
     },
     {
@@ -51,6 +58,18 @@
       "src": "dravo-mode.js"
     },
     {
+      "src": "dravo-look.js"
+    },
+    {
+      "src": "dravo-assist.js"
+    },
+    {
+      "src": "dravo-addons.js"
+    },
+    {
+      "src": "dravo-hybrid.js"
+    },
+    {
       "src": "dravo-welcome.js"
     },
     {
@@ -60,13 +79,12 @@
       "src": "dravo-realistic.js"
     },
     {
-      "src": "dravo-bim.js"
-    },
-    {
-      "src": "dravo-bim-studio.js"
-    },
-    {
       "src": "dravo-factory.js"
     }
+  ],
+  "addons": [
+    "dravo/addons/bim",
+    "dravo/addons/metal",
+    "dravo/addons/sculpt"
   ]
 }

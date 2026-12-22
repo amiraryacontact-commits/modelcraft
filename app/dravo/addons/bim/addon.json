@@ -1,0 +1,26 @@
+{
+  "note": "Dravo BIM as one add-on package: everything it needs is in this folder. app/dravo.json lists the folder under \"addons\"; serve.mjs and render.php put its stylesheets and scripts into the page after Dravo's own; serve.mjs loads its server part (server.mjs: /api/bim/, /cad/). Without the folder Dravo starts without BIM and CAD (tests/bin/test-dravo-kernel.mjs proves it).",
+  "id": "bim",
+  "title": "Dravo BIM",
+  "version": "1.0.0",
+  "provides": [
+    "bim",
+    "cad"
+  ],
+  "requires": [
+    "core",
+    "viewbar"
+  ],
+  "css": [
+    "bim.css"
+  ],
+  "scripts": [
+    {
+      "src": "bim.js"
+    },
+    {
+      "src": "studio.js"
+    }
+  ],
+  "server": "server.mjs"
+}

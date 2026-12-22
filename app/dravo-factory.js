@@ -43,6 +43,7 @@ export const FACTORY_PROMPT = `## Dravo Factory and Dravo Kitchen
 Dravo Factory is Dravo's joinery and furniture studio: doors, windows, curtain walls (facade), classical facades (classic), stairs and furniture, each a parametric product with its production list (parts, hardware, operations), workshop drawings, price and orders. Dravo Kitchen is its kitchen studio: room, layout I/L/U, island, module runs (back/left/right), appliances, style and materials, production list and price.
 You drive both with the factory_* and kitchen_* tools; they open the studio on screen as they work, so the user sees each change.
 - Start with factory_state / kitchen_state: they give the products, the controls the user sees now (path, type, range or options, current value) and the parameters. Set values only through the paths they list (factory_set values {"door.width": 1.0}; kitchen_set values {"layout": "L", "room.width": 4.2} in metres, or a whole style); set a slider's value in its own terms (value, min, max): the menu shows value × scale in shownUnit (door.width 0.9 with scale 1000 shows as 900 mm). Controls depend on each other: read the state again after big changes.
+- A swatches control takes material ids: factory_materials lists them by category (wood, metal, glass…).
 - For what the menus do not reach (a door's catalogue design, a furniture set, "make it look classic"), factory_command / kitchen_command give the studio's own assistant a short sentence in the user's language; check the state it returns.
 - factory_production / kitchen_production give the parts, hardware, operations and the price. Prices are the factory's own price table (AZN); when it is still the example table (price.example true), say the price is an example.
 - The model and the studios work both ways. factory_from_selection takes the selected BIM element (door, window, stairs…), sketch shape or group into Dravo Factory at its size; kitchen_from_selection turns a drawn shape (an I, L or U counter or a room rectangle, exact sizes; a rough block's height is the counter height) into a Dravo Kitchen. Then studio_to_model puts the result back where the selection was (same size and direction; the selection is hidden), or beside the model.
@@ -195,7 +196,6 @@ export const themeOf = (space) => (space === 'model' ? 'dark' : 'light');
 export const langOf = (lang) => (/^(az|en|ru|fa)$/.test(lang) ? lang : String(lang || '').startsWith('tr') ? 'az' : 'en');
 
 function activateFactory(api) {
-  const studio = api.use('studio');
   const st = { urls: {}, missing: {}, set: {}, open: null, ready: {}, frames: {} };
   const urlOf = (which) => st.urls[STUDIOS[which]?.server] || null;
   const originOf = (which) => { const u = urlOf(which); return u ? new URL(u).origin : null; };
@@ -311,32 +311,73 @@ function activateFactory(api) {
   new MutationObserver(() => { for (const k of Object.keys(st.frames)) if (st.ready[k]) sync(k); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-space', 'lang'] });
 
+  // ---- the addons: each studio is one (the Addon menu, SketchUp's Extensions): its view, its commands, its AI tools ----
+  const ADDON = {
+    factory: { workModes: ['furniture'], version: '1.0.0', description: 'Qapı, pəncərə, fasad, pilləkən və mebel: istehsal siyahısı, çertyoj, qiymət, sifariş.' },
+    kitchen: { workModes: ['furniture'], version: '1.0.0', description: 'Mətbəx layihəsi: modullar, istehsal və qiymət.' },
+    renderstudio: { workModes: ['render'], version: '1.0.0', description: 'Modeli real dünya içində (şəhər, meşə, dağ, dəniz) real-vaxt WebGPU və AI ilə render.' },
+    sculpt: { workModes: ['sculpt'], version: '1.0.0', description: 'Rəqəmsal gil: fırçalarla yonun və boyayın, sonra Dravo modelinə qaytarın.' },
+  };
+  /** Which addon a studio tool belongs to (studio_to_model: either of the factory's two). */
+  const toolAddon = (name) => (/^kitchen_/.test(name) ? 'kitchen' : /^factory_/.test(name) ? 'factory' : /^render_/.test(name) ? 'renderstudio'
+    : /^sculpt_/.test(name) ? 'sculpt' : name === 'studio_to_model' ? ['factory', 'kitchen'] : null);
+  const guard = async (fn) => { const r = await fn(); if (r?.ok === false) throw new Error(r.error || 'alınmadı'); return r ?? { ok: true }; };
+  const addonCommands = (id) => {
+    const openCmd = { id: 'open', label: 'Aç', icon: STUDIOS[id].ico, title: `${STUDIOS[id].name}-i aç`, run: () => api.views.set(id) };
+    if (id === 'factory') return [openCmd,
+      { id: 'from-selection', label: 'Seçimdən düzəlt', icon: 'ti-hammer', title: 'Seçilmiş obyektdən Dravo Factory-də məhsul düzəlt', run: () => guard(() => factoryFromSelection({})) },
+      { id: 'to-model', label: 'Modelə gətir', icon: 'ti-arrow-back-up', title: 'Dravo Factory-dəki məhsulu modelə gətir', run: () => guard(() => toModel('factory')) }];
+    if (id === 'kitchen') return [openCmd,
+      { id: 'from-selection', label: 'Eskizdən mətbəx', icon: 'ti-tools-kitchen-2', title: 'Seçilmiş eskizi Dravo Kitchen-də mətbəxə çevir', run: () => guard(kitchenFromSelection) },
+      { id: 'to-model', label: 'Modelə gətir', icon: 'ti-arrow-back-up', title: 'Mətbəxi modelə gətir', run: () => guard(() => toModel('kitchen')) }];
+    if (id === 'renderstudio') return [openCmd,
+      { id: 'send-model', label: 'Modeli göndər', icon: 'ti-send', title: 'Modeli Dravo Render-ə göndər', run: () => guard(() => runTool('render_send_model', {})) },
+      { id: 'picture', label: 'Şəkil çək', icon: 'ti-camera', title: 'Dravo Render-də şəkil çək', run: () => guard(() => runTool('render_picture', {})) }];
+    return [openCmd,
+      { id: 'send-selection', label: 'Seçimi yon', icon: 'ti-brush', title: 'Seçilmiş obyekti Dravo Sculpt-a göndər', run: async () => { await api.views.set('sculpt'); return guard(() => sendToSculpt({ what: 'selection' })); } },
+      { id: 'to-model', label: 'Modelə qaytar', icon: 'ti-arrow-back-up', title: 'Heykəli Dravo modelinə qaytar', run: () => guard(() => runTool('sculpt_to_model', {})) }];
+  };
+
   // ---- the views: Factory and Kitchen in the switch (when the studio is set up on this server) ----
+  /** Is Dravo Sculpt's package here (its feature 'sculpt', app/dravo/addons/sculpt)? Known once the page's scripts have run. */
+  async function sculptPackage() {
+    if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
+    return (await dravo.settled()).some((f) => f.id === 'sculpt' && f.state !== 'failed');
+  }
   const offs = [];
   api.onStop(() => offs.splice(0).forEach((f) => f()));
   const available = (async () => {
     let s = null;
     try { s = await (await fetch('/api/dravo/status', { cache: 'no-store' })).json(); } catch {}
     for (const server of Object.keys(SERVERS)) st.set[server] = !!s?.[server]?.set;
+    const own = await sculptPackage();
     for (const [id, v] of Object.entries(STUDIOS)) {
       if (!st.set[v.server]) continue;
-      offs.push(api.views.register({ id, label: v.label, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close() }));
-      if (studio?.addView) offs.push(studio.addView({ id, ico: v.ico, label: v.label, title: v.title }));
+      // with Dravo Sculpt's package (addons/sculpt) sculpting is in the model's own scene: the Mesh Editor stays a command of
+      // the Addon menu, off the view switch (no icon), without tools or a menu item of its own
+      const extra = id === 'sculpt' && own, addon = extra ? 'sculptstudio' : id;
+      offs.push(api.addon({ id: addon, title: extra ? 'Sculpt Studio (Mesh Editor)' : v.name, icon: v.ico, ...ADDON[id], ...(extra ? { workModes: [] } : {}), commands: addonCommands(id) }));
+      if (id === 'factory' || id === 'kitchen') offs.push(dravo.report.register({ id: id + '-production', title: `İstehsal siyahısı (${v.name})`, addon: id, icon: 'ti-list-check',
+        build: async () => productionReport(v.name, await call(id, 'get_production', {}, { ms: 60000 })) }));
+      // its view in the shared switch (dravo-viewbar.js)
+      offs.push(api.views.register({ id, label: v.label, icon: v.ico, title: v.title, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close(), addon, ...(extra ? { icon: null, label: 'Mesh Editor' } : {}) }));
     }
-    if (st.set.sculpt) {
-      offs.push(api.ai.prompt.add(SCULPT_PROMPT, 42));
-      for (const def of SCULPT_TOOLS) offs.push(api.ai.tools.register({ ...def, run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
+    st.sculptTools = st.set.sculpt && !own;
+    if (st.sculptTools) {
+      offs.push(api.ai.prompt.add(SCULPT_PROMPT, 42, { addon: 'sculpt' }));
+      for (const def of SCULPT_TOOLS) offs.push(api.ai.tools.register({ ...def, addon: toolAddon(def.name), run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
     }
     if (st.set.render) {
-      offs.push(api.ai.prompt.add(RENDER_PROMPT, 41));
-      for (const def of RENDER_TOOLS) offs.push(api.ai.tools.register({ ...def, run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
+      offs.push(api.ai.prompt.add(RENDER_PROMPT, 41, { addon: 'renderstudio' }));
+      for (const def of RENDER_TOOLS) offs.push(api.ai.tools.register({ ...def, addon: toolAddon(def.name), run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
     }
     if (!st.set.factory) return false;
     st.available = true;
-    offs.push(api.ai.prompt.add(FACTORY_PROMPT, 40));
+    offs.push(api.ai.prompt.add(FACTORY_PROMPT, 40, { addon: ['factory', 'kitchen'] }));
     for (const def of FACTORY_TOOLS) {
       offs.push(api.ai.tools.register({
         ...def,
+        addon: toolAddon(def.name),
         run: async (input = {}) => {
           try { return await runTool(def.name, input || {}); }
           catch (e) { return { ok: false, error: String(e?.message || e) }; }
@@ -347,6 +388,21 @@ function activateFactory(api) {
   })();
 
   // ---- the tools ----
+  /** A studio's production (parts, hardware, operations, price) as one report of the shared core: a table per list. */
+  const productionReport = (name, r) => {
+    if (!r || r.ok === false) throw new Error(r?.error || `${name} istehsal siyahısı vermədi`);
+    const cell = (v) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v);
+    const table = (rows) => {
+      const keys = [...new Set(rows.flatMap((x) => (x && typeof x === 'object' ? Object.keys(x) : [])))].slice(0, 9);
+      return { columns: keys.map((k) => ({ id: k, label: k })), rows: rows.map((x) => Object.fromEntries(keys.map((k) => [k, cell(x?.[k])]))) };
+    };
+    const sections = [];
+    for (const [k, title] of [['parts', 'Hissələr'], ['hardware', 'Furnitura'], ['operations', 'Əməliyyatlar']]) if (Array.isArray(r[k]) && r[k].length) sections.push({ title, table: table(r[k]) });
+    const price = r.price ?? r.total ?? r.cost;
+    if (price != null) sections.push({ title: 'Qiymət', text: typeof price === 'object' ? Object.entries(price).map(([k, v]) => `${k}: ${cell(v)}`).join(' · ') : String(price) });
+    if (!sections.length) sections.push({ text: 'İstehsal siyahısı boşdur.' });
+    return { title: `İstehsal siyahısı · ${name}`, subtitle: new Date().toLocaleDateString(), sections };
+  };
   const compactProduction = (r) => (r && r.parts ? { ...r, parts: r.parts.slice(0, 60), partsShown: Math.min(60, r.parts.length), partsTotal: r.parts.length } : r);
   async function runTool(name, input) {
     switch (name) {
@@ -483,36 +539,22 @@ function activateFactory(api) {
     const r = await call(which, 'get_glb', which === 'kitchen' && link ? { room: false } : {}, { ms: 90000 });
     if (!r?.glb) return { ok: false, error: `${STUDIOS[which].name} gave no model` };
     const mc = api.mc;
-    const [{ readGltfFile, importGltfScene }, { translation }, { makeEditable }, { hideSel }] = await Promise.all([
-      import('./io/gltf.js'), import('./vec.js'), import('./dravo/bim-editable.js'), import('./model.js')]);
-    const scene = await readGltfFile(new Uint8Array(r.glb));
+    const { hideSel } = await import('./model.js');
     const name = (!r.name || r.name === STUDIOS[which].name ? STUDIOS[which].name : `${STUDIOS[which].name} · ${r.name}`).slice(0, 80);
     const model = mc.model;
-    const bb = model.bbox();
     const src = link?.source && model.context(link.source.path);
-    let made = null, editable = null, iid = null, at = null;
-    model.change(name, (m) => {
-      made = importGltfScene(m, scene, name);
-      let M;
-      if (link && which === 'kitchen') M = S.kitchenMatrix(link.place, r.room?.width || 0, r.room?.depth || 0, link.z || 0);
-      else if (link) M = S.fitMatrix(m.defBBox(made.def), link.target);
-      else M = translation([bb ? bb.max[0] + 1 : 0, 0, 0]);   // one metre to the right of what is there
-      at = [M[12], M[13], M[14]];
-      iid = m.place(m.root, made.def.id, M);
-      m.root.insts.get(iid).name = name;
-      editable = makeEditable(m, made.def);
-      if (src) { const d = m.context(link.source.path)?.def; if (d) hideSel(d, S.withOutline(d, link.source.sel), true); }
-      m.purge?.();
-      return made;
-    }, [model.root.id, ...(src ? [src.def.id] : [])]);
+    // the shared core's one routine (dravo.scene.insertGlb): where the selection was (that hidden, same undo step), or beside
+    const x = await dravo.scene.insertGlb(new Uint8Array(r.glb), {
+      name, fit: false, touched: src ? [src.def.id] : [],
+      matrix: link ? (m, made) => (which === 'kitchen' ? S.kitchenMatrix(link.place, r.room?.width || 0, r.room?.depth || 0, link.z || 0) : S.fitMatrix(m.defBBox(made.def), link.target)) : null,
+      during: (m) => { if (src) { const d = m.context(link.source.path)?.def; if (d) hideSel(d, S.withOutline(d, link.source.sel), true); } },
+    });
     if (link) { delete st.link[which]; paintHead(); }
-    mc.host.setSel?.([]);
-    mc.host.changed();
     await api.views.set('model');
     const nb = model.bbox();
     if (nb) mc.cam.fit(nb);
     mc.view.invalidate();
-    return { ok: true, name, instance: iid, placed: link ? 'where the selection was (it is hidden now; Ctrl+Z undoes both)' : 'beside the model', at, bytes: r.bytes, faces: editable?.faces ?? made?.report?.faces ?? 0 };
+    return { ok: true, name, instance: x.iid, placed: link ? 'where the selection was (it is hidden now; Ctrl+Z undoes both)' : 'beside the model', at: x.at, bytes: r.bytes, faces: x.faces };
   }
 
   // ---- the band over the studio: what goes back to the model ----
@@ -582,37 +624,25 @@ function activateFactory(api) {
     const r = await call('sculpt', 'get_glb', {}, { ms: 90000 });
     if (!r?.glb) return { ok: false, error: 'Dravo Sculpt model vermədi' };
     const mc = api.mc, model = mc.model;
-    const [{ readGltfFile, importGltfScene }, { translation, mmul }] = await Promise.all([import('./io/gltf.js'), import('./vec.js')]);
-    const scene = await readGltfFile(new Uint8Array(r.glb));
-    for (const n of scene.nodes || []) n.camera = null;   // the Mesh Editor's own camera is not part of the sculpture
+    const { translation, mmul } = await import('./vec.js');
     const name = `Dravo Sculpt · ${String(link?.label || r.name || 'heykəl').replace(/^(Dravo Sculpt · )+/, '')}`.slice(0, 80);
     const parent = link && model.context(link.path);
     const old = parent?.def.insts.get(link.iid);
-    const bb = model.bbox();
-    let iid = null, made = null;
-    model.change(name, (m) => {
-      made = importGltfScene(m, scene, name);
-      if (old) {
-        const p = m.context(link.path).def;
-        const s = link.shift || [0, 0, 0];
-        iid = m.place(p, made.def.id, mmul(old.m, translation([-s[0], -s[1], -s[2]])));
-        p.insts.get(iid).name = name;
-        p.insts.get(link.iid).hidden = true;
-      } else {
-        iid = m.place(m.root, made.def.id, translation([bb ? bb.max[0] + 1 : 0, 0, 0]));
-        m.root.insts.get(iid).name = name;
-      }
-      m.purge?.();
-      return made;
-    }, [model.root.id, ...(parent ? [parent.def.id] : [])]);
+    const s = link?.shift || [0, 0, 0];
+    // the shared core's one routine: in the sent object's group, where it was (that one hidden), or beside; a sculpture stays a mesh
+    const x = await dravo.scene.insertGlb(new Uint8Array(r.glb), {
+      name, fit: false, editable: false, touched: parent ? [parent.def.id] : [],
+      prepare: (sc) => { for (const n of sc.nodes || []) n.camera = null; },   // the Mesh Editor's own camera is not part of the sculpture
+      into: old ? (m) => m.context(link.path).def : null,
+      matrix: old ? () => mmul(old.m, translation([-s[0], -s[1], -s[2]])) : null,
+      during: (m) => { if (old) m.context(link.path).def.insts.get(link.iid).hidden = true; },
+    });
     if (old) { st.link.sculpt = null; paintHead(); }
-    mc.host.setSel?.([]);
-    mc.host.changed();
     await api.views.set('model');
     const nb = model.bbox();
     if (nb) mc.cam.fit(nb);
     mc.view.invalidate();
-    return { ok: true, name, instance: iid, placed: old ? 'where the sent object was (it is hidden now; Ctrl+Z undoes both)' : 'beside the model', bytes: r.bytes, triangles: made?.report?.faces ?? made?.report?.triangles };
+    return { ok: true, name, instance: x.iid, placed: old ? 'where the sent object was (it is hidden now; Ctrl+Z undoes both)' : 'beside the model', bytes: r.bytes, triangles: x.faces };
   }
 
   function paintHead() {
@@ -666,7 +696,7 @@ function activateFactory(api) {
   offs.push(api.menu.context((sel) => {
     if (!sel.some((x) => ['f', 'e', 'i'].includes(x.t))) return [];
     const items = [];
-    if (st.set.sculpt && selectedObject()) items.push({ k: 'sculpt', icon: 'bi-brush', label: 'Dravo Sculpt-da yon', run: run(async () => { await api.views.set('sculpt'); return sendToSculpt({ what: 'selection' }); }) });
+    if (st.sculptTools && selectedObject()) items.push({ k: 'sculpt', icon: 'bi-brush', label: 'Dravo Sculpt-da yon', run: run(async () => { await api.views.set('sculpt'); return sendToSculpt({ what: 'selection' }); }) });
     if (!st.available) return items;
     let r = null;
     try { r = selection(); } catch {}
@@ -680,4 +710,4 @@ function activateFactory(api) {
   api.provide({ available: () => available, call, toModel, factoryFromSelection, kitchenFromSelection, open: (which = 'factory') => api.views.set(which), close: () => api.views.set('model'), status: () => ({ ...st, frames: Object.keys(st.frames) }), post });
 }
 
-if (typeof document !== 'undefined') dravo.feature({ id: 'factory', requires: ['studio'], activate: activateFactory });
+if (typeof document !== 'undefined') dravo.feature({ id: 'factory', requires: ['viewbar', 'core'], activate: activateFactory });

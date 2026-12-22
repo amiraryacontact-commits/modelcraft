@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * test-dravo-bim.mjs — Dravo's sketch as a Dravo BIM concept (dravo-bim-concept.js, docs/plans/dravo-bim-plan.md):
+ * test-dravo-bim.mjs — Dravo's sketch as a Dravo BIM concept (dravo/addons/bim/concept.js, docs/plans/dravo-bim-plan.md):
  * storeys cut from the masses, footprints, a projection, room zones, doors, windows, columns, a flat sketch, the origin.
  *   node bin/test-dravo-bim.mjs [--verbose]
  */
@@ -20,7 +20,7 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
 const I18N = await import(path.join(APP, 'i18n.js'));
 I18N.init({ locale: 'en', strings: JSON.parse(fs.readFileSync(path.join(APP, 'lang/en.json'), 'utf8')) });
 const M = await import(path.join(APP, 'model.js'));
-const C = await import(path.join(APP, 'dravo-bim-concept.js'));
+const C = await import(path.join(APP, 'dravo/addons/bim/concept.js'));
 
 /** A top-level group named `name`: a polygon at height z, pulled up `h` (0: left flat). */
 function block(model, name, pts, z, h) {
@@ -100,7 +100,7 @@ section('nothing to build');
 
 section('Dravo BIM drawings as SVG');
 {
-  const { drawingSvg } = await import(path.join(APP, 'dravo-bim.js'));
+  const { drawingSvg } = await import(path.join(APP, 'dravo/addons/bim/bim.js'));
   const svg = drawingSvg({
     scale: 50, bounds: [0, 0, 10, 8],
     pens: [

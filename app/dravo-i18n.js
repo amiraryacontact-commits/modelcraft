@@ -215,6 +215,11 @@
     'Collide': ['Toqquşma', 'Столкновение', 'Çarpışma', 'تصادم', 'برخورد', 'Toʻqnashuv'],
     'Keys: Push-pull': ['Düymələr: SketchUp', 'Клавиши: SketchUp', 'Tuşlar: SketchUp', 'المفاتيح: SketchUp', 'کلیدها: SketchUp', 'Tugmalar: SketchUp'],
     'Keys: Modeler': ['Düymələr: Blender', 'Клавиши: Blender', 'Tuşlar: Blender', 'المفاتيح: Blender', 'کلیدها: Blender', 'Tugmalar: Blender'],
+    'Screen: Hybrid': ['Ekran: Hybrid', 'Экран: Hybrid', 'Ekran: Hybrid', 'الشاشة: Hybrid', 'صفحه: Hybrid', 'Ekran: Hybrid'],
+    'Screen: Advanced': ['Ekran: Advanced', 'Экран: Advanced', 'Ekran: Advanced', 'الشاشة: Advanced', 'صفحه: Advanced', 'Ekran: Advanced'],
+    'Screen: Minimal': ['Ekran: Minimal', 'Экран: Minimal', 'Ekran: Minimal', 'الشاشة: Minimal', 'صفحه: Minimal', 'Ekran: Minimal'],
+    'Screen': ['Ekran', 'Экран', 'Ekran', 'الشاشة', 'صفحه', 'Ekran'],
+    'Screen: all the tools, or the scene and Dravo AI only (Alt+M)': ['Ekran: bütün alətlər, ya da yalnız səhnə və Dravo AI (Alt+M)', 'Экран: все инструменты или только сцена и Dravo AI (Alt+M)', 'Ekran: tüm araçlar ya da yalnızca sahne ve Dravo AI (Alt+M)', 'الشاشة: كل الأدوات، أو المشهد و Dravo AI فقط (Alt+M)', 'صفحه: همهٔ ابزارها، یا فقط صحنه و Dravo AI (Alt+M)', 'Ekran: barcha asboblar yoki faqat sahna va Dravo AI (Alt+M)'],
     'Units': ['Vahidlər', 'Единицы', 'Birimler', 'الوحدات', 'واحدها', 'Birliklar'],
 
     // Custom Dravo Studios & Actions
@@ -293,7 +298,13 @@
   }
 
   let currentLang = getSavedLang();
+  const pageLang = currentLang;   // the language the server wrote the page in (its texts are in PAGE)
   let translating = false;
+
+  // the base app's own words for what its markup says in English (serve.mjs pageTexts): after Dravo's dictionary
+  let PAGE = {};
+  try { PAGE = JSON.parse(document.getElementById('dravo-page-text')?.textContent || '{}'); } catch {}
+  const pageText = (s) => (Object.prototype.hasOwnProperty.call(PAGE, s) ? PAGE[s] : null);
 
   function translateStr(enStr, lang) {
     if (!enStr || lang === 'en') return enStr;
@@ -305,6 +316,8 @@
     // 1. Exact match
     const hit = LOWER_MAP.get(trimmed.toLowerCase());
     if (hit && hit.vals[idx]) return enStr.replace(trimmed, hit.vals[idx]);
+    const own = lang === pageLang ? pageText(trimmed) : null;
+    if (own) return enStr.replace(trimmed, () => own);
 
     // 2. Match phrase with trailing shortcut like "Rectangle (R)" or "Save (Ctrl+S)"
     const mParen = trimmed.match(/^(.+?)\s*(\([^)]+\))$/);

@@ -12,22 +12,22 @@
   'use strict';
   var root = document.documentElement;
   var W = {
-    az: { cm: 'sm', sculpt: 'Yon', paint: 'Boya', draw: 'Çək', on: 'AÇIQ', off: 'BAĞLI', drawHint: 'Bağlı olanda: kameranı fırladın və yaxınlaşdırın', add: 'Əlavə et', sub: 'Götür', size: 'Ölçü', strength: 'Güc', opacity: 'Şəffaflıq', soft: 'Sərtlik', sym: 'X simmetriya', detail: 'Detal artır', detailHint: 'Formanı daha çox üzə bölür: incə detal üçün', fill: 'Hamısını boya', start: 'Başla', ai: 'Dravo AI', back: 'Dravo-ya göndər', none: 'Səhnə boşdur: başlanğıc forma seçin və ya Dravo-dan obyekt göndərin (sağ klik › Dravo Sculpt-da yon).', undo: 'Geri al', redo: 'İrəli', frame: 'Formaya bax', base: 'Mesh Editor (Apache-2.0) əsasında', keys: '1–6 fırça · [ ] ölçü · Shift+[ ] güc · X simmetriya · Q çək · Alt götür · Tab yon/boya', tris: 'üçbucaq',
+    az: { nav: { select: 'Seç', move: 'Daşı', rotate: 'Fırlat', orbit: 'Ətrafında fırlan', pan: 'Sürüşdür' }, send3: '3DGEN-ə göndər', cm: 'sm', sculpt: 'Yon', paint: 'Boya', draw: 'Çək', on: 'AÇIQ', off: 'BAĞLI', drawHint: 'Bağlı olanda: kameranı fırladın və yaxınlaşdırın', add: 'Əlavə et', sub: 'Götür', size: 'Ölçü', strength: 'Güc', opacity: 'Şəffaflıq', soft: 'Sərtlik', sym: 'X simmetriya', detail: 'Detal artır', detailHint: 'Formanı daha çox üzə bölür: incə detal üçün', fill: 'Hamısını boya', start: 'Başla', ai: 'Dravo AI', back: 'Dravo-ya göndər', none: 'Səhnə boşdur: başlanğıc forma seçin və ya Dravo-dan obyekt göndərin (sağ klik › Dravo Sculpt-da yon).', undo: 'Geri al', redo: 'İrəli', frame: 'Formaya bax', base: 'Mesh Editor (Apache-2.0) əsasında', keys: '1–6 fırça · [ ] ölçü · Shift+[ ] güc · X simmetriya · Q çək · Alt götür · Tab yon/boya', tris: 'üçbucaq',
       brush: { clay: 'Gil', grab: 'Tut-çək', smooth: 'Hamarla', flatten: 'Düzlə', inflate: 'Şişir', pinch: 'Sıx' },
       tip: { clay: 'Səthə gil qatı qoyur (Götür: oyur)', grab: 'Bir hissəni tutub dartır: burun, çənə, buynuz, əl-ayaq', smooth: 'Kələ-kötürlüyü yumşaldır, tikişləri hamarlayır', flatten: 'Səthi müstəviyə çəkir: yanaq, alın, kəsik', inflate: 'Həcmi şişirir (Götür: kiçildir)', pinch: 'Qırış və kənarı itiləşdirir: dodaq, göz qapağı' },
       pmode: { brush: 'Fırça', eraser: 'Pozan', smudge: 'Yaxma' },
       shapes: { sculpt_sphere: 'Gil kürə', head_bust: 'Baş', humanoid: 'Fiqur', chibi: 'Cizgi fiqur', quadruped: 'Heyvan', creature: 'Məxluq' } },
-    en: { cm: 'cm', sculpt: 'Sculpt', paint: 'Paint', draw: 'Draw', on: 'ON', off: 'OFF', drawHint: 'Off: orbit and zoom the camera', add: 'Add', sub: 'Take away', size: 'Size', strength: 'Strength', opacity: 'Opacity', soft: 'Hardness', sym: 'X symmetry', detail: 'More detail', detailHint: 'Splits the form into more faces, for fine detail', fill: 'Paint it all', start: 'Start', ai: 'Dravo AI', back: 'Send to Dravo', none: 'The scene is empty: pick a start shape or send an object from Dravo (right-click › Dravo Sculpt).', undo: 'Undo', redo: 'Redo', frame: 'Frame the form', base: 'Built on Mesh Editor (Apache-2.0)', keys: '1–6 brush · [ ] size · Shift+[ ] strength · X symmetry · Q draw · Alt take away · Tab sculpt/paint', tris: 'triangles',
+    en: { nav: { select: 'Select', move: 'Move', rotate: 'Rotate', orbit: 'Orbit', pan: 'Pan' }, send3: 'Send to 3DGEN', cm: 'cm', sculpt: 'Sculpt', paint: 'Paint', draw: 'Draw', on: 'ON', off: 'OFF', drawHint: 'Off: orbit and zoom the camera', add: 'Add', sub: 'Take away', size: 'Size', strength: 'Strength', opacity: 'Opacity', soft: 'Hardness', sym: 'X symmetry', detail: 'More detail', detailHint: 'Splits the form into more faces, for fine detail', fill: 'Paint it all', start: 'Start', ai: 'Dravo AI', back: 'Send to Dravo', none: 'The scene is empty: pick a start shape or send an object from Dravo (right-click › Dravo Sculpt).', undo: 'Undo', redo: 'Redo', frame: 'Frame the form', base: 'Built on Mesh Editor (Apache-2.0)', keys: '1–6 brush · [ ] size · Shift+[ ] strength · X symmetry · Q draw · Alt take away · Tab sculpt/paint', tris: 'triangles',
       brush: { clay: 'Clay', grab: 'Grab', smooth: 'Smooth', flatten: 'Flatten', inflate: 'Inflate', pinch: 'Pinch' },
       tip: { clay: 'Lays a strip of clay (Take away: carves)', grab: 'Pulls a region: nose, jaw, horns, limbs', smooth: 'Relaxes bumps and seams', flatten: 'Planes the surface: cheeks, brow, cuts', inflate: 'Swells the volume (Take away: shrinks)', pinch: 'Sharpens creases and edges: lips, eyelids' },
       pmode: { brush: 'Brush', eraser: 'Eraser', smudge: 'Smudge' },
       shapes: { sculpt_sphere: 'Clay sphere', head_bust: 'Head', humanoid: 'Figure', chibi: 'Cartoon', quadruped: 'Animal', creature: 'Creature' } },
-    ru: { cm: 'см', sculpt: 'Лепка', paint: 'Краска', draw: 'Рисовать', on: 'ВКЛ', off: 'ВЫКЛ', drawHint: 'Выкл: вращение и зум камеры', add: 'Добавить', sub: 'Убрать', size: 'Размер', strength: 'Сила', opacity: 'Непрозрачность', soft: 'Жёсткость', sym: 'Симметрия X', detail: 'Больше деталей', detailHint: 'Делит форму на больше граней', fill: 'Залить всё', start: 'Начать', ai: 'Dravo AI', back: 'Отправить в Dravo', none: 'Сцена пуста: выберите форму или отправьте объект из Dravo.', undo: 'Отменить', redo: 'Повторить', frame: 'Показать форму', base: 'На основе Mesh Editor (Apache-2.0)', keys: '1–6 кисть · [ ] размер · Shift+[ ] сила · X симметрия · Q рисовать · Alt убрать · Tab лепка/краска', tris: 'треуг.',
+    ru: { nav: { select: 'Выбор', move: 'Переместить', rotate: 'Повернуть', orbit: 'Орбита', pan: 'Панорама' }, send3: 'Отправить в 3DGEN', cm: 'см', sculpt: 'Лепка', paint: 'Краска', draw: 'Рисовать', on: 'ВКЛ', off: 'ВЫКЛ', drawHint: 'Выкл: вращение и зум камеры', add: 'Добавить', sub: 'Убрать', size: 'Размер', strength: 'Сила', opacity: 'Непрозрачность', soft: 'Жёсткость', sym: 'Симметрия X', detail: 'Больше деталей', detailHint: 'Делит форму на больше граней', fill: 'Залить всё', start: 'Начать', ai: 'Dravo AI', back: 'Отправить в Dravo', none: 'Сцена пуста: выберите форму или отправьте объект из Dravo.', undo: 'Отменить', redo: 'Повторить', frame: 'Показать форму', base: 'На основе Mesh Editor (Apache-2.0)', keys: '1–6 кисть · [ ] размер · Shift+[ ] сила · X симметрия · Q рисовать · Alt убрать · Tab лепка/краска', tris: 'треуг.',
       brush: { clay: 'Глина', grab: 'Захват', smooth: 'Сгладить', flatten: 'Выровнять', inflate: 'Надуть', pinch: 'Сжать' },
       tip: { clay: 'Кладёт слой глины (Убрать: вырезает)', grab: 'Тянет область: нос, челюсть, рога', smooth: 'Сглаживает неровности', flatten: 'Выравнивает поверхность', inflate: 'Раздувает объём', pinch: 'Заостряет складки и края' },
       pmode: { brush: 'Кисть', eraser: 'Ластик', smudge: 'Размазать' },
       shapes: { sculpt_sphere: 'Шар глины', head_bust: 'Голова', humanoid: 'Фигура', chibi: 'Мульт', quadruped: 'Животное', creature: 'Существо' } },
-    fa: { cm: 'cm', sculpt: 'تراش', paint: 'رنگ', draw: 'ترسیم', on: 'روشن', off: 'خاموش', drawHint: 'خاموش: چرخش و بزرگ‌نمایی دوربین', add: 'افزودن', sub: 'برداشتن', size: 'اندازه', strength: 'قدرت', opacity: 'کدری', soft: 'سختی', sym: 'تقارن X', detail: 'جزئیات بیشتر', detailHint: 'شکل را به وجه‌های بیشتر تقسیم می‌کند', fill: 'رنگ کردن همه', start: 'شروع', ai: 'Dravo AI', back: 'ارسال به Dravo', none: 'صحنه خالی است: یک شکل آغازین انتخاب کنید یا از Dravo بفرستید.', undo: 'واگرد', redo: 'ازنو', frame: 'نمایش شکل', base: 'بر پایهٔ Mesh Editor (Apache-2.0)', keys: '۱–۶ قلم · [ ] اندازه · Shift+[ ] قدرت · X تقارن · Q ترسیم · Alt برداشتن · Tab تراش/رنگ', tris: 'مثلث',
+    fa: { nav: { select: 'انتخاب', move: 'جابه‌جایی', rotate: 'چرخش', orbit: 'گردش دوربین', pan: 'جابه‌جایی دید' }, send3: 'ارسال به 3DGEN', cm: 'cm', sculpt: 'تراش', paint: 'رنگ', draw: 'ترسیم', on: 'روشن', off: 'خاموش', drawHint: 'خاموش: چرخش و بزرگ‌نمایی دوربین', add: 'افزودن', sub: 'برداشتن', size: 'اندازه', strength: 'قدرت', opacity: 'کدری', soft: 'سختی', sym: 'تقارن X', detail: 'جزئیات بیشتر', detailHint: 'شکل را به وجه‌های بیشتر تقسیم می‌کند', fill: 'رنگ کردن همه', start: 'شروع', ai: 'Dravo AI', back: 'ارسال به Dravo', none: 'صحنه خالی است: یک شکل آغازین انتخاب کنید یا از Dravo بفرستید.', undo: 'واگرد', redo: 'ازنو', frame: 'نمایش شکل', base: 'بر پایهٔ Mesh Editor (Apache-2.0)', keys: '۱–۶ قلم · [ ] اندازه · Shift+[ ] قدرت · X تقارن · Q ترسیم · Alt برداشتن · Tab تراش/رنگ', tris: 'مثلث',
       brush: { clay: 'گل', grab: 'کشیدن', smooth: 'نرم کردن', flatten: 'صاف کردن', inflate: 'باد کردن', pinch: 'فشردن' },
       tip: { clay: 'لایهٔ گل می‌گذارد', grab: 'بخشی را می‌کشد', smooth: 'ناهمواری را نرم می‌کند', flatten: 'سطح را صاف می‌کند', inflate: 'حجم را باد می‌کند', pinch: 'لبه‌ها را تیز می‌کند' },
       pmode: { brush: 'قلم', eraser: 'پاک‌کن', smudge: 'مالیدن' },
@@ -78,10 +78,16 @@
     paint();
   }
 
+  // the hand with the brushes put down: picked here, done by the host (nav)
+  var NAVS = ['select', 'rotate', 'move', 'orbit', 'pan'];
+  var NAVICON = { select: 'cursor', rotate: 'arrow-repeat', move: 'arrows-move', orbit: 'globe2', pan: 'hand-index' };
+  var NAVKEY = { select: 'V', rotate: 'R', move: 'G', orbit: 'O', pan: 'H' };
+  function setNav(k) { return S().call('nav', { mode: k }).then(function () { lastBar = ''; last = ''; paint(); }); }
   function paintBar() {
     var w = t(), m = list(), n = tris();
     var name = m.length === 1 ? m[0].name : m.length ? m.length + ' ×' : '';
-    var key = JSON.stringify([root.lang, name, n]);
+    var st = state(), nav = st && !(st.tool === 'paint' ? st.paint && st.paint.active : st.sculpt.active) ? st.nav : '';
+    var key = JSON.stringify([root.lang, name, n, nav]);
     if (key === lastBar) return;
     lastBar = key;
     bar.innerHTML = '<img src="/@dravo/mark.svg" alt=""><b>Dravo <span>Sculpt</span></b>'
@@ -89,7 +95,11 @@
       + '<i class="dv-sc-sep"></i>'
       + '<button type="button" data-act="undo" title="' + w.undo + ' (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>'
       + '<button type="button" data-act="redo" title="' + w.redo + ' (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button>'
-      + '<button type="button" data-act="frame" title="' + w.frame + ' (F)"><i class="bi bi-bullseye"></i></button>';
+      + '<i class="dv-sc-sep"></i>'
+      + NAVS.map(function (k) { return '<button type="button" data-nav="' + k + '" class="' + (nav === k ? 'is-on' : '') + '" aria-pressed="' + (nav === k) + '" title="' + w.nav[k] + ' (' + NAVKEY[k] + ')"><i class="bi bi-' + NAVICON[k] + '"></i></button>'; }).join('')
+      + '<button type="button" data-act="frame" title="' + w.frame + ' (F)"><i class="bi bi-bullseye"></i></button>'
+      + '<i class="dv-sc-sep"></i>'
+      + '<button type="button" class="dv-sc-send" data-act="back" title="' + w.send3 + '"><i class="bi bi-send"></i><span>3DGEN</span></button>';
   }
 
   function paint() {
@@ -166,6 +176,7 @@
     var b = e.target.closest('button');
     if (!b || b.disabled) return;
     var s = state();
+    if (b.dataset.nav) return setNav(b.dataset.nav);
     if (b.dataset.tool) return set({ tool: b.dataset.tool });
     if (b.dataset.brush) return set({ tool: 'sculpt', brush: b.dataset.brush, active: true });
     if (b.dataset.pmode) return set({ tool: 'paint', paintMode: b.dataset.pmode, active: true });
@@ -215,6 +226,7 @@
     if (k === 'q' || k === 'Q') set({ active: !cur.active });
     else if (k === 'Tab') set({ tool: paintOn ? 'sculpt' : 'paint' });
     else if (k === 'f' || k === 'F') S().call('frame');
+    else if (!e.altKey && !e.shiftKey && /^[vrgoh]$/i.test(k)) setNav({ v: 'select', r: 'rotate', g: 'move', o: 'orbit', h: 'pan' }[k.toLowerCase()]);
     else if (!cur.active) hit = false;
     else if (/^[1-6]$/.test(k) && !paintOn) set({ brush: BRUSHES[Number(k) - 1] });
     else if (/^[1-3]$/.test(k) && paintOn) set({ paintMode: PMODES[Number(k) - 1] });

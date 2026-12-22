@@ -16,6 +16,7 @@
  * positions under the brush (as sculpting programs commonly do; no code from any was read).
  */
 import { BoxTree } from '../bvh.js';
+import { FL_SHARP, FL_SEAM } from '../mesh.js';
 import { Painter } from './paint.js';   // Color brush: the same mesh colors the paint tool writes (a cycle with paint.js, used only at run time)
 import { dot3 as dot, lerp3 as lerp, scale3 as mul, sub3 as sub } from '../geom-vec.js';   // shared helpers (0.11 PERF.74; tools/perf/util-copies.mjs)
 
@@ -374,7 +375,7 @@ export class Sculptor {
 
 /** Split triangle edge h (and its twin's triangle) at the middle: two triangles become four, corner layers kept. */
 export function splitEdge(m, h) {
-  const t = m.hTw[h], a = m.hV[h], b = m.head(h), P = m.P;
+  const t = m.hTw[h], a = m.hV[h], b = m.head(h), P = m.P, flags = m.hFl[h] & (FL_SHARP | FL_SEAM);
   const mid = m.addVertex((P[a * 3] + P[b * 3]) / 2, (P[a * 3 + 1] + P[b * 3 + 1]) / 2, (P[a * 3 + 2] + P[b * 3 + 2]) / 2);
   const remove = [m.hF[h]], add = [];
   // triangle (a, b, c): corners h (a), next (b), prev (c)
@@ -390,6 +391,8 @@ export function splitEdge(m, h) {
   }
   for (const x of add) x.mat = m.fMat[x.from];
   m.replaceFaces(remove, add);
+  // both halves of a sharp edge or a seam stay one (Dravo Sculpt: a box cut finer keeps its edges)
+  if (flags) for (const v of [a, b]) { const g = m.findHe(v, mid) >= 0 ? m.findHe(v, mid) : m.findHe(mid, v); if (g >= 0) m.setEdgeFlag(g, flags, true); }
   return mid;
 }
 

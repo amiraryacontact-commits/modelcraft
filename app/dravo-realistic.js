@@ -9,14 +9,17 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { dravo } from './dravo/kernel.js';
+import { material as libMaterial } from './render/materials.js';
 
 const PBR_BASE = '/assets/dravo-pbr';
 const OIDN_WEIGHTS_URL = '/assets/dravo-rt/oidn/rt_hdr_alb_nrm.tza';
 
+// zenith, horizon, ground: the sky that lights the traced picture (sRGB). Paler than the sky that is seen (grad): its light is on
+// every shadow, and a deep blue zenith paints white walls blue.
 const SKY_PRESETS = {
   daylight: {
     label: 'Gündüz',
-    zenith: [0.28, 0.50, 0.94],
+    zenith: [0.62, 0.74, 0.90],
     horizon: [0.90, 0.95, 1.0],
     ground: [0.36, 0.34, 0.31],
     grad: ['#6b9bd4', '#b9d4ee', '#e9eff5', '#cfc9be'],
@@ -31,7 +34,7 @@ const SKY_PRESETS = {
   },
   golden: {
     label: 'Qızıl saat',
-    zenith: [0.22, 0.34, 0.64],
+    zenith: [0.52, 0.56, 0.68],
     horizon: [1.0, 0.76, 0.52],
     ground: [0.28, 0.23, 0.19],
     grad: ['#3e5c8e', '#9e8ba2', '#f3b986', '#9e8068'],
@@ -61,7 +64,7 @@ const SKY_PRESETS = {
   },
   dusk: {
     label: 'Axşam',
-    zenith: [0.06, 0.10, 0.24],
+    zenith: [0.16, 0.20, 0.32],
     horizon: [0.26, 0.31, 0.48],
     ground: [0.08, 0.09, 0.12],
     grad: ['#141e38', '#2c3d63', '#616d8a', '#262933'],
@@ -107,7 +110,7 @@ function makeSkyEnvironment(preset) {
   const data = new Uint8Array(w * h * 4);
   const { zenith, horizon, ground } = preset;
   for (let y = 0; y < h; y++) {
-    const v = y / (h - 1);
+    const v = 1 - y / (h - 1);   // 0: the zenith. A data texture's first row is its bottom one: written the other way the sky lit the scene from below
     let c;
     if (v < 0.5) {
       const t = Math.pow(v / 0.5, 2.2);
@@ -409,7 +412,7 @@ class DravoPathTracer {
     this.skyEnv = makeSkyEnvironment(preset);
     this.scene.environment = this.skyEnv;
     this.scene.background = this.skyEnv;
-    this.scene.environmentIntensity = preset.envIntensity;
+    this.scene.environmentIntensity = preset.envIntensity * 1.6;   // the live picture has the hemisphere light too; here the sky is all of it
     this.renderer.toneMappingExposure = preset.exposure;
     if (sunLight) {
       const p = sunLight.position;
@@ -678,12 +681,24 @@ function activateRealistic(api) {
     updateHudState();
   }
 
+  /** A library glass as glass: see-through with the sky on it, in the live picture and in the path tracer (light passes in its shadows too). */
+  function glassMaterial(m, lib) {
+    const g = new THREE.MeshPhysicalMaterial({
+      color: m.color.clone(), roughness: lib.rough, metalness: lib.metal, transparent: true, opacity: Math.max(0.08, 1 - lib.glass), depthWrite: false, ior: 1.5,
+      side: m.side, clippingPlanes: m.clippingPlanes || [], polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits,
+    });
+    g.userData.dravoUpgraded = g.userData.dravoGlass = true;
+    return g;
+  }
+
   /** Upgrade Dravo's MeshLambertMaterial meshes to MeshStandardMaterial in Realistic Mode. */
   function upgradeSceneMaterials() {
     if (!state.enabled) return;
     const p = SKY_PRESETS[state.skyKey] || SKY_PRESETS.daylight;
+    let pane = null;   // the glass just seen: the view draws its opaque back side right after it, on the same geometry
     view.root.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
+      if (pane && obj.geometry === pane && !obj.material.userData.ccMat && !obj.material.userData.dravoGlass) { obj.visible = false; return; }   // another copy of the same pane is glass too
       const custom = state.customMeshMats.get('__all__');
       if (custom && !obj.userData.dravoCustomMat) {
         ensureUVs(obj, custom.userData.tileMeters || 2.0);
@@ -694,7 +709,9 @@ function activateRealistic(api) {
         return;
       }
       const m = obj.material;
-      if (m.isMeshLambertMaterial && !m.userData.dravoUpgraded) {
+      const lib = m.isMeshLambertMaterial && m.userData.ccMat ? libMaterial(m.userData.ccMat) : null;
+      if (lib?.glass > 0) obj.material = glassMaterial(m, lib);
+      else if (m.isMeshLambertMaterial && !m.userData.dravoUpgraded) {
         const std = new THREE.MeshStandardMaterial({
           color: m.color ? m.color.clone() : new THREE.Color(0xf0ede6),
           map: m.map || null,
@@ -712,7 +729,9 @@ function activateRealistic(api) {
         std.userData.dravoUpgraded = true;
         obj.material = std;
       }
-      obj.castShadow = true;
+      const glass = !!obj.material.userData.dravoGlass;
+      if (glass) pane = obj.geometry;
+      obj.castShadow = !glass;
       obj.receiveShadow = true;
     });
     // Keep sky dome centered on camera & natural lighting intact after View3D.updateLights()
@@ -729,13 +748,12 @@ function activateRealistic(api) {
   // Every frame keeps the realistic sky, ground, light and PBR materials on (the view's own draw hook, not a replaced draw())
   let lastCamSig = '';
   let lastModelVer = -1;
-  api.onStop(view.addDrawHook({ before: beforeFrame, after: afterFrame }));
+  api.onStop(view.addDrawHook({ before: beforeFrame, built: upgradeSceneMaterials, after: afterFrame }));
   function beforeFrame() {
     if (state.enabled) {
       skyDome.visible = true;
       realGround.visible = true;
-      if (view.ground) view.ground.visible = false;
-      upgradeSceneMaterials();
+      if (view.ground) view.ground.visible = false;   // the materials: once the scene is built (upgradeSceneMaterials), or its first frame and the path tracer get the plain ones
     } else {
       skyDome.visible = false;
       realGround.visible = false;
@@ -781,8 +799,9 @@ function activateRealistic(api) {
   }
 
   async function startOrRebuildPT() {
-    if (state.ptBusy) return;
+    if (state.ptBusy) { state.ptAgain = true; return; }   // the model changed while the last scene was being built: once more after it
     const ok = await hasWebGPU();
+    if (state.ptBusy) { state.ptAgain = true; return; }
     state.webgpuSupported = ok;
     if (!ok) {
       state.rayTracing = false;
@@ -791,6 +810,7 @@ function activateRealistic(api) {
       return;
     }
     state.ptBusy = true;
+    state.ptAgain = false;
     // the first start (libraries, BVH, shaders) is a real wait: the Dravo loader over the view until the first frame
     let wait = state.pt ? null : api.busy('Realistik render hazırlanır…', { scope: view.gl.parentElement });
     try {
@@ -819,6 +839,8 @@ function activateRealistic(api) {
       state.pt.setSize(view.w, view.h);
       state.pt.syncCamera(mc.cam, view.w, view.h);
       state.pt.active = true;
+      view.draw();   // the meshes of the model as it is now: they are what is traced
+      clearTimeout(state.ptTimer);
       lastModelVer = mc.model.version;
       lastCamSig = JSON.stringify(mc.cam.toJSON());
       await state.pt.rebuildFromView(view, realGround, SKY_PRESETS[state.skyKey] || SKY_PRESETS.daylight);
@@ -835,6 +857,7 @@ function activateRealistic(api) {
       wait = null;
       state.ptBusy = false;
       updateHudState();
+      if (state.ptAgain) { state.ptAgain = false; pausePtAndRebuild(); }
     }
   }
 
@@ -846,6 +869,8 @@ function activateRealistic(api) {
     }
     const was = state.enabled;
     state.enabled = true;
+    view.noFade = true;   // a group (or a sculpture) open for editing: what is round it is drawn as it is
+    if (!was && mc.host?.path?.length) view.builtFor = null;
     document.documentElement.classList.add('sg-realistic-on');
     applyGroundPreset(ground);
     applySkyPreset(sky);
@@ -875,6 +900,7 @@ function activateRealistic(api) {
   function disableRealistic() {
     const was = state.enabled;
     state.enabled = false;
+    view.noFade = false;
     state.rayTracing = false;
     state.pt?.stop();
     state.customMeshMats.clear();   // a PBR material applied to the model is not put back the next time the mode turns on
@@ -935,7 +961,7 @@ function activateRealistic(api) {
   toggleBtn.dataset.rtToggle = '1';
   toggleBtn.title = 'Realistik Vizuallaşdırma (WebGPU PBR & Ray Tracing)';
   toggleBtn.innerHTML = `<i class="ti ti-sparkles"></i><span>Realistik</span>`;
-  // the view switch (dravo-bim-studio.js: Model · Realistik) is the way in now; the header keeps only app-wide controls.
+  // the view switch (dravo-viewbar.js: Model · Realistik) is the way in now; the header keeps only app-wide controls.
   // The button stays for the start page's and the HUD's own use.
   toggleBtn.addEventListener('click', () => {
     if (state.enabled) disableRealistic();
@@ -1115,6 +1141,51 @@ function activateRealistic(api) {
     state.webgpuSupported = ok;
     updateHudState();
   });
+
+  // ---- the Realistik view in the view switch (dravo-viewbar.js): entering turns the mode on, leaving turns it off ----
+  let byView = false;   // the switch is turning it on or off: the mode does not ask for the view again
+  const asView = (fn) => { byView = true; try { fn(); } finally { byView = false; } };
+  api.views.register({
+    id: 'render', label: 'Realistik', icon: 'bim-view-render', title: 'Realistik: foto-real render (WebGPU)', order: 40, addon: 'realistic',
+    enter: () => { if (!state.enabled) asView(() => enableRealistic({ sky: 'daylight', ground: 'brushed_concrete_04', rayTracing: true })); },
+    leave: () => { if (state.enabled) asView(disableRealistic); },
+  });
+  // turned on or off elsewhere (its own bar, the start page, the AI): the switch follows
+  api.onStop(api.bus.on('realistic.changed', ({ on } = {}) => {
+    if (byView) return;
+    const cur = api.views.current();
+    if (on && cur !== 'render') api.views.set('render').catch(() => {});
+    else if (!on && cur === 'render') api.views.set('model').catch(() => {});
+  }));
+
+  // the addon (the Addon menu): the Realistik view and its two switches
+  api.addon({
+    id: 'realistic', title: 'Realistik', icon: 'bim-view-render', version: '1.0.0', workModes: ['render'],
+    description: 'Modelin canlı foto-real görünüşü (WebGPU path tracing): səma, yer, PBR materiallar.',
+    commands: [
+      { id: 'open', label: 'Aç', icon: 'bim-view-render', title: 'Realistik görünüşü aç', run: () => api.views.set('render') },
+      { id: 'close', label: 'Modelə qayıt', icon: 'ti-arrow-back-up', title: 'Realistik görünüşü bağla', run: () => api.views.set('model') },
+    ],
+  });
+  toggleBtn.dataset.addon = 'realistic';
+  api.ai.tools.register({
+    name: 'render_realistic', addon: 'realistic', group: 'project',
+    description: 'Photoreal render of the scene: WebGPU path tracing with OIDN denoise (on), or back to the modelling view (on: false).',
+    input_schema: { type: 'object', properties: { on: { type: 'boolean' }, sky: { type: 'string', enum: ['daylight', 'golden', 'studio', 'dusk'] }, ground: { type: 'string', enum: ['brushed_concrete_04', 'cobblestone_pavement', 'clean_asphalt', 'brick_pavement_03', 'studio_matte'] } } },
+    label: () => api.t('dravo.ai.tool.render_realistic', {}, 'Realistik render'),
+    run(input = {}) {
+      if (input.on === false) { disableRealistic(); return { ok: true, on: false }; }
+      // off and on again with the new sky (the view switch does not hear it: no trip to the model view between), then the view
+      asView(() => {
+        if (state.enabled) disableRealistic();
+        enableRealistic({ sky: input.sky || 'daylight', ground: input.ground || 'brushed_concrete_04', rayTracing: input.ray_tracing !== false });
+      });
+      if (api.views.current() !== 'render') api.views.set('render').catch(() => {});
+      return { ok: true, on: true, sky: input.sky || 'daylight', note: 'Render started: WebGPU path tracing to 64 samples with the OIDN denoiser (about 10-20 s).' };
+    },
+  });
+  api.ai.prompt.add(`## Realistik
+Realistik is the live photoreal view of the model (WebGPU path tracing, sky, ground, PBR materials). render_realistic turns it on (sky, ground) or back to the modelling view (on: false); the user's "show it real", "render it here" means this. For a scene in a real world (city, forest, sea), pictures and video, Dravo Render is the studio.`, 21, { addon: 'realistic' });
 
   // what the other features use: api.use('realistic') (the welcome screen, the BIM studio, the AI)
   api.provide({

@@ -1,0 +1,21 @@
+{
+  "note": "Dravo Metal as one add-on package: steel buildings (Anbar, Angar, Sex, Barnhouse, A-frame, Konteyner ev) and lattice towers (Qüllə) with their own engine (engine.js: profile catalogue, frames, cut list; clad.js: cladding, windows, doors; joints.js and tower.js: plates, bolts, true cuts; fab.js: part marks, DSTV, SDNF; drawings.js: shop drawings; workshop.js: the production plan) and mesh writer (mesh.js), in Dravo's shared scene. M1 to M5 of the Metal Factory plan (docs/audit/dravo-hybrid-plan.md). No server part of its own: the steel goes to Dravo BIM through that add-on's route. Without the folder Dravo starts without it.",
+  "id": "metal",
+  "title": "Dravo Metal",
+  "version": "1.5.0",
+  "provides": [
+    "metal"
+  ],
+  "requires": [
+    "core",
+    "viewbar"
+  ],
+  "css": [
+    "metal.css"
+  ],
+  "scripts": [
+    {
+      "src": "metal.js"
+    }
+  ]
+}

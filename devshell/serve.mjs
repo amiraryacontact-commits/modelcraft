@@ -21,7 +21,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import net from 'node:net';
 import { AI_LIMITS, aiConfig, buildRequest, callClaude, cleanConversation, cleanRefs, cleanTools, replyFor, systemWith } from './ai-gateway.mjs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startSculptServer, SCULPT_BUNDLE } from './sculpt/sculpt-server.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -65,16 +65,12 @@ try { if (fs.existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(
 const DRAVO_PBR_DIR = process.env.DRAVO_PBR_DIR ? path.resolve(process.env.DRAVO_PBR_DIR) : null;
 const DRAVO_HDRI_DIR = process.env.DRAVO_HDRI_DIR ? path.resolve(process.env.DRAVO_HDRI_DIR) : null;
 const DRAVO_ICONS_PACK_DIR = path.join(ROOT, 'sketchup-inspired-svg-icon-pack', 'icons');
-const DRAVO_ICONS_ROOT_DIR = path.join(ROOT, 'icons');
 
 /** The local file for a URL path (may not exist yet for vendor files). {file, vendor?: {lib, ver, rest}} | null */
 export function mapUrl(pathname) {
   let m;
   if ((m = pathname.match(/^\/assets\/dravo-icons\/(.*)$/))) {
-    const p1 = inside(DRAVO_ICONS_PACK_DIR, m[1]);
-    if (p1 && fs.existsSync(p1)) return { file: p1 };
-    const p2 = inside(DRAVO_ICONS_ROOT_DIR, m[1]);
-    return { file: p2 };
+    return { file: inside(DRAVO_ICONS_PACK_DIR, m[1]) };
   }
   if ((m = pathname.match(/^\/assets\/dravo-rt\/(.*)$/))) {
     return { file: inside(path.join(VENDOR, 'dravo-rt'), m[1]) };
@@ -137,12 +133,32 @@ function renderPage(loc) {
 const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /**
+ * app/dravo.json with its add-on packages put in: each folder under "addons" that has an addon.json adds its stylesheets and
+ * scripts (paths in the package) after Dravo's own. A folder that is not there is left out: Dravo starts without that add-on.
+ * render.php does the same.
+ */
+export function dravoLayer(appDir = APP_DIR) {
+  let d = {};
+  try { d = JSON.parse(fs.readFileSync(path.join(appDir, 'dravo.json'), 'utf8')); } catch (e) { console.warn('serve: app/dravo.json not read:', e.message); }
+  const css = [...(d.css || [])], scripts = [...(d.scripts || [])], packages = [];
+  for (const dir of d.addons || []) {
+    const rel = String(dir).replace(/^\/+|\/+$/g, '');
+    if (!/^[\w./-]+$/.test(rel) || rel.split('/').includes('..')) continue;
+    let m = null;
+    try { m = JSON.parse(fs.readFileSync(path.join(appDir, rel, 'addon.json'), 'utf8')); } catch { continue; }
+    for (const c of m.css || []) css.push(`${rel}/${c}`);
+    for (const x of m.scripts || []) scripts.push({ ...x, src: `${rel}/${x.src}` });
+    packages.push({ dir: rel, ...m });
+  }
+  return { ...d, css, scripts, packages };
+}
+
+/**
  * The Dravo layer's tags from app/dravo.json (render.php reads the same file): stylesheets, import-map entries and scripts.
  * `root` is the site root ('/' here, './' in an edition); `build` the app build's URL.
  */
 export function dravoTags(root = '/', build = `/assets/apps/${SLUG}/dev/`) {
-  let d = {};
-  try { d = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'dravo.json'), 'utf8')); } catch (e) { console.warn('serve: app/dravo.json not read:', e.message); }
+  const d = dravoLayer();
   const imports = {};
   for (const [k, v] of Object.entries(d.imports || {})) imports[k] = root + String(v).replace(/^\/+/, '');
   return {
@@ -198,13 +214,37 @@ export function localizedCatalog(base, loc, { appDir = APP_DIR, shellDir = path.
   return { ...base, locale: loc, chain: loc === 'en' ? ['en'] : [loc, 'en'], strings };
 }
 
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#039': "'", '#39': "'", nbsp: '\u00a0', hellip: '…' };
+const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#0?39|nbsp|hellip);/g, (m, k) => ENT[k] ?? m);
+/**
+ * What the pre-rendered page says in English, in loc: { English: loc's } from the app's own language files (its markup holds the
+ * texts, not their keys). The page puts them in (dravo-i18n.js). A text with several keys takes the markup's own (ui.*) first.
+ */
+export function pageTexts(html, loc, { appDir = APP_DIR, shellDir = path.join(HERE, 'site/assets/lang/shell') } = {}) {
+  if (loc === 'en') return {};
+  const both = (l) => ({ ...readStrings(path.join(shellDir, l + '.json')), ...readStrings(path.join(appDir, 'lang', l + '.json')) });
+  const en = both('en'), to = both(loc), by = new Map();
+  for (const [k, v] of Object.entries(en)) {
+    const t = to[k];
+    if (typeof v !== 'string' || typeof t !== 'string' || t === v) continue;
+    if (!by.has(v) || (k.startsWith('ui.') && !by.get(v).ui)) by.set(v, { t, ui: k.startsWith('ui.') });
+  }
+  const body = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '');
+  const out = {};
+  const take = (raw) => { const s = unescapeHtml(raw).trim(); const h = s && by.get(s); if (h) out[s] = h.t; };
+  for (const m of body.matchAll(/>([^<>]+)</g)) take(m[1]);
+  for (const m of body.matchAll(/\s(?:title|aria-label|placeholder)="([^"]+)"/g)) take(m[1]);
+  return out;
+}
+
 /** The pre-rendered page in loc: its language tag filled from the language files and <html lang/dir> set. */
 function fallbackPage(loc = 'en') {
   const html = withDravo(fs.readFileSync(path.join(HERE, 'index.html'), 'utf8'));
   const rtl = ['ar', 'fa', 'he', 'ur', 'ps', 'dv'].includes(loc.split('-')[0]);
   return html.replace(/<html lang="[^"]*"/, `<html lang="${loc}" dir="${rtl ? 'rtl' : 'ltr'}"`)
     .replace(/(<script type="application\/json" id="cc-lang">)([\s\S]*?)(<\/script>)/, (tag, open, data, close) => {
-      try { return open + JSON.stringify(localizedCatalog(JSON.parse(data), loc)).replaceAll('<', '\\u003c') + close; } catch { return tag; }
+      try { return open + JSON.stringify(localizedCatalog(JSON.parse(data), loc)).replaceAll('<', '\\u003c') + close
+        + `<script type="application/json" id="dravo-page-text">${JSON.stringify(pageTexts(html, loc)).replaceAll('<', '\\u003c')}</script>`; } catch { return tag; }
     });
 }
 
@@ -281,14 +321,13 @@ function folderCount(dir) {
 
 /**
  * What Dravo's settings show (GET /api/dravo/status): whether each part is set up, never a key or a key file's content.
- * The AI's model and limits, the BIM engine (up, starts by itself), Realistic's folders and the vendored files.
+ * The AI's model and limits, the studios, Realistic's folders, the vendored files, and the add-on packages' own parts (bim).
  */
 export async function dravoStatus(env = process.env) {
   const cfg = aiConfig(env);
   const keyFrom = env.ANTHROPIC_API_KEY ? 'env' : env.DRAVO_API_KEY_FILE ? (fs.existsSync(env.DRAVO_API_KEY_FILE) ? 'file' : 'file-missing') : 'none';
   return {
     ai: { key: keyFrom !== 'none' && keyFrom !== 'file-missing' && !!readClaudeApiKey(env), keyFrom, model: cfg.model, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs, retries: cfg.retries, fallbacks: cfg.fallbacks, lan: env.DRAVO_AI_ALLOW_LAN === '1' },
-    bim: { set: !!BIM_DIR, url: BIM_URL.origin, up: await bimUp(), autostart: !!BIM_DIR },
     factory: { set: !!STUDIO_SERVERS.factory.dir, missing: studioMissing('factory'), up: await studioUp('factory'), url: studioAt('factory') },
     render: { set: !!STUDIO_SERVERS.render.dir, missing: studioMissing('render'), up: await studioUp('render'), url: studioAt('render') },
     sculpt: { set: !studioMissing('sculpt'), missing: studioMissing('sculpt'), up: await studioUp('sculpt'), url: studioAt('sculpt') },
@@ -297,6 +336,8 @@ export async function dravoStatus(env = process.env) {
       rt: fs.existsSync(path.join(VENDOR, 'dravo-rt', 'three', 'build', 'three.module.js')),
       ui: fs.existsSync(path.join(VENDOR, 'dravo-ui', 'tabler-icons', 'tabler-icons.min.css')),
     },
+    // the add-on packages' own parts (Dravo BIM: bim)
+    ...Object.assign({}, ...(await Promise.all((await serverAddons()).map((a) => a.status?.().catch(() => ({})) ?? {})))),
   };
 }
 
@@ -321,48 +362,6 @@ function readJsonBody(req, limit = 512 * 1024) {
   });
 }
 
-// ---- Dravo BIM: the BIM engine (its code: the 3dgen-ai folder) as a local service behind /api/bim/* (docs/plans/dravo-bim-plan.md) ----
-// The studio binds 127.0.0.1 and refuses requests a page of another site sends, so the browser reaches it through here.
-const BIM_URL = new URL(process.env.DRAVO_BIM_URL || 'http://127.0.0.1:8080');
-const BIM_DIR = process.env.DRAVO_BIM_DIR ? path.resolve(process.env.DRAVO_BIM_DIR) : '';
-let bimChild = null, bimStarting = null;
-
-/** Whether something listens on the studio's port. */
-function bimUp(timeout = 800) {
-  return new Promise((resolve) => {
-    const sock = net.connect({ host: BIM_URL.hostname, port: Number(BIM_URL.port || 80) });
-    const done = (v) => { sock.destroy(); resolve(v); };
-    sock.setTimeout(timeout, () => done(false));
-    sock.once('connect', () => done(true));
-    sock.once('error', () => done(false));
-  });
-}
-
-/** Start the studio (python server/app.py in DRAVO_BIM_DIR) once, when it is not running; resolves when it answers. */
-function ensureBim() {
-  if (bimStarting) return bimStarting;
-  bimStarting = (async () => {
-    if (await bimUp()) return true;
-    if (!BIM_DIR || !fs.existsSync(path.join(BIM_DIR, 'server', 'app.py'))) return false;
-    const py = process.env.DRAVO_BIM_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    bimChild = spawn(py, [path.join('server', 'app.py')], {
-      cwd: BIM_DIR, env: childEnv({ PORT: String(BIM_URL.port || 8080), PYTHONIOENCODING: 'utf-8' }), stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const log = (d) => { for (const line of String(d).split(/\r?\n/)) if (line.trim()) console.log('[bim] ' + line); };
-    bimChild.stdout.on('data', log);
-    bimChild.stderr.on('data', log);
-    bimChild.on('exit', (code) => { console.log('[bim] studio stopped (' + code + ')'); bimChild = null; bimStarting = null; });
-    for (let i = 0; i < 120; i++) {   // the engine is built and started by the studio: up to about a minute
-      if (await bimUp()) return true;
-      if (!bimChild) return false;
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    return false;
-  })();
-  bimStarting.then((ok) => { if (!ok) bimStarting = null; });
-  return bimStarting;
-}
-process.on('exit', () => { try { bimChild?.kill(); } catch {} });
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => process.exit(0));
 
 // ---- Dravo's studios: Dravo Factory (3DGEN-Factory: doors, windows, facades, stairs, furniture, Dravo Kitchen) and
@@ -440,43 +439,6 @@ function ensureStudio(id) {
 }
 process.on('exit', () => { for (const r of Object.values(studioRun)) try { r.child?.kill(); r.server?.close(); } catch {} });
 
-/** The same guard as the AI proxy, for any method: this computer, this page; a POST only as JSON. */
-function bimRefusal(req) {
-  if (req.method === 'POST') return guardRefusal(req, { what: 'BIM', json: true });
-  return guardRefusal(req, { what: 'BIM', origin: 'writes', navigate: true });
-}
-
-// ---- Dravo CAD: the BIM engine's drawing studio page itself, same-origin under /cad/ (an iframe in Dravo) ----
-// Its own absolute requests (/api/…, /vendor/…, /logos/…) are told apart by their Referer (a page under /cad/), so the
-// studio runs unchanged. The HTML gets the Dravo CAD look and name (app/dravo-cad-embed.{css,js}, inlined).
-
-/** The studio path a request is for, or null when it is Dravo's own. */
-export function cadTarget(req, u) {
-  if (u.pathname === '/cad' || u.pathname.startsWith('/cad/')) return u.pathname.slice(4) || '/';
-  const ref = req.headers.referer;
-  if (!ref) return null;
-  try {
-    const r = new URL(ref);
-    // /vendor/ is the studio's only (Dravo's vendor files are under /assets/vendor/): three.js modules importing each other
-    if (r.host === req.headers.host && (r.pathname.startsWith('/cad/') || r.pathname.startsWith('/vendor/'))) return u.pathname;
-  } catch {}
-  return null;
-}
-
-/** Only this computer and this page, for every method (the studio's own uploads are not always JSON). */
-function cadRefusal(req) { return guardRefusal(req, { what: 'Dravo CAD', origin: 'writes', navigate: true }); }
-
-/**
- * The studio URL for a path (and query) under it, or null when it would leave the studio: a protocol-relative "//host/…"
- * or anything else that resolves to another origin is refused, so /cad/ and /api/bim/ can never proxy another site.
- */
-export function studioUrl(rest, search = '', base = BIM_URL) {
-  if (typeof rest !== 'string' || !rest.startsWith('/') || rest.startsWith('//') || rest.includes('\\') || rest.includes('..')) return null;
-  let target;
-  try { target = new URL(rest + search, base); } catch { return null; }
-  return target.origin === base.origin ? target : null;
-}
-
 /** The raw body up to `limit`; past it the rest is read and dropped so the 413 reaches the client (no reset). */
 function readRaw(req, limit = 64 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -491,83 +453,25 @@ function readRaw(req, limit = 64 * 1024 * 1024) {
   });
 }
 
-const cadEmbed = () => {
-  const read = (n) => { try { return fs.readFileSync(path.join(APP_DIR, n), 'utf8'); } catch { return ''; } };
-  return { css: read('dravo-cad-embed.css'), js: read('dravo-cad-embed.js') };
-};
-
-async function proxyCad(req, res, u, rest) {
-  const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(error); };
-  const refused = cadRefusal(req);
-  if (refused) { req.resume(); return fail(403, refused); }
-  if (u.pathname === '/cad') { req.resume(); res.writeHead(302, { Location: '/cad/' + u.search }); return res.end(); }
-  const target = /^\/[\w./@%+-]*$/.test(rest) ? studioUrl(rest, u.search) : null;
-  if (!target) { req.resume(); return fail(400, 'Bad path'); }
-  if (!(await ensureBim())) { req.resume(); return fail(503, 'Dravo CAD: Dravo BIM did not start (set DRAVO_BIM_DIR in .env)'); }
-  let body;
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    try { body = await readRaw(req); } catch (e) { return fail(e.status || 400, e.message); }
-  } else req.resume();
-  try {
-    const headers = {};
-    for (const k of ['content-type', 'accept', 'range']) if (req.headers[k]) headers[k] = req.headers[k];
-    const r = await fetch(target, { method: req.method, headers, body, signal: AbortSignal.timeout(10 * 60 * 1000) });
-    const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-    for (const k of ['content-type', 'content-disposition', 'content-range', 'accept-ranges']) { const v = r.headers.get(k); if (v) head[k] = v; }
-    let buf = Buffer.from(await r.arrayBuffer());
-    if (/text\/html/i.test(head['content-type'] || '') && (rest === '/' || rest === '/index.html')) {
-      const { css, js } = cadEmbed();
-      let html = buf.toString('utf8')
-        .replace(/<title>[^<]*<\/title>/i, '<title>Dravo CAD</title>')
-        .replace(/<head>/i, `<head>\n<script>${js}</script>`)
-        .replace(/<\/head>/i, `<style>${css}</style>\n</head>`);
-      buf = Buffer.from(html, 'utf8');
+// ---- the add-on packages' server parts (addon.json "server": app/dravo/addons/bim/server.mjs, …) ----
+// Each is loaded once from its package; one that is not there is not loaded, and its routes do not exist.
+let serverAddonsP = null;
+export function serverAddons(layer = dravoLayer()) {
+  if (serverAddonsP) return serverAddonsP;
+  serverAddonsP = (async () => {
+    const host = { guardRefusal, childEnv, readJsonBody, readRaw, log: console };
+    const out = [];
+    for (const p of layer.packages || []) {
+      if (!p.server || !/^[\w.-]+\.mjs$/.test(p.server)) continue;
+      try {
+        const m = await import(pathToFileURL(path.join(APP_DIR, p.dir, p.server)).href);
+        out.push(m.serverAddon(host));
+      } catch (e) { console.warn(`serve: the server part of ${p.id || p.dir} was not loaded:`, e.message); }
     }
-    res.writeHead(r.status, { ...head, 'Content-Length': buf.length });
-    res.end(req.method === 'HEAD' ? undefined : buf);
-  } catch (e) {
-    if (!res.headersSent) fail(502, 'Dravo CAD: Dravo BIM did not answer: ' + (e.message || e));
-  }
-}
-
-/** /api/bim/<rest> → <studio>/api/<rest>: the body and the answer passed through as they are (PDF, GLB, IFC, CSV, JSON). */
-async function proxyBim(req, res, u) {
-  const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, error })); };
-  const refused = bimRefusal(req);
-  if (refused) { req.resume(); return fail(403, refused); }
-  const rest = u.pathname.slice('/api/bim/'.length);
-  if (rest === '_status') {
-    req.resume();
-    const up = await bimUp();
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, up, autostart: !!BIM_DIR }));
-  }
-  const target = /^[a-zA-Z0-9_./-]+$/.test(rest) ? studioUrl('/api/' + rest, u.search) : null;
-  if (!target) { req.resume(); return fail(400, 'Bad path'); }
-  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') { req.resume(); return fail(405, 'GET or POST only'); }
-  if (!(await ensureBim())) {
-    req.resume();
-    return fail(503, BIM_DIR ? 'Dravo BIM did not start (see the server log)' : 'Dravo BIM is not running: start it, or set DRAVO_BIM_DIR in .env');
-  }
-  let body;
-  if (req.method === 'POST') {
-    try { body = JSON.stringify(await readJsonBody(req, 64 * 1024 * 1024)); } catch (e) { return fail(e.status || 400, e.message); }
-  } else req.resume();
-  try {
-    const r = await fetch(target, {
-      method: req.method === 'POST' ? 'POST' : 'GET',
-      headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
-      body,
-      signal: AbortSignal.timeout(10 * 60 * 1000),   // a house design and build can take minutes
-    });
-    const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-    for (const k of ['content-type', 'content-disposition']) { const v = r.headers.get(k); if (v) head[k] = v; }
-    const buf = Buffer.from(await r.arrayBuffer());
-    res.writeHead(r.status, { ...head, 'Content-Length': buf.length });
-    res.end(buf);
-  } catch (e) {
-    if (!res.headersSent) fail(502, 'Dravo BIM did not answer: ' + (e.message || e));
-  }
+    process.on('exit', () => { for (const a of out) try { a.stop?.(); } catch {} });
+    return out;
+  })();
+  return serverAddonsP;
 }
 
 export function start(opts = {}) {
@@ -600,15 +504,6 @@ export function start(opts = {}) {
       res.end(JSON.stringify(refused ? { error: refused } : req.method === 'GET' ? await dravoStatus() : { error: 'GET only' }));
       return;
     }
-    const art = /^\/api\/studio\/render\/art\/(opening-hero\.png)$/.exec(u.pathname);
-    if (art) {   // the start page's picture: Dravo Render's own, read from its folder (never copied into Dravo)
-      const dir = STUDIO_SERVERS.render.dir;
-      const file = dir && path.join(dir, 'public', 'ui', art[1]);
-      req.resume();
-      if (!file || !fs.existsSync(file)) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }
-      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=3600' });
-      return fs.createReadStream(file).pipe(res);
-    }
     const studioStart = /^\/api\/(factory|studio\/(factory|render|sculpt))\/start$/.exec(u.pathname);
     if (studioStart) {   // a Dravo studio (Factory, Render): start it (first use), say where it is
       const id = studioStart[2] || 'factory', s = STUDIO_SERVERS[id];
@@ -621,9 +516,7 @@ export function start(opts = {}) {
       if (missing) return send(503, { ok: false, missing });
       return send(200, (await ensureStudio(id)) ? { ok: true, url: studioAt(id) } : { ok: false, error: `${s.name} did not start (see the server log)` });
     }
-    if (u.pathname.startsWith('/api/bim/')) { await proxyBim(req, res, u); return; }
-    const cadRest = cadTarget(req, u);
-    if (cadRest !== null) { await proxyCad(req, res, u, cadRest); return; }
+    for (const a of await serverAddons()) if (await a.route(req, res, u)) return;   // the add-on packages' routes (Dravo BIM's: its server.mjs)
     if (u.pathname === '/api/ai/claude') {
       const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error })); };
       if (req.method !== 'POST') { fail(405, 'POST only'); return; }

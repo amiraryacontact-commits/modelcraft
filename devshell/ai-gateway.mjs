@@ -219,7 +219,12 @@ function cleanBlock(b, role, count) {
       }
       throw new AiError('messages: a document must be a base64 PDF or plain text', { status: 400, code: 'bad_file' });
     }
-    case 'tool_result': if (role === 'user') return b; break;
+    case 'tool_result':   // its text, or its text and pictures (the scene as Dravo AI looks at it)
+      if (role !== 'user') break;
+      return Array.isArray(b.content) ? { ...b, content: b.content.map((c) => {
+        if (c?.type !== 'text' && c?.type !== 'image') throw new AiError('messages: a tool result takes text and images', { status: 400, code: 'bad_messages' });
+        return cleanBlock(c, role, c.type === 'image' ? { files: 0 } : count);
+      }) } : b;
     case 'tool_use': case 'thinking': case 'redacted_thinking': case 'fallback': if (role === 'assistant') return b; break;
     default: break;
   }

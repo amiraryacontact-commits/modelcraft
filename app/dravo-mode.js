@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * dravo-mode.js — the feature 'mode': Dravo works in one of two modes.
- *   - Advanced: every tool and panel, as the app is laid out (the default).
- *   - Minimal: the scene fills the window and Dravo AI sits on the right; nothing else of Dravo's own is on screen. The AI
+ * dravo-mode.js — the feature 'mode': Dravo works in one of three modes.
+ *   - Hybrid: Dravo's one screen (dravo-hybrid.js, the default): one header, one sub-header with the work mode's tools, one
+ *     sidebar, one right panel with tabs for the core and the add-ons, one toolbar.
+ *   - Advanced: every tool and panel, as the base app is laid out.
+ *   - Minimal: the scene fills the window and Dravo AI sits on the left (the scene on the right); nothing else of Dravo's own is on screen. The AI
  *     brings out what a request needs (dravo_ui: the tool rail, the panels and their tabs, the bottom dock, the
  *     measurement box, the view switch, the header, settings, help) and puts it away again. The studios (Factory,
  *     Kitchen, Render, Sculpt, Dravo CAD, Realistik) keep their own panels: those are their work, not Dravo's tools.
@@ -13,7 +15,10 @@
  */
 import { dravo } from './dravo/kernel.js';
 
-export const MODES = ['advanced', 'minimal'];
+export const MODES = ['hybrid', 'advanced', 'minimal'];
+export const DEFAULT_MODE = 'hybrid';
+/** The mode to start in: the one kept, but the first start with the unified screen opens it (once: what is chosen after that stays). */
+export function firstMode(kept, seen) { return seen && MODES.includes(kept) ? kept : DEFAULT_MODE; }
 /** What Dravo AI can bring out in Minimal (and the page parts each one is). */
 export const PARTS = {
   header: 'the top bar: start page, problems, help, settings, language, theme',
@@ -35,16 +40,16 @@ Dravo is in Minimal mode: the user sees only the scene and you; none of Dravo's 
 - When the user wants to see or do something by hand, bring out only that with dravo_ui show, and put it away with dravo_ui hide once it is done or when they say so: "show the materials" → show right with tab style; "I want to draw" → show tools (and app_command switch_tool for the one tool); "let me type the size" → show measure; "show the outliner" → show left. Say in a few words what you opened.
 - A tool picked by hand or by you shows the measurement box by itself while it is in use.
 - The studios (Factory, Kitchen, Render Studio, Sculpt, Dravo CAD, Realistik) keep their own panels in Minimal.
-- dravo_mode switches to Advanced (every tool and panel) when the user asks for it.`;
+- dravo_mode switches to Hybrid (the usual screen) or Advanced (every tool and panel) when the user asks for it.`;
 
 export const MODE_TOOL = {
   name: 'dravo_mode',
-  description: 'Switch Dravo between Advanced (every tool and panel on screen) and Minimal (only the scene and Dravo AI; the AI brings out tools and panels on request). Returns the mode now.',
+  description: 'Switch Dravo\'s screen: hybrid (the usual one: one header, the work mode\'s tools, one right panel with tabs), advanced (every tool and panel of the base app) or minimal (only the scene and Dravo AI; the AI brings out tools and panels on request). Returns the mode now.',
   input_schema: { type: 'object', properties: { mode: { type: 'string', enum: MODES } }, required: ['mode'] },
 };
 export const UI_TOOL = {
   name: 'dravo_ui',
-  description: `Bring out or put away Dravo's own interface (in Minimal mode nothing of it is on screen; in Advanced only the side panels open and close). Parts: ${Object.entries(PARTS).map(([k, v]) => `${k} (${v})`).join('; ')}. tab picks the right panel's tab. open opens a window: settings, help or export (the export menu). Returns what is shown.`,
+  description: `Bring out or put away Dravo's own interface (in Minimal mode nothing of it is on screen; in Hybrid and Advanced only the side panels open and close). Parts: ${Object.entries(PARTS).map(([k, v]) => `${k} (${v})`).join('; ')}. tab picks the right panel's tab. open opens a window: settings, help or export (the export menu). Returns what is shown.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -56,10 +61,17 @@ export const UI_TOOL = {
   },
 };
 
+/** The side panels a mode starts with. */
+const PANELS = { hybrid: { left: false, right: true }, advanced: { left: true, right: true }, minimal: { left: false, right: false } };
+const NARROW = '(max-width: 1279.98px)';   // as dravo-shell.js folds them
+const SAY = { hybrid: 'Hybrid: vahid ekran — bir başlıq, iş rejiminin alətləri, bir sağ panel.', advanced: 'Advanced rejim: bütün alətlər və panellər.', minimal: 'Minimal rejim: səhnə və Dravo AI. Alətləri AI-dan istəyin (Alt+M: geri).' };
+
 function activateMode(api) {
   const root = document.documentElement;
   const shown = new Set();
-  let mode = MODES.includes(api.storage.get('mode', 'advanced')) ? api.storage.get('mode', 'advanced') : 'advanced';
+  const kept = api.storage.get('mode', null), seen = api.storage.get('hybrid', false);
+  let mode = firstMode(kept, seen);
+  api.storage.set('hybrid', true);
   let offPrompt = null;
 
   // ---- the corner chip (Minimal): Dravo, the parts brought out (each with ×), the way back to Advanced ----
@@ -68,7 +80,7 @@ function activateMode(api) {
   chip.setAttribute('role', 'toolbar');
   chip.setAttribute('aria-label', 'Dravo Minimal');
   document.body.appendChild(chip);
-  // the AI panel folded away: a tab on the right edge brings it back
+  // the AI panel folded away: a tab on the left edge brings it back
   const aiTab = document.createElement('button');
   aiTab.type = 'button';
   aiTab.className = 'dv-mode-aitab';
@@ -81,14 +93,14 @@ function activateMode(api) {
   function paintChip() {
     const parts = [...shown].map((p) => `<span class="dv-mode-part">${NAME[p] || p}<button type="button" data-dv-hide="${p}" title="${NAME[p] || p}: bağla" aria-label="${NAME[p] || p}: bağla"><i class="ti ti-x" aria-hidden="true"></i></button></span>`).join('');
     chip.innerHTML = `<span class="dv-mode-mark"></span><b>Dravo</b><span class="dv-mode-tag">Minimal</span>${parts}`
-      + `<button type="button" class="dv-mode-adv" data-dv-mode="advanced" title="Bütün alət və panellər (Alt+M)"><i class="ti ti-layout-dashboard" aria-hidden="true"></i>Advanced</button>`;
+      + `<button type="button" class="dv-mode-adv" data-dv-mode="hybrid" title="Bütün ekran: başlıq, alətlər, panellər (Alt+M)"><i class="ti ti-layout-dashboard" aria-hidden="true"></i>Hybrid</button>`;
     const mark = document.querySelector('header.app-bar svg');   // the header's own mark (the header is hidden in Minimal)
     if (mark) chip.querySelector('.dv-mode-mark').append(mark.cloneNode(true));
   }
   chip.addEventListener('click', (e) => {
     const h = e.target.closest('[data-dv-hide]');
     if (h) { setParts([], [h.dataset.dvHide]); return; }
-    if (e.target.closest('[data-dv-mode]')) setMode('advanced');
+    if (e.target.closest('[data-dv-mode]')) setMode(back);
   });
 
   // ---- the parts ----
@@ -123,7 +135,7 @@ function activateMode(api) {
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));   // the studios and the switch place themselves again
   }
 
-  // ---- the AI panel: on the right, open (Minimal) ----
+  // ---- the AI panel: on the left, open (Minimal) ----
   let drawer = null;
   function paintAi() {
     drawer = drawer || document.querySelector('.sg-ai-drawer');
@@ -142,33 +154,27 @@ function activateMode(api) {
   // ---- the mode ----
   function setMode(want, { quiet = false } = {}) {
     if (!MODES.includes(want)) return mode;
-    const was = mode;
+    const was = mode, turned = was !== want || quiet;
+    if (was !== want) keep[was] = { left: !panelHidden('left'), right: !panelHidden('right'), ai: !!drawer && !drawer.hidden };
+    if (want === 'minimal' && was !== 'minimal') back = was;
     mode = want;
     api.storage.set('mode', mode);
-    if (mode === 'minimal') {
-      if (!offPrompt) offPrompt = api.ai.prompt.add(MODE_PROMPT, 5);
-      // the side panels are put away with the rest (they come back with Advanced as they were)
-      if (was !== 'minimal') {
-        keep = { left: !panelHidden('left'), right: !panelHidden('right'), ai: !!drawer && !drawer.hidden };
-        openPanel('left', false); openPanel('right', false);
-      }
-      api.use('ai-chat')?.open();
-    } else {
-      offPrompt?.(); offPrompt = null;
-      for (const p of shown) if (p === 'left' || p === 'right') openPanel(p, false);
-      shown.clear();
-      if (was === 'minimal' && keep) {
-        openPanel('left', keep.left); openPanel('right', keep.right);
-        if (!keep.ai) window.dispatchEvent(new Event('dravo-close-ai'));   // the AI drawer as it was before Minimal
-        keep = null;
-      }
+    shown.clear();
+    offPrompt?.(); offPrompt = null;
+    // each mode has its own side panels: as they were when it was left, or its own start
+    if (turned) {
+      const p = (mode !== 'minimal' && keep[mode]) || PANELS[mode];
+      if (!(quiet && mode === 'advanced')) { openPanel('left', p.left); openPanel('right', p.right && !matchMedia(NARROW).matches); }
+      if (mode !== 'minimal' && was === 'minimal' && !quiet && !p.ai) window.dispatchEvent(new Event('dravo-close-ai'));
     }
+    if (mode === 'minimal') { offPrompt = api.ai.prompt.add(MODE_PROMPT, 5); api.use('ai-chat')?.open(); }
     paint();
-    if (!quiet && was !== mode) api.notify(mode === 'minimal' ? 'Minimal rejim: səhnə və Dravo AI. Alətləri AI-dan istəyin (Alt+M: Advanced).' : 'Advanced rejim: bütün alətlər və panellər.', { kind: 'info', ms: 4000 });
+    if (!quiet && was !== mode) api.notify(SAY[mode], { kind: 'info', ms: 4000 });
     api.bus.emit('mode.changed', { mode });
     return mode;
   }
-  let keep = null;
+  const keep = {};
+  let back = 'hybrid';   // where Minimal goes back to
   api.onStop(() => { offPrompt?.(); delete root.dataset.dravoMode; delete root.dataset.dvShow; root.classList.remove('dv-ai-open'); });
 
   // a drawing tool in hand shows the measurement box (Minimal)
@@ -187,7 +193,7 @@ function activateMode(api) {
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && t.type !== 'range') return;
     e.preventDefault();
     e.stopPropagation();
-    setMode(mode === 'minimal' ? 'advanced' : 'minimal');
+    setMode(mode === 'minimal' ? back : 'minimal');
   }, true);
 
   // ---- Settings › Dravo: the mode ----
@@ -196,10 +202,11 @@ function activateMode(api) {
     const fs = document.createElement('fieldset');
     fs.className = 'shell-set dv-set dv-mode-set';
     fs.dataset.secGroup = 'dravo';
-    fs.innerHTML = '<legend>İş rejimi</legend><div class="dv-mode-seg" role="group" aria-label="İş rejimi">'
+    fs.innerHTML = '<legend>Ekran rejimi</legend><div class="dv-mode-seg" role="group" aria-label="Ekran rejimi">'
+      + '<button type="button" data-dv-set-mode="hybrid"><i class="ti ti-layout-navbar" aria-hidden="true"></i> Hybrid</button>'
       + '<button type="button" data-dv-set-mode="advanced"><i class="ti ti-layout-dashboard" aria-hidden="true"></i> Advanced</button>'
       + '<button type="button" data-dv-set-mode="minimal"><i class="ti ti-sparkles" aria-hidden="true"></i> Minimal</button></div>'
-      + '<p class="dv-mode-note">Advanced: bütün alətlər və panellər. Minimal: tam ekran səhnə və yalnız Dravo AI; alətləri və panelləri AI istəyinizə görə açıb bağlayır. Qısayol: Alt+M.</p>';
+      + '<p class="dv-mode-note">Hybrid: vahid ekran — bir başlıq, iş rejiminin alətləri, bir sağ panel. Advanced: bütün alətlər və panellər. Minimal: tam ekran səhnə və yalnız Dravo AI; alətləri və panelləri AI istəyinizə görə açıb bağlayır. Qısayol: Alt+M.</p>';
     const first = pane.querySelector('[data-sec-group-label="Dravo"]');
     if (first) { fs.dataset.secGroupLabel = 'Dravo'; delete first.dataset.secGroupLabel; first.before(fs); } else pane.prepend(fs);
     const segPaint = () => { for (const b of fs.querySelectorAll('[data-dv-set-mode]')) { const on = b.dataset.dvSetMode === mode; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); } };
@@ -209,9 +216,27 @@ function activateMode(api) {
     api.onStop(() => { if (first) first.dataset.secGroupLabel = 'Dravo'; fs.remove(); });
   }
 
+  // ---- the status bar: the screen menu (Hybrid / Advanced / Minimal) in place of the keyboard menu (that one stays in Settings) ----
+  const keys = document.getElementById('mc-keys');
+  if (keys) {
+    const sel = document.createElement('select');
+    sel.className = keys.className + ' dv-screen';
+    sel.id = 'dv-screen';
+    sel.title = 'Screen: all the tools, or the scene and Dravo AI only (Alt+M)';
+    sel.setAttribute('aria-label', 'Screen');
+    sel.innerHTML = '<option value="hybrid">Screen: Hybrid</option><option value="advanced">Screen: Advanced</option><option value="minimal">Screen: Minimal</option>';
+    keys.hidden = true;
+    keys.after(sel);
+    const selPaint = () => { sel.value = mode; };
+    sel.addEventListener('change', () => { setMode(sel.value); sel.blur(); });
+    api.onStop(api.bus.on('mode.changed', selPaint));
+    selPaint();
+    api.onStop(() => { sel.remove(); keys.hidden = false; });
+  }
+
   // ---- Dravo AI ----
   api.onStop(api.ai.tools.register({
-    ...MODE_TOOL, group: 'read', label: () => 'İş rejimi',
+    ...MODE_TOOL, group: 'read', label: () => 'Ekran rejimi',
     run: async ({ mode: want } = {}) => (MODES.includes(want) ? { ok: true, mode: setMode(want) } : { ok: false, error: `mode is ${MODES.join(' or ')}` }),
   }));
   api.onStop(api.ai.tools.register({
@@ -225,7 +250,8 @@ function activateMode(api) {
       else for (const side of ['left', 'right']) { if (show.includes(side)) openPanel(side, true); if (hide.includes(side) || hide.includes('all')) openPanel(side, false); }
       if (tab != null) {
         await new Promise((r) => setTimeout(r, 60));
-        document.querySelectorAll('aside.mc-right .sg-panel-tab')[TABS[tab]]?.click();
+        const H = mode === 'hybrid' ? api.use('hybrid') : null;   // there an add-on's panel may stand in the panel's place
+        if (H) H.tab(tab); else document.querySelectorAll('aside.mc-right .sg-panel-tab')[TABS[tab]]?.click();
       }
       if (open === 'settings') document.querySelector('.app-bar [title^="Tənzimləmələr"], .app-bar [aria-label^="Tənzimləmələr"], .app-bar .app-bar-settings')?.click();
       else if (open === 'help') document.querySelector('.app-bar [title^="Kömək"], .app-bar [aria-label^="Kömək"], .app-bar .app-bar-help')?.click();
@@ -235,7 +261,7 @@ function activateMode(api) {
         const ex = [...document.querySelectorAll('.mc-tools [title="Export the model"], .mc-tools [title^="Export"]')][0];
         ex?.click?.();
       }
-      return { ok: true, mode, shown: mode === 'minimal' ? [...shown] : 'all (Advanced)' };
+      return { ok: true, mode, shown: mode === 'minimal' ? [...shown] : `all (${mode})` };
     },
   }));
 

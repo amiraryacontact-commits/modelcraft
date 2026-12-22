@@ -7,6 +7,7 @@
  *   node bin/test-dravo-server.mjs [--verbose]
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -19,19 +20,20 @@ const section = (s) => console.log('\n== ' + s);
 
 const S = await import(pathToFileURL(path.join(REPO, 'devshell/serve.mjs')).href);
 const G = await import(pathToFileURL(path.join(REPO, 'devshell/ai-gateway.mjs')).href);
+const BS = await import(pathToFileURL(path.join(REPO, 'app/dravo/addons/bim/server.mjs')).href);   // Dravo BIM's server part (its package)
 
 const req = (o = {}) => ({ method: o.method || 'GET', headers: { host: 'localhost:8765', ...(o.headers || {}) }, socket: { remoteAddress: o.addr || '127.0.0.1' } });
 const NOENV = {};
 
 section('studio URL: no open proxy');
 const base = new URL('http://127.0.0.1:8080');
-ok(S.studioUrl('/api/state', '', base)?.href === 'http://127.0.0.1:8080/api/state', 'a studio path');
-ok(S.studioUrl('/index.html', '?a=1', base)?.href === 'http://127.0.0.1:8080/index.html?a=1', 'a query is kept');
-ok(S.studioUrl('//evil.example/x', '', base) === null, 'protocol-relative //host is refused');
-ok(S.studioUrl('/\\evil.example/x', '', base) === null, 'a backslash is refused');
-ok(S.studioUrl('/a/../../b', '', base) === null, 'dot-dot is refused');
-ok(S.studioUrl('http://evil.example/', '', base) === null, 'an absolute URL is refused');
-ok(S.studioUrl('', '', base) === null, 'an empty path is refused');
+ok(BS.studioUrl('/api/state', '', base)?.href === 'http://127.0.0.1:8080/api/state', 'a studio path');
+ok(BS.studioUrl('/index.html', '?a=1', base)?.href === 'http://127.0.0.1:8080/index.html?a=1', 'a query is kept');
+ok(BS.studioUrl('//evil.example/x', '', base) === null, 'protocol-relative //host is refused');
+ok(BS.studioUrl('/\\evil.example/x', '', base) === null, 'a backslash is refused');
+ok(BS.studioUrl('/a/../../b', '', base) === null, 'dot-dot is refused');
+ok(BS.studioUrl('http://evil.example/', '', base) === null, 'an absolute URL is refused');
+ok(BS.studioUrl('', '', base) === null, 'an empty path is refused');
 
 section('guard');
 ok(S.guardRefusal(req(), {}, NOENV) === '', 'this computer, a local Host: allowed');
@@ -52,14 +54,14 @@ ok(S.guardRefusal(req({ headers: { 'sec-fetch-site': 'none' } }), { navigate: tr
 section('CAD routing');
 const u = (p) => new URL(p, 'http://x');
 const r = (ref) => ({ headers: { host: 'localhost:8765', ...(ref ? { referer: ref } : {}) } });
-ok(S.cadTarget(r(), u('/cad')) === '/', '/cad');
-ok(S.cadTarget(r(), u('/cad/app.js')) === '/app.js', '/cad/app.js');
-ok(S.cadTarget(r('http://localhost:8765/cad/'), u('/api/state')) === '/api/state', "the studio's own /api");
-ok(S.cadTarget(r('http://localhost:8765/vendor/three/x.js'), u('/vendor/three/y.js')) === '/vendor/three/y.js', 'vendor modules importing each other');
-ok(S.cadTarget(r('http://localhost:8765/'), u('/api/state')) === null, "Dravo's own page");
-ok(S.cadTarget(r('http://evil.example/cad/'), u('/api/state')) === null, 'a Referer from another host');
-ok(S.cadTarget(r(), u('/api/ai/claude')) === null, 'no Referer');
-ok(S.cadTarget(r('not a url'), u('/x')) === null, 'a broken Referer');
+ok(BS.cadTarget(r(), u('/cad')) === '/', '/cad');
+ok(BS.cadTarget(r(), u('/cad/app.js')) === '/app.js', '/cad/app.js');
+ok(BS.cadTarget(r('http://localhost:8765/cad/'), u('/api/state')) === '/api/state', "the studio's own /api");
+ok(BS.cadTarget(r('http://localhost:8765/vendor/three/x.js'), u('/vendor/three/y.js')) === '/vendor/three/y.js', 'vendor modules importing each other');
+ok(BS.cadTarget(r('http://localhost:8765/'), u('/api/state')) === null, "Dravo's own page");
+ok(BS.cadTarget(r('http://evil.example/cad/'), u('/api/state')) === null, 'a Referer from another host');
+ok(BS.cadTarget(r(), u('/api/ai/claude')) === null, 'no Referer');
+ok(BS.cadTarget(r('not a url'), u('/x')) === null, 'a broken Referer');
 
 section('child-process environment');
 const env = S.childEnv({ PORT: '8080' }, { PATH: 'p', SystemRoot: 's', PYTHONPATH: 'q', ANTHROPIC_API_KEY: 'k', DRAVO_API_KEY_FILE: 'f', GEMINI_API_KEY: 'g', GITHUB_TOKEN: 't', DB_PASSWORD: 'x', AWS_SECRET_ACCESS_KEY: 'y', KEYBOARD: 'ok' });
@@ -76,7 +78,21 @@ ok(tags.imports.three === '/assets/dravo-rt/three/build/three.module.js', 'impor
 const page = '<head><!-- dravo:vendor-css --><!-- dravo:css --><script type="importmap">{"imports":{"three":"/old.js","keep":"/k.js"}}</script><!-- dravo:scripts --></head>';
 const out = S.withDravo(page, tags);
 ok(!out.includes('<!-- dravo:'), 'every marker is filled');
-ok(out.includes('dravo-bim-studio.js') && out.includes('dravo-bim.css') && out.includes('tabler-icons'), 'scripts and stylesheets are in');
+ok(out.includes('dravo/addons/bim/studio.js') && out.includes('dravo/addons/bim/bim.css') && out.includes('tabler-icons'), 'scripts and stylesheets are in, the add-on packages\' too');
+{
+  // the add-on packages: a folder with an addon.json comes in after Dravo's own; one that is not there, or outside the app, is left out
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dravo-layer-'));
+  fs.mkdirSync(path.join(tmp, 'dravo/addons/metal'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'dravo/addons/metal/addon.json'), JSON.stringify({ id: 'metal', css: ['metal.css'], scripts: [{ src: 'metal.js' }] }));
+  fs.writeFileSync(path.join(tmp, 'dravo.json'), JSON.stringify({ css: ['a.css'], scripts: [{ src: 'a.js' }], addons: ['dravo/addons/metal', 'dravo/addons/gone', '../outside'] }));
+  const L = S.dravoLayer(tmp);
+  ok(L.scripts.map((x) => x.src).join() === 'a.js,dravo/addons/metal/metal.js' && L.css.join() === 'a.css,dravo/addons/metal/metal.css', 'a package adds its own files, paths in its folder', L.scripts);
+  ok(L.packages.map((p) => p.id).join() === 'metal', 'a missing folder and one outside the app are left out: Dravo starts without them', L.packages);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const bim = JSON.parse(fs.readFileSync(path.join(REPO, 'app/dravo/addons/bim/addon.json'), 'utf8'));
+  for (const x of [...bim.scripts.map((s) => s.src), ...bim.css]) ok(fs.existsSync(path.join(REPO, 'app/dravo/addons/bim', x)), `Dravo BIM's ${x} is in its package`);
+  ok(/foreach \(\$__dravo\['addons'\] \?\? \[\] as \$__a\)/.test(fs.readFileSync(path.join(REPO, 'devshell/render.php'), 'utf8')), 'render.php puts the packages in too');
+}
 const im = JSON.parse(out.match(/<script type="importmap">([^<]*)<\/script>/)[1]).imports;
 ok(im.three === tags.imports.three && im.keep === '/k.js', 'Dravo import entries win, the rest stay', im);
 const idx = fs.readFileSync(path.join(REPO, 'devshell/index.html'), 'utf8');
@@ -107,6 +123,16 @@ ok((await get('/api/ai/claude', { method: 'POST', headers: { 'content-type': 'te
 ok((await get('/api/ai/claude')).status === 405, 'the AI takes POST only');
 const status = await (await get('/api/bim/_status')).json();
 ok(status.ok === true && !('url' in status), "BIM status does not give the studio's address", status);
+{
+  // Dravo BIM's routes are its package's (server.mjs): the dev server names none of them
+  const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
+  ok(!/\/api\/bim\/|proxyBim|proxyCad|BIM_DIR|cad-embed/.test(src) && /for \(const a of await serverAddons\(\)\) if \(await a\.route\(req, res, u\)\) return;/.test(src), 'the routes come from the add-on packages');
+  const st = await S.dravoStatus({});
+  ok(typeof st.bim?.up === 'boolean', "the package's own status part is in Dravo's status", st.bim);
+  const noPkg = { packages: [] };
+  const BSx = BS.serverAddon({ guardRefusal: () => '', childEnv: (x) => x, readJsonBody: async () => ({}), readRaw: async () => Buffer.alloc(0), log: { log() {} } }, {});
+  ok(typeof BSx.route === 'function' && (await BSx.status()).bim.set === false, 'without DRAVO_BIM_DIR it is not set up, and says so', noPkg);
+}
 server.close();
 
 section('AI gateway: config');
@@ -318,7 +344,7 @@ section('Dravo Render: its own server and origin, Dravo\'s look and name, the st
   ok(S.studioMissing('nothing') === 'unknown', 'an unknown studio: refused');
   const src = fs.readFileSync(path.join(REPO, 'devshell/serve.mjs'), 'utf8');
   ok(/render: \{ set: !!STUDIO_SERVERS\.render\.dir/.test(src), 'the status says whether Dravo Render is set up');
-  ok(/\/\^\\\/api\\\/studio\\\/render\\\/art\\\/\(opening-hero\\\.png\)\$\//.test(src), "the start page's picture: one named file only, from the studio's public/ui");
+  ok(!/opening-hero/.test(src), 'no picture route: the start page has no background picture');
   process.env.DRAVO_RENDER_DIR = path.join(REPO, 'no-such-folder');
   const V = await import(pathToFileURL(path.join(REPO, 'devshell/render/vite.dravo.mjs')).href + '?t=1');
   const page = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>3DGEN Render Studio · Architectural Realtime & AI</title>\n<link rel="icon" href="logos/x.png">\n<link rel="preconnect" href="https://fonts.googleapis.com">\n<link href="https://fonts.googleapis.com/css2?family=Inter" rel="stylesheet" />\n</head>\n<body><img class="loader-logo" src="logos/3dgenrenderstudio_Images/a.png"><h1>3DGEN Render Studio</h1></body>\n</html>';

@@ -670,7 +670,8 @@ function init(root) {
   // ---- tools: buttons and pressed state ----
   const setTool = (name, arg) => {
     // 0.7: Model's tools work in the Model workspace (the others bring their own)
-    if (ST.wsId !== 'model' && name !== 'select') { print(t('app.ws.model_tool', { ws: t(getWorkspace(ST.wsId).labelKey) })); return; }
+    // (Dravo: a workspace that can go on afterwards lets the camera tools in: getWorkspace().camera, ws-sculpt.js)
+    if (ST.wsId !== 'model' && name !== 'select' && !(getWorkspace(ST.wsId).camera && ['orbit', 'pan', 'zoom'].includes(name))) { print(t('app.ws.model_tool', { ws: t(getWorkspace(ST.wsId).labelKey) })); return; }
     tools.set(name, arg);
     ST.shell?.tool(name);   // 0.8 EG.23: lessons hear which tool ran
     for (const b of tearAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === name));
@@ -799,6 +800,8 @@ function init(root) {
     get importFile() { return importFile; },
     get t() { return t; },
   });
+  // Dravo (dravo-core.js): the page's own tool and command switches, for the shared core (one set of tools for every add-on)
+  Object.assign(window.modelcraft, { act, setTool, zoomExtents, download, frameSelection, onSelection: (fn) => { selListeners.add(fn); return () => selListeners.delete(fn); } });
   ST.groupBool = mountGroupBool({ model, host, solidsLib, print, t, afterHistory });   // 0.14 MW.514
   setMeshHooks(ST.groupBool.hooks);
   host.meshParts = mountMeshParts({ model, host, print, ask, settle: () => view.settle(), refresh: () => { scheduleInfo(); view.invalidate(); } });   // 0.15: Separate / Combine meshes

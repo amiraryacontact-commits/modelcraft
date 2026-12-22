@@ -202,7 +202,9 @@ export function libMaterial(id, { size = 256, clipping = [], front = false, lamb
   const common = { side: front ? THREE.FrontSide : THREE.DoubleSide, fog, clippingPlanes: clipping, clipShadows: true };
   if (lambert) {
     // the live 3D views: Lambert like the rest of the view, the texture on a white base
-    return new THREE.MeshLambertMaterial({ ...common, color: tx ? 0xffffff : m.color, map: tx ? tx.map : null, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const mat = new THREE.MeshLambertMaterial({ ...common, color: tx ? 0xffffff : m.color, map: tx ? tx.map : null, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    mat.userData.ccMat = id;   // whose look it is: the Realistic mode shows glass as glass
+    return mat;
   }
   if (m.glass > 0) {
     return new THREE.MeshPhysicalMaterial({ ...common, color: m.color, roughness: m.rough, metalness: m.metal, transparent: true, opacity: Math.max(0.08, 1 - m.glass), depthWrite: false, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.4 });

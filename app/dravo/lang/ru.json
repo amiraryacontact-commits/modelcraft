@@ -66,5 +66,19 @@
   "dravo.ai.tool.studio_view": "Вид",
   "dravo.ai.tool.find_objects": "Поиск частей",
   "dravo.ai.tool.select_objects": "Выбор части",
-  "dravo.ai.tool.close_group": "Закрыть группу"
+  "dravo.ai.tool.close_group": "Закрыть группу",
+  "input.cmd.export.bdf": "Экспорт сетки NASTRAN (.bdf)",
+  "dravo.look.title": "Сцена",
+  "dravo.look.pro": "Профессиональная",
+  "dravo.look.classic": "Классическая",
+  "dravo.look.grid": "Сетка на земле",
+  "dravo.look.ai": "Вид сцены",
+  "dravo.look.note": "Профессиональная: плавный фон, свет окружения, контактная тень и исчезающая вдали сетка. Классическая: простой вид. Для слабой видеокарты облегчённый вариант включается сам.",
+  "dravo.ai.tool.viewport_snapshot": "Взгляд на сцену",
+  "dravo.ai.tool.problems_list": "Проблемы",
+  "dravo.ai.tool.help_search": "Справка",
+  "dravo.ai.tool.start_page": "Начальная страница",
+  "dravo.ai.tool.set_snap": "Привязка и столкновения",
+  "dravo.ai.tool.set_language": "Язык",
+  "dravo.ai.ask.language": "Dravo AI хочет сменить язык: страница загрузится заново. Если работа не сохранена, сначала сохраните её."
 }

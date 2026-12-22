@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Dravo Sculpt's panel (app/dravo/addons/sculpt/sculpt.js): one surface, Dravo's type and accent (dravo/ui.css tokens) */
+.dv-sp {
+  position: fixed; top: max(92px, calc(var(--dv-bar-bottom, 84px) + 8px)); right: 12px; width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - max(92px, calc(var(--dv-bar-bottom, 84px) + 8px)) - 112px);
+  z-index: 37; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  background: var(--dvu-surface); color: var(--dvu-text); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg); box-shadow: var(--dvu-shadow);
+  font: 450 var(--dvu-t)/1.35 var(--dvu-font);
+}
+.dv-sp[hidden] { display: none; }
+.dv-sp *, .dv-sp *::before { box-sizing: border-box; }
+.dv-sp button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; margin: 0; padding: 4px 9px; cursor: pointer;
+  border: 1px solid var(--dvu-line); border-radius: var(--dvu-r); background: transparent; color: inherit; font: inherit;
+}
+.dv-sp button:hover { background: var(--dvu-hover); }
+.dv-sp button.is-on { background: var(--dvu-accent-soft); border-color: var(--dvu-ring); color: var(--dvu-accent); }
+.dv-sp button:focus-visible, .dv-sp input:focus-visible, .dv-sp summary:focus-visible { outline: 2px solid var(--dvu-ring); outline-offset: 1px; }
+.dv-sp button.is-primary { background: var(--dvu-accent); border-color: var(--dvu-accent); color: var(--dvu-on-accent); font-weight: 550; }
+.dv-sp button.is-primary:hover { background: var(--sg-accent-hover); }
+.dv-sp button.is-primary > .sg-ico, html[data-space="model"] .dv-sp button.is-primary > .sg-ico { background-image: var(--ico-mw); }
+.dv-sp button.is-icon { width: 28px; min-height: 28px; padding: 0; border-color: transparent; }
+.dv-sp .sg-ico { width: 16px; height: 16px; flex: none; }
+.dv-sp .ti { font-size: 16px; }
+
+.dv-sp-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 12px; border-bottom: 1px solid var(--dvu-line); }
+.dv-sp-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--dvu-t-lg); }
+.dv-sp-sub { flex: 1; color: var(--dvu-muted); font-size: var(--dvu-t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-sp button.dv-sp-x { width: 28px; padding: 0; border-color: transparent; }
+.dv-sp-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.dv-sp-body h4 { margin: 2px 0 -4px; font: 550 var(--dvu-t-sm)/1.2 var(--dvu-font); color: var(--dvu-muted); }
+.dv-sp-body p { margin: 0; }
+.dv-sp-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--dvu-r); background: var(--dvu-hover); }
+.dv-sp-pick { display: flex; gap: 8px; min-width: 0; }
+.dv-sp-pick span { color: var(--dvu-muted); }
+.dv-sp-pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dv-sp-forms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.dv-sp .dv-sp-forms button { flex-direction: column; gap: 4px; min-height: 58px; padding: 7px 3px; font-size: var(--dvu-t-sm); line-height: 1.15; text-align: center; }
+.dv-sp-forms .ti { font-size: 20px; color: var(--dvu-muted); }
+
+.dv-sp-tabs { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+.dv-sp-brushes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dv-sp .dv-sp-brushes button { flex-direction: column; gap: 2px; padding: 5px 4px 6px; }
+.dv-sp-brushes svg { width: 100%; height: 38px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dv-sp-brushes .b { stroke: var(--dvu-muted); stroke-width: 1.4; stroke-dasharray: 3 3; opacity: .6; }
+.dv-sp-brushes .a { stroke: var(--dvu-accent); stroke-width: 2.4; }
+.dv-sp-brushes .k { stroke: var(--dvu-text); stroke-width: 1.5; }
+.dv-sp-more summary { cursor: pointer; color: var(--dvu-muted); font-size: var(--dvu-t-sm); font-weight: 550; padding: 2px 0; }
+.dv-sp-more[open] summary { margin-bottom: 7px; }
+.dv-sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dv-sp-chips button { flex: 1 1 auto; }
+.dv-sp-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dv-sp-colours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.dv-sp .dv-sp-colour { position: relative; min-height: 0; height: 30px; padding: 0; border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-sm); background: var(--c); cursor: pointer; }
+.dv-sp .dv-sp-colour:hover { background: var(--c); filter: brightness(1.05); }
+.dv-sp .dv-sp-colour.is-on { background: var(--c); box-shadow: 0 0 0 2px var(--dvu-surface), 0 0 0 4px var(--dvu-accent); }
+.dv-sp-colour.is-pick { grid-column: span 2; display: flex; align-items: center; justify-content: center; }
+.dv-sp-colour.is-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dv-sp-colour.is-pick .ti { padding: 2px 6px; border-radius: 5px; background: var(--dvu-surface); color: var(--dvu-text); font-size: 14px; pointer-events: none; }
+.dv-sp-colour.is-pick:focus-within { outline: 2px solid var(--dvu-ring); outline-offset: 1px; }
+
+.dv-sp-range { display: flex; flex-direction: column; gap: 4px; }
+.dv-sp-rl { display: flex; justify-content: space-between; }
+.dv-sp-rl output { color: var(--dvu-muted); font-variant-numeric: tabular-nums; }
+.dv-sp-range input { width: 100%; margin: 0; accent-color: var(--dvu-accent); }
+.dv-sp-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.dv-sp-chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.dv-sp-chk input { margin: 0; accent-color: var(--dvu-accent); }
+.dv-sp-body .dv-sp-keys { color: var(--dvu-muted); font-size: 10.5px; line-height: 1.5; }
+.dv-sp-foot { display: flex; flex-direction: column; gap: 8px; padding: 9px 12px 12px; border-top: 1px solid var(--dvu-line); }
+.dv-sp-info { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dv-sp-info b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-sp-info span:not(.sg-ico) { flex: 1; color: var(--dvu-muted); font-size: var(--dvu-t-sm); white-space: nowrap; }
+.dv-sp-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

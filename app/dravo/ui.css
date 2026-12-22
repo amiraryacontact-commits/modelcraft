@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ui.css — the tokens and the controls of dravo/ui.js. The colours are the theme's own (sketchgen-theme.css: light and
+   dark), named once here; sizes, radii and type are one scale for the whole of Dravo. */
+:root {
+  --dvu-bg: var(--sheet); --dvu-surface: var(--sg-surface-solid); --dvu-float: var(--sg-surface);
+  --dvu-text: var(--ink); --dvu-muted: var(--ink-2); --dvu-line: var(--sg-border); --dvu-hover: var(--sg-hover);
+  --dvu-accent: var(--sg-accent); --dvu-accent-soft: var(--sg-accent-soft); --dvu-on-accent: #fff; --dvu-ring: var(--sg-accent-ring);
+  --dvu-shadow: var(--sg-shadow); --dvu-shadow-sm: var(--sg-shadow-sm);
+  --dvu-r-sm: 6px; --dvu-r: 8px; --dvu-r-lg: 12px;
+  --dvu-h: 30px; --dvu-ico: 17px; --dvu-gap: 2px;
+  --dvu-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --dvu-t-sm: 11px; --dvu-t: 12px; --dvu-t-lg: 13px;
+}
+.dvu-bar, .dvu-menu, .dvu-tabs { font: 450 var(--dvu-t)/1.2 var(--dvu-font); color: var(--dvu-text); letter-spacing: -.005em; }
+.dvu-bar {
+  display: flex; align-items: center; gap: var(--dvu-gap); padding: 4px; box-sizing: border-box; pointer-events: auto;
+  background: var(--dvu-float); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg); box-shadow: var(--dvu-shadow-sm);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+.dvu-group { display: contents; }
+.dvu-sep { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--dvu-line); }
+
+.dvu-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--dvu-h); padding: 0 10px; margin: 0;
+  border: 1px solid transparent; border-radius: var(--dvu-r); background: transparent; color: inherit; font: inherit; white-space: nowrap;
+  cursor: pointer; user-select: none; transition: background 120ms ease, border-color 120ms ease;
+}
+.dvu-btn.is-icon { width: var(--dvu-h); padding: 0; }
+.dvu-btn > .sg-ico { width: var(--dvu-ico); height: var(--dvu-ico); }
+.dvu-btn > .ti { font-size: 16px; }
+.dvu-btn > .dvu-chev { font-size: 12px; opacity: .55; margin: 0 -3px 0 -2px; }
+.dvu-btn:hover { background: var(--dvu-hover); }
+.dvu-btn.is-on, .dvu-btn.is-open { background: var(--dvu-accent-soft); }
+.dvu-btn.is-on { border-color: var(--dvu-ring); color: var(--dvu-accent); }
+.dvu-btn:disabled { opacity: .35; cursor: default; background: transparent; }
+.dvu-btn[hidden] { display: none; }
+.dvu-btn:focus-visible, .dvu-item:focus-visible, .dvu-input:focus-visible { outline: 2px solid var(--dvu-ring); outline-offset: 1px; }
+.dvu-btn.is-primary { background: var(--dvu-accent); color: var(--dvu-on-accent); font-weight: 550; }
+.dvu-btn.is-primary:hover { background: var(--sg-accent-hover); }
+.dvu-btn.is-primary > .sg-ico, html[data-space="model"] .dvu-btn.is-primary > .sg-ico { background-image: var(--ico-mw); }
+.dvu-btn.is-field { border-color: var(--dvu-line); color: var(--dvu-muted); background: var(--dvu-bg); }
+.dvu-btn kbd, .dvu-item kbd {
+  font: 450 10.5px/1 var(--dvu-font); color: var(--dvu-muted); padding: 3px 5px; border: 1px solid var(--dvu-line); border-radius: 5px; background: transparent; box-shadow: none;
+}
+
+.dvu-seg { flex: none; display: inline-flex; gap: 1px; padding: 0; }
+.dvu-seg .dvu-btn { padding: 0 9px; }
+
+.dvu-tabs {
+  display: flex; align-items: center; gap: 2px; padding: 4px; box-sizing: border-box; pointer-events: auto;
+  background: var(--dvu-surface); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg) var(--dvu-r-lg) 0 0;
+}
+.dvu-tabs .dvu-btn { flex: 1 1 auto; padding: 0 6px; height: 28px; gap: 5px; min-width: 28px; }
+.dvu-tabs .dvu-btn > .sg-ico { width: 15px; height: 15px; }
+.dvu-tabs.is-tight .dvu-btn:not(.is-on) > .dvu-label { display: none; }
+
+.dvu-menu {
+  position: fixed; z-index: var(--dv-z-modal, 80); min-width: 210px; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  display: flex; flex-direction: column; box-sizing: border-box; padding: 5px;
+  background: var(--dvu-surface); border: 1px solid var(--dvu-line); border-radius: 10px; box-shadow: var(--dvu-shadow);
+}
+.dvu-menu-list { overflow-y: auto; min-height: 0; scrollbar-width: thin; display: flex; flex-direction: column; gap: 1px; }
+.dvu-menu-head { padding: 7px 8px 4px; font-size: var(--dvu-t-sm); font-weight: 550; color: var(--dvu-muted); }
+.dvu-menu-head[hidden], .dvu-menu-sep[hidden], .dvu-item[hidden] { display: none; }
+.dvu-menu-sep { flex: none; height: 1px; margin: 4px 2px; border: 0; background: var(--dvu-line); opacity: 1; }
+.dvu-menu-own { padding: 3px 8px 5px; }
+.dvu-item {
+  flex: none; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: var(--dvu-r-sm);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.dvu-item > .dvu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dvu-item > .sg-ico { width: 16px; height: 16px; }
+.dvu-item > .ti { width: 16px; font-size: 15px; text-align: center; color: var(--dvu-muted); }
+.dvu-noico { flex: none; width: 16px; }
+.dvu-item > .dvu-tick { color: var(--dvu-accent); }
+.dvu-item:hover, .dvu-item:focus { background: var(--dvu-hover); }
+.dvu-item.is-on { color: var(--dvu-accent); }
+.dvu-item:disabled { opacity: .4; cursor: default; background: transparent; }
+.dvu-input {
+  height: 32px; margin: 0 0 5px; padding: 0 10px; border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-sm); background: var(--dvu-bg); color: inherit; font: inherit;
+}

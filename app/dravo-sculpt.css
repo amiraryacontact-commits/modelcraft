@@ -26,16 +26,21 @@ html[data-theme="light"] .dv-sc-loader { color: #1f1d1b; }
 }
 .dv-sc-bar img { width: 20px; }
 .dv-sc-bar b { font-weight: 700; } .dv-sc-bar b span { color: #DF7F5F; }
-.dv-sc-bar em { font-style: normal; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .12); }
+.dv-sc-bar em { font-style: normal; font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .12); }
 .dv-sc-bar small { color: #9a9aa1; font-variant-numeric: tabular-nums; }
 .dv-sc-bar .dv-sc-sep { width: 1px; height: 20px; background: rgba(255, 255, 255, .12); margin: 0 2px; }
 .dv-sc-bar button { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; font-size: 15px; }
 .dv-sc-bar button:hover { background: rgba(255, 255, 255, .08); }
 .dv-sc-bar button:focus-visible { outline: 2px solid #DF7F5F; outline-offset: 1px; }
+.dv-sc-bar button.is-on { background: rgba(223, 127, 95, .18); color: #DF7F5F; }
+.dv-sc-bar .dv-sc-send { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; background: #DF7F5F; color: #fff; font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: .02em; }
+.dv-sc-bar .dv-sc-send:hover { background: #e48d70; }
 html[data-theme="light"] .dv-sc-bar { background: rgba(255, 255, 255, .94); color: #1f1d1b; border-color: rgba(0, 0, 0, .09); box-shadow: 0 8px 22px rgba(0, 0, 0, .1); }
 html[data-theme="light"] .dv-sc-bar em, html[data-theme="light"] .dv-sc-bar .dv-sc-sep { border-color: rgba(0, 0, 0, .12); background-color: rgba(0, 0, 0, .12); }
 html[data-theme="light"] .dv-sc-bar em { background: none; }
 html[data-theme="light"] .dv-sc-bar button:hover { background: rgba(0, 0, 0, .06); }
+html[data-theme="light"] .dv-sc-bar button.is-on { background: rgba(223, 127, 95, .16); color: #c4613f; }
+html[data-theme="light"] .dv-sc-bar .dv-sc-send, html[data-theme="light"] .dv-sc-bar .dv-sc-send:hover { color: #fff; }
 
 /* ---- Dravo's panel ---- */
 .dv-sc-panel {
@@ -130,3 +135,10 @@ html[data-theme="light"] .dv-sc-panel { --acc: #D97757; --bg: rgba(255, 255, 255
 .dv-sc-back { border: 0; background: var(--acc); color: #fff !important; }
 .dv-sc-back:disabled { opacity: .45; cursor: default; }
 .dv-sc-credit { margin: 8px 0 0; text-align: center; color: var(--mu); font-size: 10.5px; opacity: .8; }
+
+/* a narrow frame (Dravo's Minimal, with Dravo AI beside it): the bar keeps its buttons, left of the panel */
+@media (max-width: 1060px) {
+  .dv-sc-bar b, .dv-sc-bar em, .dv-sc-bar small { display: none; }
+  .dv-sc-bar { gap: 2px; max-width: calc(100vw - 336px); }
+  .dv-sc-bar button { width: 28px; }
+}

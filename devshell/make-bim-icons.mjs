@@ -1,5 +1,6 @@
-// The BIM studio icons (dravo-bim-studio.js) in the Dravo two-tone pack: an accent part and an ink part, four variants.
-// node devshell/make-bim-icons.mjs  → sketchup-inspired-svg-icon-pack/icons/{orange-black,orange-white,monochrome-black,monochrome-white}/bim-*.svg
+// Dravo's own icons in the two-tone pack (the BIM studio's bim-*, and those the unified screen needs): an accent part and an ink part, four variants.
+// {A} in a part is the variant's accent colour (a lightly filled face).
+// node devshell/make-bim-icons.mjs  → sketchup-inspired-svg-icon-pack/icons/{orange-black,orange-white,monochrome-black,monochrome-white}/*.svg
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,12 +35,26 @@ const ICONS = {
   'bim-view-sketch': ['<path d="M5 19l2-6 9-9 4 4-9 9z"/>', '<path d="M14 6l4 4M4 21h16"/>'],
   'bim-view-model': ['<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/>', '<path d="M12 12l8-4.5M12 12L4 7.5M12 12v9"/>'],
   'bim-view-cad': ['<path d="M4 4h16v16H4z"/>', '<path d="M4 10h6v10M10 4v6M14 4v8h6M16 16h.1"/>'],
+  // the unified screen (app/dravo/icons.js names them by meaning)
+  puzzle: ['<path d="M4 7h3a1 1 0 0 0 1-1V5a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0-1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-1a2 2 0 0 0-4 0v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a2 2 0 0 0 0-4H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/>', '<path d="M9.5 13h4"/>'],
+  trash: ['<path d="M4 7h16M9 7V4h6v3"/>', '<path d="M6 7l1 13h10l1-13M10 11v5M14 11v5"/>'],
+  help: ['<circle cx="12" cy="12" r="9"/>', '<path d="M9.5 9.6a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.1.9-1.1 1.7M12 16.8h.01"/>'],
+  search: ['<path d="M15.2 15.2L20 20"/>', '<circle cx="10.5" cy="10.5" r="6.5"/>'],
+  screen: ['<path d="M8 20h8M12 16v4"/>', '<rect x="3" y="4" width="18" height="12" rx="1.5"/>'],
+  fullscreen: ['<path d="M4 9V4h5M20 15v5h-5"/>', '<path d="M15 4h5v5M9 20H4v-5"/>'],
+  report: ['<path d="M9 12h6M9 16h4"/>', '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>'],
+  warehouse: ['<path d="M7 20v-8h10v8M7 16h10"/>', '<path d="M3 20V9l9-5 9 5v11"/>'],
+  'previous-view': ['<path d="M11 13H3M6 10l-3 3 3 3"/>', '<path d="M5 7h3l1.5-2.5h5L16 7h4v12H5v-1"/><path d="M14 10.2a3 3 0 1 1 0 5.6"/>'],
+  'view-top': ['<path d="M12 3l8 4.5-8 4.5-8-4.5z" fill="{A}" fill-opacity=".3"/>', '<path d="M4 7.5v9l8 4.5 8-4.5v-9M12 12v9"/>'],
+  'view-front': ['<path d="M4 7.5l8 4.5v9l-8-4.5z" fill="{A}" fill-opacity=".3"/>', '<path d="M4 7.5L12 3l8 4.5v9L12 21M12 12l8-4.5"/>'],
+  'view-right': ['<path d="M20 7.5L12 12v9l8-4.5z" fill="{A}" fill-opacity=".3"/>', '<path d="M20 7.5L12 3 4 7.5v9l8 4.5M12 12L4 7.5"/>'],
+  'view-iso': ['<path d="M12 12l5-2.8M12 12L7 9.2M12 12v5.6"/>', '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/>'],
   'bim-view-render': ['<circle cx="12" cy="12" r="4"/>', '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
 };
 
 const svg = (a, ink, accent, base) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
   <g stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-    <g stroke="${accent}">${a}</g><g stroke="${base}">${ink}</g>
+    <g stroke="${accent}">${a.replaceAll('{A}', accent)}</g><g stroke="${base}">${ink}</g>
   </g>
 </svg>
 `;

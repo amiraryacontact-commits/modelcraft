@@ -41,7 +41,8 @@ export const linearToHex = (rgb) => '#' + rgb.slice(0, 3).map((c) => Math.round(
 const cleanName = (s, d) => String(s || d || 'Import').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 120) || d || 'Import';
 const MAX_DEPTH = 64;
 
-export function importGltfScene(model, scene, name) {
+/** opts.paints: { material name: paint } — a material that takes one of the app's own paints ('mat:glass-clear') instead of its colour. */
+export function importGltfScene(model, scene, name, { paints = null } = {}) {
   const report = {
     meshes: 0, faces: 0, vertices: 0, triangles: 0, components: 0, groups: 0, lights: 0, cameras: 0, textures: 0,
     skins: scene.skins.length, animations: scene.animations.length, morphs: 0, instances: 0, materials: [], skipped: {},
@@ -69,6 +70,7 @@ export function importGltfScene(model, scene, name) {
     const img = tx && tx.image !== null ? imageId(tx.image, white ? null : hex) : null;
     report.materials.push({ ...summary(m), openpbr: gltfToOpenPBR(m) });   // RN.2's parameters, for `materials` to store
     if (m.baseColorTex && img === null) skip(t('gltf.note.texture_colour'));
+    if (paints?.[m.name]) return paints[m.name];
     return img ? imagePaint(img, [1, 0, 0, 0], [0, 1, 0, 0], white ? null : hex) : hex;
   });
 
