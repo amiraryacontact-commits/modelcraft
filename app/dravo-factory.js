@@ -321,6 +321,8 @@ function activateFactory(api) {
   /** Which addon a studio tool belongs to (studio_to_model: either of the factory's two). */
   const toolAddon = (name) => (/^kitchen_/.test(name) ? 'kitchen' : /^factory_/.test(name) ? 'factory' : /^render_/.test(name) ? 'renderstudio'
     : /^sculpt_/.test(name) ? 'sculpt' : name === 'studio_to_model' ? ['factory', 'kitchen'] : null);
+  /** A studio beside its own package: what the Addon menu and the open view call it. */
+  const SEPARATE = { sculpt: { title: 'Sculpt Studio (Mesh Editor)', label: 'Mesh Editor' }, renderstudio: { title: 'Render Studio (ayrı dünya)', label: 'Render Studio' } };
   const guard = async (fn) => { const r = await fn(); if (r?.ok === false) throw new Error(r.error || 'alınmadı'); return r ?? { ok: true }; };
   const addonCommands = (id) => {
     const openCmd = { id: 'open', label: 'Aç', icon: STUDIOS[id].ico, title: `${STUDIOS[id].name}-i aç`, run: () => api.views.set(id) };
@@ -339,10 +341,11 @@ function activateFactory(api) {
   };
 
   // ---- the views: Factory and Kitchen in the switch (when the studio is set up on this server) ----
-  /** Is Dravo Sculpt's package here (its feature 'sculpt', app/dravo/addons/sculpt)? Known once the page's scripts have run. */
-  async function sculptPackage() {
+  /** Which studios have a package of their own here (features 'sculpt' and 'render', app/dravo/addons)? Known once the page's scripts have run. */
+  async function ownPackages() {
     if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
-    return (await dravo.settled()).some((f) => f.id === 'sculpt' && f.state !== 'failed');
+    const here = new Set((await dravo.settled()).filter((f) => f.state !== 'failed').map((f) => f.id));
+    return { sculpt: here.has('sculpt'), renderstudio: here.has('render') };
   }
   const offs = [];
   api.onStop(() => offs.splice(0).forEach((f) => f()));
@@ -350,24 +353,24 @@ function activateFactory(api) {
     let s = null;
     try { s = await (await fetch('/api/dravo/status', { cache: 'no-store' })).json(); } catch {}
     for (const server of Object.keys(SERVERS)) st.set[server] = !!s?.[server]?.set;
-    const own = await sculptPackage();
+    const own = await ownPackages();
     for (const [id, v] of Object.entries(STUDIOS)) {
       if (!st.set[v.server]) continue;
-      // with Dravo Sculpt's package (addons/sculpt) sculpting is in the model's own scene: the Mesh Editor stays a command of
-      // the Addon menu, off the view switch (no icon), without tools or a menu item of its own
-      const extra = id === 'sculpt' && own, addon = extra ? 'sculptstudio' : id;
-      offs.push(api.addon({ id: addon, title: extra ? 'Sculpt Studio (Mesh Editor)' : v.name, icon: v.ico, ...ADDON[id], ...(extra ? { workModes: [] } : {}), commands: addonCommands(id) }));
+      // with Dravo Sculpt's or Dravo Render's package (addons/sculpt, addons/render) that work is in the model's own scene: the
+      // separate studio stays a command of the Addon menu, off the view switch (no icon), without tools or a menu item of its own
+      const extra = own[id] ? SEPARATE[id] : null, addon = extra && id === 'sculpt' ? 'sculptstudio' : id;
+      offs.push(api.addon({ id: addon, title: extra?.title || v.name, icon: v.ico, ...ADDON[id], ...(extra ? { workModes: [] } : {}), commands: addonCommands(id) }));
       if (id === 'factory' || id === 'kitchen') offs.push(dravo.report.register({ id: id + '-production', title: `İstehsal siyahısı (${v.name})`, addon: id, icon: 'ti-list-check',
         build: async () => productionReport(v.name, await call(id, 'get_production', {}, { ms: 60000 })) }));
       // its view in the shared switch (dravo-viewbar.js)
-      offs.push(api.views.register({ id, label: v.label, icon: v.ico, title: v.title, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close(), addon, ...(extra ? { icon: null, label: 'Mesh Editor' } : {}) }));
+      offs.push(api.views.register({ id, label: v.label, icon: v.ico, title: v.title, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close(), addon, ...(extra ? { icon: null, label: extra.label } : {}) }));
     }
-    st.sculptTools = st.set.sculpt && !own;
+    st.sculptTools = st.set.sculpt && !own.sculpt;
     if (st.sculptTools) {
       offs.push(api.ai.prompt.add(SCULPT_PROMPT, 42, { addon: 'sculpt' }));
       for (const def of SCULPT_TOOLS) offs.push(api.ai.tools.register({ ...def, addon: toolAddon(def.name), run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
     }
-    if (st.set.render) {
+    if (st.set.render && !own.renderstudio) {
       offs.push(api.ai.prompt.add(RENDER_PROMPT, 41, { addon: 'renderstudio' }));
       for (const def of RENDER_TOOLS) offs.push(api.ai.tools.register({ ...def, addon: toolAddon(def.name), run: async (input = {}) => { try { return await runTool(def.name, input || {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } } }));
     }

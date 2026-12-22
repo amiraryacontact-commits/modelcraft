@@ -1,0 +1,157 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* panels.css — one design for every side panel of Dravo: the core's (.mc-panel), the add-ons' (.dv-panel) and Dravo AI, in every
+   screen mode. One ground (--sheet), a hairline between the parts, one type scale, one kind of button, field, switch and tab.
+   The add-ons' own style sheets give their contents a place; how a control looks is said here (dravo/ui.css has the tokens). */
+:root { --dvp-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E"); --dvp-pad: 16px; --dvp-row: 32px; --dvp-r: 8px; }
+
+/* one thin scroll bar, without arrows */
+.mc-panel.mc-panel, .dv-panel *, .sg-ai-messages { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 20%, transparent) transparent; }
+
+/* ---- a section: its name, what folds it, and its contents ---- */
+.mc-panel .mc-sec.mc-sec { padding: 0 var(--dvp-pad) !important; border-bottom: 1px solid var(--sg-border) !important; }
+.mc-panel .mc-sec.mc-sec:last-child { border-bottom: 0 !important; }
+.mc-panel .mc-sec > :last-child:not(.mc-h, .mc-sec-head) { margin-bottom: 16px !important; }
+.mc-panel .mc-sec > .mc-h.mc-h, .mc-panel .mc-sec > .mc-sec-head.mc-sec-head { min-height: 44px; margin: 0 !important; padding: 0 !important; gap: 6px !important; }
+.mc-panel .mc-h.mc-h { font: 600 12.5px/1.3 var(--font) !important; letter-spacing: -.005em; text-transform: none; color: var(--ink) !important; }
+.mc-panel .mc-sbox { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--sg-border); }
+.mc-panel .mc-sbox > .mc-h.mc-h { margin: 0 0 8px !important; }
+.mc-panel [data-af]::after { font-size: 11px; opacity: .45; }
+.mc-panel [data-af]:hover::after { opacity: .9; }
+/* the lock that keeps a section open: there when the pointer is, and while it is shut */
+.mc-panel .af-lock.af-lock { border-color: transparent !important; background: transparent !important; color: var(--ink-2) !important; padding: 4px !important; opacity: 0; }
+.mc-panel [data-af]:hover .af-lock, .mc-panel .af-lock:focus-visible, .mc-panel .af-lock[aria-pressed="true"] { opacity: 1; }
+.mc-panel .af-lock[aria-pressed="true"] { color: var(--sg-accent) !important; }
+@media (hover: none) { .mc-panel .af-lock.af-lock { opacity: .6; } }
+
+/* ---- names and values; notes ---- */
+.mc-panel .mc-props.mc-props { grid-template-columns: fit-content(46%) minmax(0, 1fr); gap: 8px 14px !important; font-size: 12px !important; line-height: 1.4; }
+.mc-panel .mc-props .v { text-align: right; font-weight: 500; color: var(--ink); }
+.mc-panel .mc-note.mc-note { margin: 10px 0 0; font-size: 11.5px !important; font-weight: 400 !important; line-height: 1.5; }
+.mc-panel :is(.mc-tree, .mc-list, .mc-check, label) { font-size: 12px; font-weight: 400; }
+
+/* ---- buttons ---- */
+.mc-panel :is(.mc-btnrow, .mc-actions, .mc-grid-actions) { display: flex; flex-wrap: wrap; gap: 6px; }
+.mc-panel :is(.mc-btnrow, .mc-actions):not(:empty) { margin-top: 10px; }
+.mc-panel :is(.mc-btnrow, .mc-actions) > button { flex: 1 1 auto; min-height: 30px; justify-content: center; }
+
+/* ---- a tick is a switch, its name first ---- */
+.mc-panel .mc-check:has(> input[type="checkbox"]) { min-height: 30px; gap: 10px; justify-content: space-between; }
+.mc-panel .mc-check > input[type="checkbox"], .dv-sp-chk > input[type="checkbox"], .sg-bim-check > input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; order: 2; flex: none; position: relative; box-sizing: border-box; width: 30px !important; height: 18px !important; min-width: 0; margin: 0; padding: 0 !important; cursor: pointer;
+  border: 0 !important; border-radius: 9px !important; background: color-mix(in srgb, var(--ink) 20%, transparent) !important; transition: background 140ms ease;
+}
+.mc-panel .mc-check > input[type="checkbox"]::before, .dv-sp-chk > input[type="checkbox"]::before, .sg-bim-check > input[type="checkbox"]::before {
+  content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform 140ms ease;
+}
+:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:checked { background: var(--sg-accent) !important; }
+:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:checked::before { transform: translateX(12px); }
+:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:focus-visible { outline: 2px solid var(--sg-accent-ring); outline-offset: 2px; }
+:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+.sg-bim-check { justify-content: space-between; min-height: 28px; }
+
+/* ---- a slider ---- */
+:is(.mc-panel, .dv-panel, .sg-rt-hud) input[type="range"] { appearance: none; -webkit-appearance: none; height: 18px !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; cursor: pointer; }
+:is(.mc-panel, .dv-panel, .sg-rt-hud) input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+:is(.mc-panel, .dv-panel, .sg-rt-hud) input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+:is(.mc-panel, .dv-panel, .sg-rt-hud) input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; border: 3px solid var(--sheet); background: var(--sg-accent); box-shadow: 0 0 0 1px var(--sg-accent); }
+:is(.mc-panel, .dv-panel, .sg-rt-hud) input[type="range"]::-moz-range-thumb { width: 8px; height: 8px; border-radius: 50%; border: 3px solid var(--sheet); background: var(--sg-accent); box-shadow: 0 0 0 1px var(--sg-accent); }
+:is(.mc-panel, .dv-panel, .sg-rt-hud) input[type="range"]:focus-visible { outline: 2px solid var(--sg-accent-ring); outline-offset: 2px; border-radius: 4px !important; }
+
+/* ---- the tree ---- */
+.mc-panel .mc-tree.mc-tree li { border-top: 0; }
+.mc-panel .mc-tree ul { margin-left: 13px; padding-left: 7px; border-left: 1px solid var(--sg-border); }
+.mc-panel .mc-node-row { border-radius: 7px; }
+.mc-panel .mc-node-row:hover { background: var(--sg-hover); }
+.mc-panel .mc-node.mc-node { min-height: 28px; font-size: 12px !important; background: transparent; }
+.mc-panel .mc-node.mc-node:not(.is-sel) :is(.ti, .bi) { color: var(--ink-2) !important; }
+.mc-panel .mc-tree .mc-eye { opacity: 0; }
+.mc-panel .mc-node-row:hover .mc-eye, .mc-panel .mc-tree .mc-eye:is(:focus-visible, [aria-pressed="false"]) { opacity: .8; }
+@media (hover: none) { .mc-panel .mc-tree .mc-eye { opacity: .6; } }
+
+/* ---- tabs inside a panel: one track, the open one raised ---- */
+.sg-panel-tabs.sg-panel-tabs, .sg-bim-tabs.sg-bim-tabs, .sg-bim-seg.sg-bim-seg, .dv-mt-kinds.dv-mt-kinds { gap: 2px; padding: 3px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--ink) 6%, var(--sheet)); }
+.sg-panel-tabs.sg-panel-tabs { margin: 10px var(--dvp-pad); top: 10px; }
+.sg-bim-tabs.sg-bim-tabs { margin: 12px var(--dvp-pad) 4px; }
+.sg-panel-tab.sg-panel-tab, .sg-bim-tabs.sg-bim-tabs button, .sg-bim-seg.sg-bim-seg button { height: 26px; padding: 0 6px !important; border: 0 !important; border-radius: 7px !important; font: 450 12px/1 var(--font) !important; color: var(--ink-2) !important; opacity: 1; }
+:is(.sg-panel-tab.sg-panel-tab.is-active, .sg-bim-tabs.sg-bim-tabs button.is-on, .sg-bim-seg.sg-bim-seg button.is-on, .dv-mt-kinds.dv-mt-kinds button.is-on) { background: var(--sg-raised) !important; color: var(--ink) !important; font-weight: 550 !important; box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+.dv-mt-kinds.dv-mt-kinds button.is-on .ti { color: var(--sg-accent); }
+
+/* ---- the add-ons' panels: one head, one margin, one field ---- */
+.dv-panel.dv-panel { font: 450 12px/1.4 var(--font); background: var(--sheet); color: var(--ink); }
+.dv-panel > :is(.sg-bim-head, .dv-mt-head, .dv-sp-head, .dv-rn-head) { flex: none; box-sizing: border-box; height: 44px; padding: 0 8px 0 var(--dvp-pad); gap: 8px; border-bottom: 1px solid var(--sg-border); }
+.dv-panel :is(.sg-bim-title, .dv-mt-title, .dv-sp-title, .dv-rn-title) { font: 600 13px/1.2 var(--font); letter-spacing: -.005em; gap: 8px; }
+.dv-panel :is(.sg-bim-title, .dv-mt-title) .ti { color: var(--ink); font-size: 16px; }
+.dv-panel .sg-bim-sub { padding: 0; background: none; color: var(--ink-2); font: 450 11.5px/1 var(--font); }
+.dv-panel :is(.dv-mt-badge, .dv-sp-sub, .dv-rn-sub) { font-size: 11.5px; color: var(--ink-2); opacity: 1; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x), .dvh-phead .dvu-btn { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 7px; font-size: 16px; color: var(--ink-2); background: transparent; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x), .sg-ai-drawer .sg-fm-close[data-ai-close] { font-size: 0; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x) > *, .sg-ai-drawer .sg-fm-close[data-ai-close] > * { display: none; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x)::before, .sg-ai-drawer .sg-fm-close[data-ai-close]::before { content: ''; width: 16px; height: 16px; background: currentColor; mask: var(--dvp-x) center / contain no-repeat; -webkit-mask: var(--dvp-x) center / contain no-repeat; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x):hover { background: var(--sg-hover); color: var(--ink); }
+.dv-panel :is(.sg-bim-body, .dv-mt-body, .dv-sp-body, .dv-rn-body) { padding: var(--dvp-pad); gap: 16px; scrollbar-width: thin; }
+.dv-panel .sg-bim-body { gap: 10px; }
+.dv-panel :is(.dv-mt-foot, .dv-sp-foot, .dv-rn-foot) { padding: 12px var(--dvp-pad); }
+.dv-panel :is(.dv-rn-part h4, .dv-sp-body h4), .dv-panel :is(.dv-rn-more, .dv-sp-more, .dv-mt-prof) > summary { font: 600 12.5px/1.3 var(--font); letter-spacing: -.005em; color: var(--ink); }
+/* a part of a panel begins under a hairline that reaches both sides */
+.dv-rn-body > :is(.dv-rn-part, .dv-rn-more) + :is(.dv-rn-part, .dv-rn-more) { margin: 0 calc(-1 * var(--dvp-pad)); padding: 16px var(--dvp-pad) 0; border-top: 1px solid var(--sg-border); }
+.dv-panel :is(.dv-rn-tiles, .dv-rn-grid, .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes) { gap: 6px; }
+/* a choice: quiet until it is the one */
+.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button { border-color: transparent; background: var(--sg-field); }
+.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button.is-on { border-color: var(--sg-accent); background: var(--sg-accent-soft); color: var(--sg-accent); }
+.dv-panel.dv-panel :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"]), select) { height: 32px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--dvp-r); background-color: var(--sg-field); color: var(--ink); font: 450 12px/1 var(--font); }
+.dv-panel.dv-panel :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"]), select):focus { outline: none; border-color: var(--sg-accent); box-shadow: 0 0 0 3px var(--sg-accent-soft); }
+html[data-space="model"] .dv-panel select option { background: #212121; color: #ecebe9; }
+.dv-panel :is(.dv-mt-f > span, .sg-bim-grid label) { font-size: 11.5px; color: var(--ink-2); opacity: 1; }
+.dv-panel.dv-panel :is(.sg-bim-btn, .dv-mt-acts button) { height: 32px; padding: 0 12px; border-radius: var(--dvp-r); font: 500 12px/1 var(--font); }
+.dv-panel .sg-bim-btn:not(.is-main):hover { border-color: var(--sg-border); background: var(--sg-hover); color: var(--ink); }
+.dv-panel.dv-panel .dv-mt-foot .dv-mt-acts button { padding: 0 10px; white-space: nowrap; }
+.dv-panel .sg-bim-row > .sg-bim-btn { flex: 1 1 auto; justify-content: center; }
+.dv-panel .dv-mt-sum { border-radius: 10px; background: var(--sg-field); }
+.dv-panel :is(.sg-bim-hint, .dv-mt-caveat) { font-size: 11.5px; line-height: 1.5; color: var(--ink-2); opacity: 1; }
+
+/* ---- Dravo AI ---- */
+.sg-ai-drawer .sg-ai-head { flex: none; box-sizing: border-box; height: 44px; padding: 0 8px 0 var(--dvp-pad); }
+.sg-ai-drawer .sg-ai-head-title { font: 600 13px/1.2 var(--font); gap: 8px; }
+.sg-ai-drawer .sg-ai-model-tag { padding: 0; background: none; color: var(--ink-2); font-size: 11.5px; }
+.sg-ai-drawer .sg-ai-messages { padding: var(--dvp-pad); gap: 12px; }
+.sg-ai-drawer .sg-ai-msg { max-width: 92%; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.5; }
+.sg-ai-drawer .sg-ai-msg.is-bot { max-width: 100%; padding: 0; border: 0; background: none; }
+.sg-ai-drawer .sg-ai-msg.is-user { border-bottom-right-radius: 4px; background: var(--sg-field); color: var(--ink); }
+.sg-ai-drawer .sg-ai-chips { gap: 6px; padding: 10px var(--dvp-pad); border-top: 0; }
+.sg-ai-drawer .sg-ai-chips button { height: 28px; padding: 0 11px; font-size: 11.5px; background: transparent; }
+.sg-ai-drawer .sg-ai-form { gap: 6px; padding: 12px var(--dvp-pad) var(--dvp-pad); }
+.sg-ai-drawer .sg-ai-form :is(input, button) { height: 34px; }
+.sg-ai-drawer .sg-ai-form input { min-width: 0; font-size: 12.5px; border-color: transparent; background: var(--sg-field); }
+
+/* ---- the status line: text, and what is on marked by a dot ---- */
+.mc-status .mc-tip.mc-tip { font-weight: 400 !important; color: var(--ink-2) !important; }
+.mc-status .mc-vcb-label.mc-vcb-label { font-size: 11px !important; font-weight: 400 !important; text-transform: none; letter-spacing: 0; }
+.mc-status .mc-vcb-input.mc-vcb-input { border-color: transparent !important; background: var(--sg-field) !important; }
+.mc-status .mc-vcb-input.mc-vcb-input:focus { border-color: var(--sg-accent) !important; }
+.mc-status select.mc-select.mc-select { border-color: transparent !important; background-color: transparent !important; }
+.mc-status select.mc-select.mc-select:hover { background-color: var(--sg-hover) !important; }
+.mc-status .mc-toggle.mc-toggle:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px !important; border: 0 !important; border-radius: 6px !important; background: transparent !important; color: var(--ink-2) !important; font: 450 11px/1 var(--font) !important; }
+.mc-status .mc-toggle.mc-toggle:hover { background: var(--sg-hover) !important; }
+.mc-status .mc-toggle.mc-toggle::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 25%, transparent); }
+.mc-status .mc-toggle.mc-toggle[aria-pressed="true"] { color: var(--ink) !important; }
+.mc-status .mc-toggle.mc-toggle[aria-pressed="true"]::before { background: var(--sg-accent); }
+@media (prefers-reduced-motion: reduce) { .mc-panel .mc-check > input, .mc-panel .mc-check > input::before { transition: none; } }
+
+/* ---- what stands in the scene: the selection filter ---- */
+.mc-stage .sf.sf button { border-color: transparent !important; background: transparent !important; box-shadow: none !important; }
+
+/* ---- a list to choose from: one small chevron everywhere (over site.css's own triangle) ---- */
+body.app-shell.app-shell.app-shell select:not([multiple], [size]):not([hidden]), body.app-shell.app-shell.app-shell select:not([multiple], [size]):not([hidden]):open {
+  appearance: none; -webkit-appearance: none; padding-inline-end: 22px !important; background-position: right 7px center !important; background-size: 10px 10px !important; background-repeat: no-repeat !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23888682' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3.7 5 6.6 8 3.7'/%3E%3C/svg%3E") !important;
+}
+.mc-status select.mc-select.mc-select { height: 22px; min-height: 0; padding-block: 0 !important; font-size: 11px !important; color: var(--ink-2) !important; }
+/* Advanced's panels are narrower: the same tabs, closer together */
+html:not([data-dravo-mode="hybrid"]) .sg-panel-tabs.sg-panel-tabs { margin: 8px 6px; top: 6px; gap: 0; padding: 2px; }
+html:not([data-dravo-mode="hybrid"]) .sg-panel-tab.sg-panel-tab { padding: 0 3px !important; gap: 3px; font-size: 10.5px !important; }
+html:not([data-dravo-mode="hybrid"]) .mc-panel { --dvp-pad: 12px; }
+.mc-panel .mc-inline > label { flex: none; }
+.mc-panel .mc-inline > input { flex: 1 1 0; min-width: 0; width: 100%; color: var(--ink) !important; text-overflow: ellipsis; }
+.mc-panel :is(input, select, button):disabled { opacity: .5; }
+.mc-panel input::placeholder, .dv-panel input::placeholder { color: var(--ink-2); opacity: 1; }

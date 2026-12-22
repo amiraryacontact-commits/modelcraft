@@ -131,9 +131,8 @@
 /* Dravo Factory / Dravo Kitchen over the work area (dravo-factory.js), as Dravo CAD */
 .dv-ext {
   position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 35;
-  display: flex; flex-direction: column; background: #F6F6F5; border-top: 1px solid var(--sg-border);
+  display: flex; flex-direction: column; background: var(--sheet); border-top: 1px solid var(--sg-border);
 }
-html[data-space="model"] .dv-ext { background: #191919; }
 .dv-ext[hidden] { display: none !important; }
 .dv-ext-head { flex: none; height: 50px; position: relative; }
 /* what goes back to the model, at the band's right (the view switch is in its middle) */

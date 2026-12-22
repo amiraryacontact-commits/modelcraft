@@ -144,9 +144,10 @@ export function segmented(label, options, on) {
   return s;
 }
 
-/** A tab strip: tabs [{ id, label, icon }]; only the open tab shows its name when they are many. */
-export function tabs(label, on) {
-  const t = el('div', 'dvu-tabs');
+/** A tab strip: tabs [{ id, label, icon }]; only the open tab shows its name when they are many. tall: a column of icons at a panel's side. */
+export function tabs(label, on, { tall = false } = {}) {
+  const t = el('div', `dvu-tabs${tall ? ' is-tall' : ''}`);
+  if (tall) t.setAttribute('aria-orientation', 'vertical');
   t.setAttribute('role', 'tablist');
   t.setAttribute('aria-label', label);
   t.paint = (list, cur) => {
@@ -158,12 +159,12 @@ export function tabs(label, on) {
     for (const b of t.children) { const v = b.dataset.tab === cur; b.classList.toggle('is-on', v); b.setAttribute('aria-selected', String(v)); b.tabIndex = v || !cur ? 0 : -1; }
   };
   t.addEventListener('keydown', (e) => {
-    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    const d = (tall ? { ArrowDown: 1, ArrowUp: -1 } : { ArrowRight: 1, ArrowLeft: -1 })[e.key];
     if (!d) return;
     e.preventDefault();
     const all = [...t.children], i = all.indexOf(document.activeElement);
     const b = all[(i + d + all.length) % all.length];
-    b?.focus(); b?.click();
+    b?.focus(); if (!tall) b?.click();   // a standing strip's button also closes its panel: Enter opens it
   });
   return t;
 }

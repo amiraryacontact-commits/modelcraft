@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Dravo Look: how the 3D scene looks, in every screen mode. "Professional" adds, over the core's own view and without changing
- * the model or its materials: a soft graded background, light from an environment with a neutral tone curve, a contact shadow on
- * the ground, ambient occlusion in the corners, and an endless grid whose major and minor lines fade away. "Classic" is the
+ * the model or its materials: light from an environment with a neutral tone curve, a contact shadow on the ground, ambient
+ * occlusion in the corners, quiet axes, and an endless grid whose lines fade away. The background is the theme's own ground
+ * (--sheet), one flat colour with the bars and the panels: the scene is the page, not a picture in it. "Classic" is the
  * core's view as it was. Everything hangs on the view's draw hooks (view3d.js addDrawHook), so turning it off leaves nothing.
  *
  * The Realistic view, a matched photo and the hidden-line style have their own look: this one steps aside for them.
@@ -24,30 +25,12 @@ export function lookLight({ shadows = false, dark = false, sunUp = true } = {}) 
     ? { hemi: 0.35, sun: sunUp ? 2.4 : 0, env: sunUp ? 0.5 : 0.35, exposure: 1 }
     : { hemi: 0.5, sun: 1.5, env: dark ? 0.5 : 0.55, exposure: 1 };
 }
-/** The background's stops, top to bottom, and how dark its corners get. */
-export function lookSky(dark) {
-  return dark
-    ? { stops: [[0, '#1b1d21'], [0.52, '#2b2e34'], [1, '#17181b']], corner: 0.34 }
-    : { stops: [[0, '#dfe5ec'], [0.55, '#f8f9fa'], [1, '#e8e8e6']], corner: 0.07 };
+/** What is drawn on the ground, by theme: how strong the grid and the axes are, and the contact shadow. */
+export function lookGround(dark) {
+  return dark ? { grid: 0.13, axis: 0.6, back: 0.22, contact: 0.8 } : { grid: 0.16, axis: 0.5, back: 0.2, contact: 0.4 };
 }
 
-/** The background as a picture: a gradient, a vignette, and a little noise so the steps between its shades do not show. */
-function skyTexture(dark) {
-  const c = document.createElement('canvas'), W = c.width = 640, H = c.height = 640, g = c.getContext('2d');
-  const s = lookSky(dark), l = g.createLinearGradient(0, 0, 0, H);
-  for (const [at, col] of s.stops) l.addColorStop(at, col);
-  g.fillStyle = l; g.fillRect(0, 0, W, H);
-  const v = g.createRadialGradient(W / 2, H / 2, W * 0.32, W / 2, H / 2, W * 0.74);
-  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(0,0,0,${s.corner})`);
-  g.fillStyle = v; g.fillRect(0, 0, W, H);
-  const px = g.getImageData(0, 0, W, H), d = px.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 2.4; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
-  g.putImageData(px, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
-  return t;
-}
-
+// ---- the pictures and passes (three.js) ----
 const GRID_VERT = `varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const GRID_FRAG = `varying vec3 vP; uniform vec3 uInk; uniform vec2 uAt; uniform float uReach; uniform float uAlpha; uniform float uCell;
 float lines(vec2 p, float cell, vec2 dv, float w) { vec2 a = abs(fract(p / cell - 0.5) - 0.5) * cell / max(dv, vec2(1e-9)); return 1.0 - min(min(a.x, a.y) / w, 1.0); }
@@ -146,7 +129,7 @@ function createContact(view, passes) {
       if (!ok) { stamp = ''; return; }
       const now = [view.sceneStamp?.() ?? view.model.version, bb.min.join(), bb.max.join()].join('|');
       const w = bb.max[0] - bb.min[0], d = bb.max[1] - bb.min[1], h = bb.max[2] - bb.min[2], pad = Math.max(w, d, h) * 0.18, size = Math.max(w, d) + 2 * pad;
-      plane.material.opacity = (dark ? 0.75 : 0.42) * (st.shadows ? 0.7 : 1);
+      plane.material.opacity = lookGround(dark).contact * (st.shadows ? 0.7 : 1);
       if (now === stamp) return;
       stamp = now;
       const cx = (bb.min[0] + bb.max[0]) / 2, cy = (bb.min[1] + bb.max[1]) / 2;
@@ -179,8 +162,8 @@ function createGrid(view, passes) {
     update(on, dark) {
       mesh.visible = on;
       if (!on) return;
-      const c = view.cam, t = c.target || [0, 0, 0], R = view.radius || 20, reach = Math.max((c.distance || R) * 3.2, R * 0.6);
-      m.uniforms.uInk.value.set(dark ? '#aab2bd' : '#5b6672'); m.uniforms.uAlpha.value = dark ? 0.2 : 0.3;
+      const c = view.cam, t = c.target || [0, 0, 0], R = view.radius || 20, reach = Math.max((c.distance || R) * 2.2, R * 0.6);
+      m.uniforms.uInk.value.set(view.c.ink); m.uniforms.uAlpha.value = lookGround(dark).grid;
       m.uniforms.uAt.value.set(t[0], t[1]); m.uniforms.uReach.value = reach;
       mesh.position.set(t[0], t[1], -1e-4 * Math.max(1, R * 0.05)); mesh.scale.set(reach * 2, reach * 2, 1);
     },
@@ -231,7 +214,7 @@ globalThis.dravo?.feature({
     if (!LOOKS.includes(kept.look)) kept.look = 'pro';
     let gpu = '';
     try { const gl = r.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* the name stays unknown */ }
-    let light = isWeakGpu(gpu), worn = false, sky = null, skyDark = null, env = null, broken = false;
+    let light = isWeakGpu(gpu), worn = false, env = null, broken = false;
     const passes = createPasses(r), contact = createContact(view, passes), grid = createGrid(view, passes), ao = createAo(view, passes);
     view.scene.add(contact.plane, grid.mesh);
 
@@ -243,6 +226,10 @@ globalThis.dravo?.feature({
       if (!env) { const p = new THREE.PMREMGenerator(r); env = p.fromScene(new RoomEnvironment(), 0.04).texture; p.dispose(); }
       return env;
     }
+    /** The drawing axes, as strong as the ground lets them (1: as the core draws them). */
+    function axes(front, back) {
+      for (const o of view.extras.children) if (o.isLine && o.material.userData.axis) o.material.opacity = o.material.userData.axis * (o.material.isLineDashedMaterial ? back : front);
+    }
     const hide = () => { contact.plane.visible = grid.mesh.visible = false; };
     /** The core's view as it was. The Realistic view's own light is left alone: it is only stepped aside for. */
     function release() {
@@ -253,22 +240,20 @@ globalThis.dravo?.feature({
       if (elsewhere()) return;
       view.scene.environment = null; view.scene.environmentIntensity = 1;
       r.toneMapping = THREE.NoToneMapping; r.toneMappingExposure = 1;
-      if (view.scene.background === sky) view.applyTheme();
+      axes(1, 1);
       view.hemi.color.setHex(0xffffff); view.hemi.groundColor.setHex(0x8a8f96); view.sunLight.color.setHex(0xffffff);
       view.updateLights();
       ao.free();
     }
     function wear() {
-      const d = dark(), st = view.style, plain = st.mode === 'hidden', s = view.scene;
-      if (!sky || skyDark !== d) { const old = sky; sky = skyTexture(d); skyDark = d; if (s.background === old && old) s.background = sky; old?.dispose(); }
-      // a matched photo is a background of its own; hidden-line faces are drawn in the flat sheet colour
-      if (plain) { if (s.background === sky) view.applyTheme(); } else if (!s.background || s.background.isColor) s.background = sky;
+      const d = dark(), st = view.style, g = lookGround(d), plain = st.mode === 'hidden', s = view.scene;
       const l = lookLight({ shadows: st.shadows, dark: d, sunUp: view.sunInfo?.up !== false });
       s.environment = envMap(); s.environmentIntensity = l.env; s.environmentRotation.set(Math.PI / 2, 0, 0);
       r.toneMapping = plain ? THREE.NoToneMapping : THREE.NeutralToneMapping; r.toneMappingExposure = l.exposure;   // flat faces stay the sheet's colour
       view.hemi.intensity = l.hemi; view.sunLight.intensity = l.sun;
       view.hemi.color.setHex(0xffffff); view.hemi.groundColor.setHex(0x8a8f96); view.sunLight.color.setHex(0xffffff);
       worn = true;
+      axes(g.axis / 0.8, g.back / 0.6);
       const u = view.ui();
       contact.update(d);
       grid.update(kept.grid && !u.present && !u.floorGrid, d);
@@ -279,7 +264,7 @@ globalThis.dravo?.feature({
     const guard = (f) => (...a) => { if (!on()) { if (worn || grid.mesh.visible) release(); return; } try { f(...a); } catch (e) { broken = true; release(); console.warn('Dravo Look:', e); } };
     api.onStop(view.addDrawHook({
       built: guard(wear),
-      drawn: guard((cam) => { tris = r.info.render.triangles; if (aoOn() && view.bb) ao.draw(cam, skyDark); }),
+      drawn: guard((cam) => { tris = r.info.render.triangles; if (aoOn() && view.bb) ao.draw(cam, dark()); }),
       after: guard(() => {   // frames drawn one after another (a turning camera) that come too slowly: the light version for this session
         const now = performance.now(), dt = now - last; last = now;
         if (light || document.hidden || dt > 250) { slow = 0; return; }
@@ -310,7 +295,7 @@ globalThis.dravo?.feature({
       const NAMES = { pro: L('pro', {}, 'Professional'), classic: L('classic', {}, 'Classic') };
       for (const k of LOOKS) { const b = document.createElement('button'); b.type = 'button'; b.dataset.dvLook = k; b.textContent = NAMES[k]; seg.append(b); }
       const lab = document.createElement('label'), box = document.createElement('input'); lab.className = 'dv-look-grid'; box.type = 'checkbox'; lab.append(box, ' ' + L('grid', {}, 'Ground grid'));
-      const note = document.createElement('p'); note.className = 'dv-mode-note'; note.textContent = L('note', {}, 'Professional: graded background, environment light, contact shadow and a fading grid. Classic: the plain view.');
+      const note = document.createElement('p'); note.className = 'dv-mode-note'; note.textContent = L('note', {}, 'Professional: environment light, contact shadow and a fading grid, on the ground of the theme. Classic: the plain view.');
       fs.append(legend, seg, lab, note);
       const after = pane.querySelector('.dv-mode-set'); if (after) after.after(fs); else pane.prepend(fs);
       const paint = () => { for (const b of seg.children) { const y = b.dataset.dvLook === kept.look; b.classList.toggle('is-on', y); b.setAttribute('aria-pressed', String(y)); } box.checked = kept.grid; box.disabled = kept.look !== 'pro'; };
@@ -322,11 +307,11 @@ globalThis.dravo?.feature({
 
     api.ai.tools.register({
       name: 'scene_look', label: L('ai', {}, 'Scene look'), group: 'view', safety: 'edit',
-      description: 'How the 3D scene looks on screen: look "pro" (graded background, environment light, contact shadow, ambient occlusion) or "classic" (the plain view), and the fading ground grid on or off. Never changes the model.',
+      description: 'How the 3D scene looks on screen: look "pro" (environment light, contact shadow, ambient occlusion) or "classic" (the plain view), and the fading ground grid on or off. Never changes the model.',
       input_schema: { type: 'object', properties: { look: { type: 'string', enum: LOOKS }, grid: { type: 'boolean' } } },
       run: (i) => ({ ok: true, ...set(i || {}) }),
     });
-    api.onStop(() => { kept.look = 'classic'; release(); view.scene.remove(contact.plane, grid.mesh); sky?.dispose(); env?.dispose(); ao.free(); passes.dispose(); view.invalidate(); });
+    api.onStop(() => { kept.look = 'classic'; release(); view.scene.remove(contact.plane, grid.mesh); env?.dispose(); ao.free(); passes.dispose(); view.invalidate(); });
     api.provide({ set, state, LOOKS });
   },
 });

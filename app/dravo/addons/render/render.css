@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Dravo Render's panel (app/dravo/addons/render/render.js): one surface, Dravo's type and accent (dravo/ui.css tokens) */
+.dv-rn {
+  position: fixed; top: max(92px, calc(var(--dv-bar-bottom, 84px) + 8px)); right: 12px; width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - max(92px, calc(var(--dv-bar-bottom, 84px) + 8px)) - 112px);
+  z-index: 37; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  background: var(--dvu-surface); color: var(--dvu-text); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg); box-shadow: var(--dvu-shadow);
+  font: 450 var(--dvu-t)/1.35 var(--dvu-font);
+}
+.dv-rn[hidden] { display: none; }
+.dv-rn *, .dv-rn *::before { box-sizing: border-box; }
+.dv-rn button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 4px 7px; cursor: pointer;
+  border: 1px solid var(--dvu-line); border-radius: var(--dvu-r); background: transparent; color: inherit; font: inherit;
+}
+.dv-rn button:hover { background: var(--dvu-hover); }
+.dv-rn button:disabled { opacity: .45; cursor: default; }
+.dv-rn button.is-on { background: var(--dvu-accent-soft); border-color: var(--dvu-ring); color: var(--dvu-accent); }
+.dv-rn button:focus-visible, .dv-rn input:focus-visible, .dv-rn select:focus-visible, .dv-rn summary:focus-visible { outline: 2px solid var(--dvu-ring); outline-offset: 1px; }
+.dv-rn button.is-primary { background: var(--dvu-accent); border-color: var(--dvu-accent); color: var(--dvu-on-accent); font-weight: 550; }
+.dv-rn button.is-primary:hover { background: var(--sg-accent-hover); }
+.dv-rn .sg-ico { width: 16px; height: 16px; flex: none; }
+.dv-rn .ti { font-size: 16px; }
+.dv-rn-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 12px; border-bottom: 1px solid var(--dvu-line); }
+.dv-rn-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--dvu-t-lg); }
+.dv-rn-sub { flex: 1; color: var(--dvu-muted); font-size: var(--dvu-t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-rn button.dv-rn-x { width: 28px; padding: 0; border-color: transparent; }
+.dv-rn-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+.dv-rn-part { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; }
+.dv-rn-part h4 { margin: 0; font: 550 var(--dvu-t-sm)/1.2 var(--dvu-font); color: var(--dvu-muted); }
+.dv-rn-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.dv-rn .dv-rn-tiles button { flex-direction: column; gap: 4px; min-height: 56px; padding: 7px 2px; font-size: var(--dvu-t-sm); line-height: 1.15; }
+.dv-rn-tiles .ti { font-size: 20px; }
+.dv-rn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dv-rn-grid.is-one { grid-template-columns: 1fr; }
+.dv-rn-grid.is-two { grid-template-columns: 1fr 1fr; }
+.dv-rn-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.dv-rn .dv-rn-chips button { flex: 1 1 auto; padding: 4px 3px; font-size: var(--dvu-t-sm); font-variant-numeric: tabular-nums; }
+.dv-rn-range { display: flex; flex-direction: column; gap: 4px; }
+.dv-rn-rl { display: flex; justify-content: space-between; }
+.dv-rn-rl output { color: var(--dvu-muted); font-variant-numeric: tabular-nums; }
+.dv-rn-range input { width: 100%; margin: 0; accent-color: var(--dvu-accent); }
+.dv-rn-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dv-rn select { min-height: 30px; max-width: 60%; padding: 3px 8px; border: 1px solid var(--dvu-line); border-radius: var(--dvu-r); background: var(--dvu-surface); color: inherit; font: inherit; }
+.dv-rn-more summary { cursor: pointer; color: var(--dvu-muted); font-size: var(--dvu-t-sm); font-weight: 550; padding: 2px 0; }
+.dv-rn-more[open] summary { margin-bottom: 8px; }
+.dv-rn-more > :not(summary) + :not(summary) { margin-top: 8px; }
+.dv-rn-foot { display: flex; flex-direction: column; gap: 8px; padding: 9px 12px 12px; border-top: 1px solid var(--dvu-line); }
+.dv-rn-acts { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
+.dv-rn-job { display: flex; justify-content: space-between; gap: 8px; }
+.dv-rn-left { color: var(--dvu-muted); font-size: var(--dvu-t-sm); font-variant-numeric: tabular-nums; }
+.dv-rn-bar { height: 4px; border-radius: 2px; background: var(--dvu-hover); overflow: hidden; }
+.dv-rn-bar i { display: block; height: 100%; width: 0; background: var(--dvu-accent); transition: width .2s linear; }
+/* the picture's frame over the view */
+.dv-rn-frame { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; }
+.dv-rn-frame[hidden] { display: none; }
+.dv-rn-frame i { flex: none; box-shadow: 0 0 0 4000px rgba(12, 14, 18, .34); outline: 1px solid rgba(255, 255, 255, .5); }
+/* the panel has the sky and the ground: Realistik's own bar keeps its status, the tracing switch and the materials */
+.dv-render-on .sg-rt-hud [data-rt-skies], .dv-render-on .sg-rt-hud select[data-rt-ground] { display: none; }
+@media (prefers-reduced-motion: reduce) { .dv-rn-bar i { transition: none; } }

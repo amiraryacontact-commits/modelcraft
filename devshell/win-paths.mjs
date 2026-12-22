@@ -12,8 +12,8 @@ const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 const fix = (specifier) => (WIN_ABS.test(specifier) ? pathToFileURL(specifier).href : specifier);
 
 if (typeof module.registerHooks === 'function') {
-  // Node 22.15+ / 23.5+: in-thread, synchronous, also covers require()
-  module.registerHooks({ resolve: (specifier, context, next) => next(fix(specifier), context) });
+  // Node 22.15+ / 23.5+: in-thread, synchronous; it also sees require(), which takes a path as it is and no URL
+  module.registerHooks({ resolve: (specifier, context, next) => next(context.conditions?.includes('require') ? specifier : fix(specifier), context) });
 } else {
   // Node 20.19+: the off-thread hook; this same file is the hook module (data: URL keeps it self-contained)
   const src = `const W=${WIN_ABS};import{pathToFileURL as p}from'node:url';` +

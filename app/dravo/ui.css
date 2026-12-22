@@ -30,8 +30,8 @@
 .dvu-btn > .ti { font-size: 16px; }
 .dvu-btn > .dvu-chev { font-size: 12px; opacity: .55; margin: 0 -3px 0 -2px; }
 .dvu-btn:hover { background: var(--dvu-hover); }
-.dvu-btn.is-on, .dvu-btn.is-open { background: var(--dvu-accent-soft); }
-.dvu-btn.is-on { border-color: var(--dvu-ring); color: var(--dvu-accent); }
+.dvu-btn.is-open { background: var(--dvu-hover); }
+.dvu-btn.is-on { background: var(--dvu-accent-soft); color: var(--dvu-accent); }
 .dvu-btn:disabled { opacity: .35; cursor: default; background: transparent; }
 .dvu-btn[hidden] { display: none; }
 .dvu-btn:focus-visible, .dvu-item:focus-visible, .dvu-input:focus-visible { outline: 2px solid var(--dvu-ring); outline-offset: 1px; }
@@ -48,11 +48,14 @@
 
 .dvu-tabs {
   display: flex; align-items: center; gap: 2px; padding: 4px; box-sizing: border-box; pointer-events: auto;
-  background: var(--dvu-surface); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg) var(--dvu-r-lg) 0 0;
+  background: var(--dvu-surface); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg);
 }
-.dvu-tabs .dvu-btn { flex: 1 1 auto; padding: 0 6px; height: 28px; gap: 5px; min-width: 28px; }
-.dvu-tabs .dvu-btn > .sg-ico { width: 15px; height: 15px; }
-.dvu-tabs.is-tight .dvu-btn:not(.is-on) > .dvu-label { display: none; }
+/* standing: a column of icons, each with its name in its tooltip */
+.dvu-tabs.is-tall { flex-direction: column; padding: 5px; box-shadow: var(--dvu-shadow-sm); }
+.dvu-tabs:not(.is-tall) .dvu-btn { flex: 1 1 auto; padding: 0 6px; height: 28px; gap: 5px; min-width: 28px; }
+.dvu-tabs:not(.is-tall) .dvu-btn > .sg-ico { width: 15px; height: 15px; }
+.dvu-tabs.is-tight .dvu-btn:not(.is-on) > .dvu-label, .dvu-tabs.is-tall .dvu-label { display: none; }
+.dvu-tabs.is-tall .dvu-btn { width: var(--dvu-h); padding: 0; }
 
 .dvu-menu {
   position: fixed; z-index: var(--dv-z-modal, 80); min-width: 210px; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px);

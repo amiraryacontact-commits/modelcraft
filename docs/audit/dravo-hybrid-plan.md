@@ -301,6 +301,12 @@ Hər addon-un manifest-i hansı ortaq hissələri işlətdiyini deyir. Addon men
 ### H2: Hibrid ekran rejimi
 **Vəziyyət (2026-12-22): quruldu, tətbiqin ilk ekranıdır.** `app/dravo-hybrid.js` + `.css`. Hamı bir dəfə Hybrid-ə keçirilir, sonra seçilən rejim saxlanır; Advanced və Minimal seçilə bilir (Ekran menyusu, Alt+M, başlanğıc səhifəsi, AI).
 
+**Ekranın dizaynı (2026-12-22, istifadəçinin sifarişi ilə yenidən qurulub):**
+- **Bir fon:** `--sheet` (açıq #F6F6F5, tünd #191919) səhnənin, header-in, panellərin, menyuların və studiyaların eyni rəngidir. Hissələri yalnız nazik xətt ayırır. Səhnənin öz qradiyenti yoxdur (`dravo-look.js`); tor və oxlar zəifdir.
+- **Simmetriya:** header və footer kənara bitişikdir, axtarış ortadadır. Sol zolaq (alətlər) və sağ zolaq (panellər) şaquli mərkəzdə bir-birinin güzgüsüdür. Sol və sağ panel eyni endədir (`--dvh-w`). Alt başlıq və alət zolağı səhnənin orta xəttindədir.
+- **Panellər:** hamısının dizaynı bir fayldadır: `app/dravo/panels.css` (bölmə, sahə, düymə, açar, sürgü, ağac, tab). Addon-un öz CSS-i yalnız yerləşdirməni deyir.
+- **İkonlar:** bir rəngdədir; vurğu rəngi yalnız aktiv olanı göstərir.
+
 - **Rejim:** `dravo-mode.js`-ə üçüncü rejim `hybrid` əlavə olunur. Footer-dəki Ekran menyusu, Alt+M (Advanced → Hibrid → Minimal) və `dravo_mode` aləti üç seçimli olur.
 - **Görünüş:** yuxarıdakı quruluş CSS ilə qurulur və slotlara bağlanır. Gizlətmə yalnız CSS ilədir, Advanced dəyişmir.
 - **Studiyalar:** Hibrid-də studiyalar səhnə sahəsində açılır, öz panelləri sağ panel yerinə düşür.
@@ -354,12 +360,15 @@ Hər addon-un manifest-i hansı ortaq hissələri işlətdiyini deyir. Addon men
 - **Düzəliş:** `set_theme` xətası.
 
 ### H8: Bir səhnə: studiyalar ortaq səhnəyə köçür
-**Vəziyyət (2026-12-22): 1-ci addım (Sculpt) hazırdır.** Render Studio, Factory və Kitchen hələ öz səhnələrindədir (iframe).
+**Vəziyyət (2026-12-22): Sculpt və Render hazırdır.** Factory və Kitchen hələ öz səhnələrindədir (iframe).
 
 - **Dravo Sculpt** artıq ayrı paketdir (`app/dravo/addons/sculpt/`) və modelin öz obyektləri üzərində, Dravo səhnəsində işləyir: göndərmə və qaytarma yoxdur. Fırçalar nüvənin mühərrikidir (`mesh/sculpt.js`, `mesh/paint.js`); paketin öz mühərriki (`engine.js`) 8 hazır forma düzəldir, obyekti yonmaq üçün xırda üçbucaqlara bölür (kənarlar iti qalır) və Dravo AI-ın vuruşlarını çəkir.
 - **Dravo AI:** 8 alət (`sculpt_state`, `sculpt_base_mesh`, `sculpt_stroke`, `sculpt_paint`, `sculpt_detail`, `sculpt_start`, `sculpt_brush`, `sculpt_finish`), koordinatlar modelin metrlərindədir.
 - **Köhnə Mesh Editor studiyası** paket olanda yalnız Addon menyusunda (görünüş açarında ancaq açıq olduğu müddətdə) qalır (AI alətləri və sağ klik əmri olmadan). Paket olmasa, əvvəlki kimi işləyir.
 - **Nüvədə:** yonma zamanı orbit, sürüşdürmə və yaxınlaşdırma işləyir; başqa alət yonmanı özü bağlayır; realistik görünüşdə açıq obyektin ətrafı solğunlaşmır.
+- **Dravo Render** ayrı paketdir (`app/dravo/addons/render/`) və Realistik görünüşdə, modelin öz səhnəsində işləyir: göndərmə yoxdur. Öz mühərriki (`engine.js`, three.js-siz, Node-da yoxlanır) modelin ətrafında mühit qurur (studiya, şəhər, meşə, dağ, dəniz), günün saatına görə işıq, kamera yerləri və video yolları verir. Mühit modelə və fayla yazılmır.
+- **Render: Dravo AI** 5 alət: `render_state`, `render_set`, `render_camera`, `render_picture`, `render_video`. Paket olanda köhnə Render Studio yalnız Addon menyusunda qalır (AI alətləri olmadan); paket olmasa, əvvəlki kimi işləyir.
+- **Realistik nüvəsinə əlavə** (`dravo-realistic.js`): `setLight`, `setWorld`, `shoot` (istənilən ölçüdə son keyfiyyətli şəkil). Çıxanda modelin öz günəşi və kölgə ayarı qaytarılır; materialın şəkli gec gələndə izlənən səhnə yenidən qurulur; günəşin istiqaməti mərkəzdən uzaq modeldə də düzgündür.
 
 Hər studiyanın əsas funksiyası ortaq three.js 3D səhnəsində (və ortaq CAD səhnəsində) addon kimi işləyir; iframe-lər Hibrid-də bağlanır. Hər studiya öz paketində (`addons/<id>/`) öz mühərrikini saxlaya bilər; mühərrik ortaq səhnənin obyektləri ilə işləyir və nəticəni oraya yazır. Sıra: Sculpt → Render (işıq, mühit, material, şəkil) → Factory/Kitchen (parametrik məhsullar). Hər addım ayrıca planlanır və təsdiqlənir.
 

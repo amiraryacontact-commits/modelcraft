@@ -3,7 +3,8 @@
  * - Accent: Claude AI Orange (#D97757)
  * - Font: Inter (light/regular weights, crisp small sizing)
  * - Icons: Tabler Icons (thin, minimal)
- * - Themes: Default Light (#FFFFFF surfaces, soft shadows) & Dark (#191919 bg)
+ * - One ground: --sheet (light #F6F6F5, dark #191919) is the colour of the page, the 3D scene, the bars, the panels, the menus
+ *   and the studios alike. What parts them is a hairline (--sg-border); only what floats over the scene has a shadow.
  * - Layout:
  *     1. Floating Top Header (.app-bar)
  *     2. Floating Top Sub-Header (.mc-tools) -> Standard icons ONLY (File, Edit, Camera, Workspace)
@@ -23,7 +24,7 @@
   --sg-accent-ring: rgba(217, 119, 87, 0.34);
 
   --sheet: #F6F6F5;
-  --sheet-2: #FFFFFF;
+  --sheet-2: var(--sheet);
   --ink: #1C1B1A;
   --ink-2: #6B6966;
   --grid: rgba(0, 0, 0, 0.06);
@@ -34,9 +35,11 @@
   --action: #D97757;
   --on-action: #FFFFFF;
 
-  --sg-surface: rgba(255, 255, 255, 0.95);
-  --sg-surface-solid: #FFFFFF;
-  --sg-border: rgba(15, 15, 15, 0.075);
+  --sg-surface: var(--sheet);
+  --sg-surface-solid: var(--sheet);
+  --sg-field: rgba(15, 15, 15, 0.045);
+  --sg-raised: #FFFFFF;
+  --sg-border: rgba(15, 15, 15, 0.1);
   --sg-shadow: 0 6px 24px -4px rgba(15, 15, 15, 0.07), 0 1px 3px rgba(15, 15, 15, 0.04);
   --sg-shadow-sm: 0 2px 10px -2px rgba(15, 15, 15, 0.06);
   --sg-hover: rgba(0, 0, 0, 0.045);
@@ -56,7 +59,7 @@
   --sg-accent-ring: rgba(223, 127, 95, 0.38);
 
   --sheet: #191919;
-  --sheet-2: #212121;
+  --sheet-2: var(--sheet);
   --ink: #ECEBE9;
   --ink-2: #9A9893;
   --grid: rgba(255, 255, 255, 0.06);
@@ -67,9 +70,11 @@
   --action: #DF7F5F;
   --on-action: #FFFFFF;
 
-  --sg-surface: rgba(31, 31, 31, 0.92);
-  --sg-surface-solid: #212121;
-  --sg-border: rgba(255, 255, 255, 0.08);
+  --sg-surface: var(--sheet);
+  --sg-surface-solid: var(--sheet);
+  --sg-field: rgba(255, 255, 255, 0.06);
+  --sg-raised: #2C2C2C;
+  --sg-border: rgba(255, 255, 255, 0.1);
   --sg-shadow: 0 12px 34px -6px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.32);
   --sg-shadow-sm: 0 4px 14px -2px rgba(0, 0, 0, 0.4);
   --sg-hover: rgba(255, 255, 255, 0.065);
@@ -699,13 +704,14 @@ body.sg-hide-right .mc .mc-right {
 .mc-input,
 .mc-select {
   font-family: var(--font) !important;
-  font-size: 11px !important;
+  font-size: 12px !important;
   font-weight: 400 !important;
-  background: var(--sheet) !important;
+  background-color: var(--sg-field) !important;
   color: var(--ink) !important;
-  border: 1px solid var(--sg-border) !important;
-  border-radius: 7px !important;
-  padding: 4px 7px !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  min-height: 28px;
+  padding: 4px 8px !important;
 }
 .mc-panel input:focus,
 .mc-panel select:focus {
@@ -716,20 +722,18 @@ body.sg-hide-right .mc .mc-right {
 
 .mc-panel button:not(.mc-node):not(.mc-eye):not(.mc-del):not(.mc-scene-go):not(.sg-panel-tab):not(.mc-swatch):not([data-primary]) {
   font-family: var(--font) !important;
-  font-size: 11px !important;
-  font-weight: 400 !important;
+  font-size: 12px !important;
+  font-weight: 450 !important;
   color: var(--ink) !important;
-  background: var(--sheet) !important;
+  background: transparent !important;
   border: 1px solid var(--sg-border) !important;
-  border-radius: 7px !important;
-  padding: 3px 8px !important;
+  border-radius: 8px !important;
+  padding: 4px 10px !important;
   cursor: pointer;
   transition: all 140ms ease;
 }
 .mc-panel button:not(.mc-node):not(.mc-eye):not(.mc-del):not(.mc-scene-go):not(.sg-panel-tab):not(.mc-swatch):not([data-primary]):hover {
-  background: var(--sg-accent-soft) !important;
-  border-color: var(--sg-accent-ring) !important;
-  color: var(--sg-accent) !important;
+  background: var(--sg-hover) !important;
 }
 
 .mc-node {
@@ -2821,7 +2825,7 @@ html.sg-realistic-on .sg-param-hud {
 
 
 /* ==========================================================================
-   Dravo SketchUp-Inspired Custom SVG Icon Pack (Light: orange-black, Dark: orange-white)
+   Dravo's icon pack: one ink (black on light, white on dark); the accent's colours mark what is on
    ========================================================================== */
 .sg-ico {
   display: inline-block;
@@ -2832,14 +2836,14 @@ html.sg-realistic-on .sg-param-hud {
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
-  background-image: var(--ico-ob);
+  background-image: var(--ico-mb);
   transition: transform 120ms ease, opacity 120ms ease;
 }
-
-/* Dark theme (model) → orange-white */
 html[data-space="model"] .sg-ico {
-  background-image: var(--ico-ow);
+  background-image: var(--ico-mw);
 }
+:is(.is-on, .is-active, .is-open, [aria-pressed="true"]) > .sg-ico { background-image: var(--ico-ob); }
+html[data-space="model"] :is(.is-on, .is-active, .is-open, [aria-pressed="true"]) > .sg-ico { background-image: var(--ico-ow); }
 
 /* Solid orange accent buttons use crisp white icon for contrast */
 .sg-dock-ai-btn > .sg-ico,

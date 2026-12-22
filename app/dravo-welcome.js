@@ -103,12 +103,13 @@ const KINDS = [
     unit: 'mm',
     shadows: true,
     title: 'Render Studio',
-    subtitle: 'Dravo Render: model real dünyada (şəhər, meşə, dağ, dəniz), real-vaxt WebGPU və AI render',
+    subtitle: 'Dravo Render: model real mühitdə (şəhər, meşə, dağ, dəniz), günün işığı, son keyfiyyətli şəkil və video',
     badge: 'AI',
     icon: 'renderstudio',
-    // Dravo Render Studio (the model in a real world). Realistik stays the 3D model's own view (the view switch);
-    // only where Dravo Render is not set up on this server does this card turn it on instead
+    // Dravo Render (addons/render) works in the model's own scene. Without its package: the separate Render Studio, and
+    // where that is not set up on this server either, Realistik
     after: async (api) => {
+      if (api.use('render')) return api.use('render').open();
       await api.use('factory')?.available?.();
       if (api.views.list().some((v) => v.id === 'renderstudio')) return api.views.set('renderstudio');
       const R = api.use('realistic');

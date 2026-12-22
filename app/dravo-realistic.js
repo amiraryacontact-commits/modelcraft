@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { dravo } from './dravo/kernel.js';
+import { sunPosition } from './sun.js';
 import { material as libMaterial } from './render/materials.js';
 
 const PBR_BASE = '/assets/dravo-pbr';
@@ -102,6 +103,9 @@ const GROUP_LABELS = {
   roofing: 'Dam',
   ground: 'Torpaq',
 };
+
+/** How far the sky dome is from the view's middle, and so how far the realistic view sees. */
+const SKY_R = 750;
 
 /** Procedural sky equirect texture compatible with both WebGL & WebGPU (UnsignedByteType needs no float32-filterable). */
 function makeSkyEnvironment(preset) {
@@ -217,9 +221,13 @@ function tracerSafe(mat) {
   return m;
 }
 const pbrMatCache = new Map();
+/** Pictures still on their way, and who wants to know when one has come (the traced scene was built without it). */
+const texWaiting = new Set(), texArrived = new Set();
 
 function loadTex(url, srgb, repeat = 1, onFail = null) {
-  const t = texLoader.load(url, undefined, undefined, () => { console.warn('Dravo PBR: not found', url); onFail?.(t); });
+  const done = () => { texWaiting.delete(url); for (const f of texArrived) f(); };
+  texWaiting.add(url);
+  const t = texLoader.load(url, done, undefined, () => { console.warn('Dravo PBR: not found', url); onFail?.(t); done(); });
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -388,6 +396,45 @@ class DravoPathTracer {
     if (this.sceneReady) this.reset();
   }
 
+  /**
+   * One finished picture of the scene, off the screen's own size: { w, h, samples, cam (the app's camera or { eye, target, fov }) }
+   * → a 2D canvas. The live picture has to be stopped first and started again after it (picture() below).
+   */
+  async shoot({ w, h, samples = 192, cam, signal, onProgress }) {
+    const t = this.tracer, keep = { target: this.targetSamples, low: t.dynamicLowRes, delay: t.renderDelay };
+    // as fast as the graphics card takes them, not one a frame: a page in the background has few or no frames
+    const queue = this.renderer.backend?.device?.queue, pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const next = async () => { await Promise.race([queue ? queue.onSubmittedWorkDone() : pause(16), pause(2000)]); await pause(0); };
+    try {
+      this.renderer.setSize(w, h, false);
+      this.targetSamples = samples;
+      t.dynamicLowRes = false;
+      t.renderDelay = 0;
+      this.sceneReady = false;   // syncCamera: no reset of the live kind
+      this.syncCamera(cam, w, h);
+      this.sceneReady = true;
+      t.updateCamera();
+      t.maxSamples = samples;
+      t.reset();
+      for (;;) {
+        await next();
+        if (signal?.aborted) throw new DOMException('stopped', 'AbortError');
+        t.renderSample();
+        if (t.complete) break;
+        onProgress?.(Math.min(0.99, (this.status.stage === 'rendering' ? this.status.samples : this.status.stage === 'denoising' ? samples : 0) / samples));
+      }
+      t.renderSample();   // the denoised picture is drawn by the frame after the last sample; read in the same turn, while it is there
+      const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      c.getContext('2d').drawImage(this.canvas, 0, 0, w, h);
+      return c;
+    } finally {
+      this.sceneReady = true;
+      this.targetSamples = keep.target;
+      t.dynamicLowRes = keep.low;
+      t.renderDelay = keep.delay;
+    }
+  }
+
   syncCamera(mcCam, w, h) {
     const eye = mcCam.eye || [10, -10, 8];
     const tgt = mcCam.target || [0, 0, 0];
@@ -415,7 +462,7 @@ class DravoPathTracer {
     this.scene.environmentIntensity = preset.envIntensity * 1.6;   // the live picture has the hemisphere light too; here the sky is all of it
     this.renderer.toneMappingExposure = preset.exposure;
     if (sunLight) {
-      const p = sunLight.position;
+      const p = sunLight.position.clone().sub(sunLight.target.position);   // its direction: a model away from the origin is lit as in the live view
       this.sun.position.set(p.x, p.z, -p.y);
       this.sun.color.setHex(preset.sunColor);
       this.sun.intensity = preset.sunIntensity;
@@ -427,7 +474,7 @@ class DravoPathTracer {
     }
   }
 
-  async rebuildFromView(view, groundMesh, preset) {
+  async rebuildFromView(view, groundMesh, preset, world = null) {
     if (this.disposed) return;
     // Clear old mirrored meshes
     while (this.pivot.children.length) {
@@ -436,7 +483,7 @@ class DravoPathTracer {
     }
     view.root.updateMatrixWorld(true);
     const cloneRoot = new THREE.Group();
-    view.root.traverse((obj) => {
+    const mirror = (obj) => {
       if (!obj.isMesh || !obj.visible || !obj.geometry) return;
       const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
       if (!srcMat) return;
@@ -458,10 +505,12 @@ class DravoPathTracer {
       const m = new THREE.Mesh(obj.geometry, mat);
       m.applyMatrix4(obj.matrixWorld);
       cloneRoot.add(m);
-    });
+    };
+    view.root.traverse(mirror);
+    world?.traverse(mirror);   // what stands round the model (setWorld)
 
     // Add realistic ground plane (real diffuse/PBR floor for contact shadows + GI bounce)
-    if (groundMesh && groundMesh.geometry) {
+    if (groundMesh?.geometry && groundMesh.visible) {
       const gMat = groundMesh.material;
       const gm = new THREE.Mesh(
         groundMesh.geometry.clone(),
@@ -568,11 +617,16 @@ function activateRealistic(api) {
     customMeshMats: new Map(), // defId -> THREE.Material
     pt: null,
     ptBusy: false,
+    light: null,      // a light of its own in place of the sky preset (setLight)
+    world: null,      // a THREE.Group round the model (setWorld)
+    noGround: false,  // that world has its own ground
+    shooting: false,  // a picture is being made: the live one waits
     ptTimer: null,
   };
 
   // 1. Create Sky Dome (Z-up: rotated so polar axis is +Z) & Realistic Ground Plane
-  const skyGeo = new THREE.SphereGeometry(750, 48, 28);
+  const light = () => state.light || SKY_PRESETS[state.skyKey] || SKY_PRESETS.daylight;
+  const skyGeo = new THREE.SphereGeometry(SKY_R, 48, 28);
   const skyMat = new THREE.MeshBasicMaterial({
     map: makeSkyDomeTexture(SKY_PRESETS.daylight),
     side: THREE.BackSide,
@@ -604,6 +658,7 @@ function activateRealistic(api) {
   let savedBg = null;
   let savedToneMapping = view.renderer.toneMapping;
   let savedExposure = view.renderer.toneMappingExposure;
+  let savedSun = null;
 
   function ensureEnv() {
     if (pmremEnv) return pmremEnv;
@@ -619,6 +674,7 @@ function activateRealistic(api) {
 
   function applyGroundPreset(id) {
     state.groundId = id;
+    state.noGround = false;
     const preset = GROUND_PRESETS.find((g) => g.id === id) || GROUND_PRESETS[0];
     if (id === 'studio_matte') {
       realGround.material = new THREE.MeshStandardMaterial({
@@ -641,7 +697,12 @@ function activateRealistic(api) {
 
   function applySkyPreset(key) {
     state.skyKey = key;
-    const p = SKY_PRESETS[key] || SKY_PRESETS.daylight;
+    state.light = null;
+    applyLight();
+  }
+  /** The light now (the preset's or the one given) on the sky, the sun and the traced scene. */
+  function applyLight() {
+    const p = light();
     if (skyMat.map) skyMat.map.dispose();
     skyMat.map = makeSkyDomeTexture(p);
     skyMat.needsUpdate = true;
@@ -660,7 +721,7 @@ function activateRealistic(api) {
 
       // Sync Dravo's sun hour so shadows match the sky preset
       if (view.style && view.style.sun) {
-        view.style.sun.hour = p.sunHour;
+        if (p.sunHour != null) view.style.sun.hour = p.sunHour;
         view.style.shadows = true;
       }
       if (mc.ui?.shadows && !mc.ui.shadows.checked) {
@@ -673,12 +734,22 @@ function activateRealistic(api) {
         view.sunLight.shadow.map = null;
       }
       view.updateLights?.();
+      turnSun(p);
       view.invalidate();
-      if (state.pt && state.rayTracing) {
+      if (state.pt && state.rayTracing && !state.shooting) {
         state.pt.syncSunAndSky(p, view.sunLight);
       }
     }
     updateHudState();
+  }
+
+  /** The sun turned round the model by the light's own angle (the hour gives its height; updateLights puts it back each build). */
+  function turnSun(p) {
+    if (!p.turn && !p.night) return;
+    const s = view.sunLight, c = s.target.position, d = s.position.clone().sub(c), R = d.length(), sp = sunPosition(view.style.sun);
+    // under the horizon there is a moon, high on the other side
+    const dir = new THREE.Vector3(...(sp.up ? sp.dir : [-0.45, -0.55, 0.7])).normalize().applyAxisAngle(new THREE.Vector3(0, 0, 1), -((p.turn || 0) * Math.PI) / 180);
+    s.position.copy(c).addScaledVector(dir, R);
   }
 
   /** A library glass as glass: see-through with the sky on it, in the live picture and in the path tracer (light passes in its shadows too). */
@@ -694,7 +765,7 @@ function activateRealistic(api) {
   /** Upgrade Dravo's MeshLambertMaterial meshes to MeshStandardMaterial in Realistic Mode. */
   function upgradeSceneMaterials() {
     if (!state.enabled) return;
-    const p = SKY_PRESETS[state.skyKey] || SKY_PRESETS.daylight;
+    const p = light();
     let pane = null;   // the glass just seen: the view draws its opaque back side right after it, on the same geometry
     view.root.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
@@ -743,6 +814,7 @@ function activateRealistic(api) {
     view.hemi.color.setHex(p.hemiSky);
     view.hemi.groundColor.setHex(p.hemiGround);
     view.hemi.intensity = p.hemiIntensity;
+    turnSun(p);
   }
 
   // Every frame keeps the realistic sky, ground, light and PBR materials on (the view's own draw hook, not a replaced draw())
@@ -752,7 +824,7 @@ function activateRealistic(api) {
   function beforeFrame() {
     if (state.enabled) {
       skyDome.visible = true;
-      realGround.visible = true;
+      realGround.visible = !state.noGround;
       if (view.ground) view.ground.visible = false;   // the materials: once the scene is built (upgradeSceneMaterials), or its first frame and the path tracer get the plain ones
     } else {
       skyDome.visible = false;
@@ -761,7 +833,7 @@ function activateRealistic(api) {
   }
   function afterFrame() {
     // Sync camera & edits to WebGPU Path Tracer if active
-    if (state.enabled && state.rayTracing && state.pt) {
+    if (state.enabled && state.rayTracing && state.pt && !state.shooting) {
       const camSig = JSON.stringify(mc.cam.toJSON());
       const ver = mc.model.version;
       if (ver !== lastModelVer) {
@@ -774,7 +846,7 @@ function activateRealistic(api) {
         state.pt.canvas.style.opacity = '0';
         clearTimeout(state.ptTimer);
         state.ptTimer = setTimeout(() => {
-          if (!state.enabled || !state.rayTracing || !state.pt) return;
+          if (!state.enabled || !state.rayTracing || !state.pt || state.shooting) return;
           state.pt.syncCamera(mc.cam, view.w, view.h);
           state.pt.active = true;
           state.pt.startLoop();
@@ -793,7 +865,7 @@ function activateRealistic(api) {
   function schedulePtRebuild() {
     clearTimeout(state.ptTimer);
     state.ptTimer = setTimeout(async () => {
-      if (!state.enabled || !state.rayTracing) return;
+      if (!state.enabled || !state.rayTracing || state.shooting) return;
       await startOrRebuildPT();
     }, 220);
   }
@@ -843,7 +915,7 @@ function activateRealistic(api) {
       clearTimeout(state.ptTimer);
       lastModelVer = mc.model.version;
       lastCamSig = JSON.stringify(mc.cam.toJSON());
-      await state.pt.rebuildFromView(view, realGround, SKY_PRESETS[state.skyKey] || SKY_PRESETS.daylight);
+      await state.pt.rebuildFromView(view, realGround, light(), state.world);
       if (state.enabled && state.rayTracing && state.pt.presenting) {
         state.pt.canvas.style.opacity = '1';
       }
@@ -866,7 +938,9 @@ function activateRealistic(api) {
       savedBg = view.scene.background;
       savedToneMapping = view.renderer.toneMapping;
       savedExposure = view.renderer.toneMappingExposure;
+      savedSun = { hour: view.style?.sun?.hour, shadows: !!mc.ui?.shadows?.checked };
     }
+    view.reach = SKY_R + 150;   // the sky and the ground to the horizon, however small the model is
     const was = state.enabled;
     state.enabled = true;
     view.noFade = true;   // a group (or a sculpture) open for editing: what is round it is drawn as it is
@@ -897,11 +971,74 @@ function activateRealistic(api) {
     }
   }
 
+  // ---- for the add-ons (Dravo Render): a light of its own, a world round the model, a finished picture ----
+  /** A light in the presets' form (SKY_PRESETS; turn: degrees round the model, night 0…1), or null: the sky preset's again. */
+  function setLight(p) { state.light = p || null; applyLight(); }
+  /** What stands round the model: a THREE.Group in world metres (its materials kept as they are); ground: a PBR id, or null when it has its own. */
+  function setWorld(group, { ground, floor = 0 } = {}) {
+    if (state.world) view.scene.remove(state.world);
+    state.world = group || null;
+    realGround.position.z = floor - 0.002;
+    if (group) {
+      view.scene.add(group);
+      if (ground) applyGroundPreset(ground);
+      state.noGround = !ground;
+    } else state.noGround = false;
+    view.invalidate();
+    if (state.rayTracing) schedulePtRebuild();
+  }
+  /** A PBR material of the library for a world's own meshes (its picture in metres: uvs are laid when they are missing). */
+  const pbr = (id, tile) => getPbrMaterial(id, tile);
+  let shootAbort = null;
+  /**
+   * Finished pictures of the realistic scene, path traced at any size: shoot(async (take) => …), where
+   * take({ w, h, samples, cam, onProgress }) → a canvas. The live picture stops for them and goes on after.
+   */
+  async function shoot(fn) {
+    if (state.shooting) throw new Error('Bir şəkil artıq hazırlanır.');
+    if (!state.enabled) throw new Error('Realistik görünüş açıq deyil.');
+    if (!(await hasWebGPU())) throw new Error('Bu brauzerdə WebGPU yoxdur: yüksək keyfiyyətli şəkil çəkilə bilmir.');
+    state.shooting = true;
+    const abort = (shootAbort = new AbortController());
+    const until = async (ok, ms) => { for (const end = performance.now() + ms; !ok() && performance.now() < end && !abort.signal.aborted;) await new Promise((r) => setTimeout(r, 50)); };
+    try {
+      clearTimeout(state.ptTimer);
+      await until(() => !texWaiting.size, 15000);   // the materials' pictures first: a traced scene without them is another scene
+      await until(() => !state.ptBusy, 60000);
+      state.ptAgain = false;
+      state.rayTracing = true;
+      await startOrRebuildPT();   // the model and the world as they are now
+      if (!state.pt?.sceneReady || !state.rayTracing) throw new Error('Səhnə render üçün qurula bilmədi.');
+      state.pt.stop();
+      return await fn((o) => { if (abort.signal.aborted) throw new DOMException('stopped', 'AbortError'); return state.pt.shoot({ ...o, signal: abort.signal }); });
+    } finally {
+      state.shooting = false;
+      shootAbort = null;
+      if (state.enabled && state.rayTracing && state.pt) {
+        state.pt.setSize(view.w, view.h);
+        state.pt.syncCamera(mc.cam, view.w, view.h);
+        state.pt.active = true;
+        state.pt.startLoop();
+        state.pt.canvas.style.opacity = '1';
+        lastCamSig = JSON.stringify(mc.cam.toJSON());
+        view.invalidate();
+      }
+      updateHudState();
+    }
+  }
+  const arrived = () => { if (state.enabled) { view.invalidate(); if (state.rayTracing && !state.shooting && !texWaiting.size) schedulePtRebuild(); } };
+  texArrived.add(arrived);
+  api.onStop(() => texArrived.delete(arrived));
+
   function disableRealistic() {
+    shootAbort?.abort();
     const was = state.enabled;
     state.enabled = false;
     view.noFade = false;
     state.rayTracing = false;
+    state.light = null;
+    setWorld(null);
+    view.reach = 0;
     state.pt?.stop();
     state.customMeshMats.clear();   // a PBR material applied to the model is not put back the next time the mode turns on
     view.root.traverse((obj) => {
@@ -914,6 +1051,10 @@ function activateRealistic(api) {
     realGround.visible = false;
     if (view.ground) view.ground.visible = !!view.style?.shadows;
     view.scene.environment = null;
+    // the model's own sun and shadows as they were: the hour of a sky is not the model's
+    if (was && savedSun && !savedSun.shadows && mc.ui?.shadows?.checked) { mc.ui.shadows.checked = false; mc.ui.shadows.dispatchEvent(new Event('change')); }
+    if (was && savedSun && view.style?.sun && savedSun.hour != null) view.style.sun.hour = savedSun.hour;
+    savedSun = null;
     view.renderer.toneMapping = savedToneMapping;
     view.renderer.toneMappingExposure = savedExposure;
     view.applyTheme?.();
@@ -1193,6 +1334,11 @@ Realistik is the live photoreal view of the model (WebGPU path tracing, sky, gro
     disable: disableRealistic,
     setSky: applySkyPreset,
     setGround: applyGroundPreset,
+    setLight, setWorld, pbr, shoot,
+    /** Stops the picture being made (shoot rejects with an AbortError). */
+    stopShoot: () => shootAbort?.abort(),
+    isShooting: () => state.shooting,
+    webgpu: hasWebGPU,
     isEnabled: () => state.enabled,
     isTracing: () => state.rayTracing,
     /** Where the realistic bar is on screen (null while it is hidden): what sits under it moves down. */

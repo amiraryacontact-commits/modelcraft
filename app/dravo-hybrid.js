@@ -4,9 +4,12 @@
  * One place for each thing, the same for every add-on (docs/audit/dravo-hybrid-plan.md §2.1):
  *   header       Dravo · the project (its file menu) · the work mode · find a command · Addon · Screen · start page · settings · AI
  *   sub-header   floats over the scene: the view switch and the tools of the work mode
- *   sidebar      the common tools: select, camera, views, organise, the outliner
+ *   left bar     the common tools: select, camera, views, organise, the outliner
+ *   right bar    the panels: info, style, scenes, pro, and the add-ons' (dravo.panels); a press opens one, a second closes it
  *   left dock    the outliner or Dravo AI, one at a time
- *   right panel  one panel with tabs: info, style, scenes, pro, and the add-ons' panels (dravo.panels)
+ *   right dock   the open panel
+ * The screen is symmetrical: the two bars mirror each other, halfway up the scene, each beside its dock; the docks are of one
+ * width; the header's search, the sub-header and the toolbar stand on the scene's middle line. One ground colour (--sheet).
  *   toolbar      the common edit tools, undo and redo, measuring, the pinned add-on commands
  *   footer       the core's status line: the measurement box, units, snapping
  * Nothing of the core is rewritten or taken away: its own bars stay on the page, unseen (dravo-hybrid.css), and what is
@@ -20,7 +23,7 @@ import { bar, button, closeMenu, el, group, openMenu, segmented, sep, tabs } fro
 export const WORK_NAME = { all: 'Hamısı', sketch: 'Sketch', bim: 'BIM', furniture: 'Mebel', sculpt: 'Heykəl', render: 'Render' };
 export const WORK_ICON = { all: 'layers', sketch: 'sketch', bim: 'bim', furniture: 'furnish', sculpt: 'sculpt', render: 'realistic' };
 /** Where a work mode starts: its view, and the add-on panel that opens with it. */
-export const WORK_START = { all: { view: 'model' }, sketch: { view: 'model' }, bim: { view: 'model', panel: 'bim' }, furniture: { view: 'factory' }, sculpt: { view: 'model', panel: 'sculpt' }, render: { view: 'render' } };
+export const WORK_START = { all: { view: 'model' }, sketch: { view: 'model' }, bim: { view: 'model', panel: 'bim' }, furniture: { view: 'factory' }, sculpt: { view: 'model', panel: 'sculpt' }, render: { view: 'render', panel: 'render' } };
 /** The drawing tools of a work mode, in groups (the rest of them are in the "…" menu and in the command finder). */
 const DRAW = [['line', 'rect', 'circle', 'polygon', 'arc', 'curve', 'freehand', 'shapes'], ['push', 'follow', 'offset'], ['section', 'text3d']];
 export const WORK_DRAW = { all: DRAW, sketch: DRAW, bim: [['line', 'rect', 'push']], furniture: [], sculpt: [], render: [] };
@@ -163,8 +166,8 @@ function activateHybrid(api) {
   const home = button({ icon: 'home', title: 'Başlanğıc səhifəsi', on: () => api.use('welcome')?.open() });
   const settings = button({ icon: 'settings', title: 'Tənzimləmələr', key: 'Ctrl+,', on: () => $('.app-bar-settings')?.click() });
   const ai = button({ cls: 'is-primary', icon: 'ai', label: 'Dravo AI', title: 'Dravo AI: nə istədiyinizi yazın', data: { dravoAiToggle: '' }, on: (e) => { e.stopPropagation(); setLeft(left === 'ai' ? '' : 'ai'); } });
-  const space = () => el('span', 'dvh-space');
-  const header = bar('dvh-head', 'Dravo', brand, project, sep(), work, space(), find, space(), addon, screen, home, settings, ai);
+  const zone = (cls, ...kids) => { const z = el('div', `dvh-zone ${cls}`); z.append(...kids); return z; };
+  const header = bar('dvh-head', 'Dravo', zone('is-start', brand, sep(), project, work), find, zone('is-end', addon, screen, sep(), home, settings, ai));
 
   // ---- the sub-header: the views and the tools of the work mode ----
   const viewBox = el('div', 'dvh-views'), drawBox = el('div', 'dvh-draw'), addonBox = el('div', 'dvh-addons');
@@ -237,22 +240,31 @@ function activateHybrid(api) {
   const pins = el('div', 'dvh-pins');
   const tool = bar('dvh-tool', 'Dəyişmə alətləri', ...groups(EDIT), pins);
 
-  // ---- the right panel's tabs ----
-  const strip = tabs('Sağ panel', (id) => tab(id));
+  // ---- the right bar: the panels ----
+  const strip = tabs('Panellər', (id) => (rightOpen() && id === currentTab() ? showRight(false) : tab(id)), { tall: true });
   strip.classList.add('dvh-strip');
+  /** A dock's head: its name, and what closes it (an add-on's panel has its own). */
+  const dockHead = (cls, close) => { const h = el('div', `dvh-phead ${cls}`), name = el('b', '', ''); h.append(name, button({ icon: 'close', title: 'Paneli bağla', on: close })); h.name = (t) => { name.textContent = t; }; return h; };
+  const rightHead = dockHead('is-right', () => showRight(false)), leftHead = dockHead('is-left', () => setLeft(''));
+  leftHead.name('Layihə');
   const coreTab = (id) => $(`aside.mc-right .sg-panel-tab[data-tab="${id}"]`);
   const coreShown = (which) => !document.body.classList.contains(`sg-hide-${which}`);
   function showCore(which, open) { if (coreShown(which) !== open) $(`.sg-quick-controls [data-dv-panel="${which}"]`)?.click(); }
   const rightOpen = () => coreShown('right') || !!K.panels.current();
-  function showRight(open) { if (!open) K.panels.close(); showCore('right', open); layout(); }
+  const currentTab = () => K.panels.current() || $('aside.mc-right .sg-panel-tab.is-active')?.dataset.tab;
+  const keep = (open) => api.storage.set('right', open);   // open or shut, as the user left it
+  function showRight(open) { if (!open) K.panels.close(); showCore('right', open); keep(open); layout(); }
+  let toCore = false;   // an add-on's panel closes because a core tab takes its place
   function tab(id) {
-    if (RIGHT[id]) { K.panels.close(); coreTab(id)?.click(); } else K.panels.open(id);
+    if (RIGHT[id]) { toCore = true; setTimeout(() => { toCore = false; }, 50); K.panels.close(); coreTab(id)?.click(); } else K.panels.open(id);
     showCore('right', true);
+    keep(true);
     layout();
   }
   function paintStrip() {
     strip.paint([...Object.entries(RIGHT).filter(([id]) => coreTab(id)).map(([id, [label, icon]]) => ({ id, label, icon })), ...K.panels.list().map((p) => ({ id: p.id, label: p.label, icon: p.icon }))],
-      K.panels.current() || $('aside.mc-right .sg-panel-tab.is-active')?.dataset.tab);
+      rightOpen() ? currentTab() : null);
+    rightHead.name(RIGHT[currentTab()]?.[0] || '');
   }
 
   // ---- the left dock: the outliner or Dravo AI ----
@@ -275,7 +287,7 @@ function activateHybrid(api) {
     layout();
   }
 
-  // ---- the room the panels leave: the sub-header and the toolbar are centred in it ----
+  // ---- the room the docks leave: the sub-header and the toolbar are centred in it, the two bars stand at its sides ----
   let wait = 0;
   function layout() {
     clearTimeout(wait);
@@ -285,13 +297,14 @@ function activateHybrid(api) {
       root.dataset.dvhLeft = left;
       root.dataset.dvhRight = !right ? '' : plugin ? 'plugin' : 'core';
       root.toggleAttribute('data-dvh-over', over);
-      root.style.setProperty('--dvh-l', `${over ? (left === 'ai' ? 378 : 10) : 62 + (left === 'ai' ? 368 : left === 'tree' ? 268 : 0)}px`);
-      root.style.setProperty('--dvh-r', `${over || !right ? 10 : plugin ? 398 : 308}px`);
-      strip.hidden = !right;
+      root.style.setProperty('--dvh-l', left === 'ai' || (left && !over) ? 'var(--dvh-w)' : '0px');
+      root.style.setProperty('--dvh-r', right && !over ? 'var(--dvh-w)' : '0px');
       tree.classList.toggle('is-on', left === 'tree');
       tree.setAttribute('aria-pressed', String(left === 'tree'));
       ai.setAttribute('aria-pressed', String(left === 'ai'));
       paintStrip();
+      sub.classList.remove('is-tight');   // little room between the docks: the views by their pictures, but the open one
+      sub.classList.toggle('is-tight', sub.scrollWidth > sub.clientWidth + 1);
       // the core's own dock (unseen) stands where the toolbar is: the BIM dock and others place themselves by it
       const t = tool.getBoundingClientRect();
       if (t.width) { root.style.setProperty('--dvh-tw', `${Math.round(t.width)}px`); root.style.setProperty('--dvh-tx', `${Math.round(t.left)}px`); }
@@ -300,7 +313,7 @@ function activateHybrid(api) {
 
   // ---- on and off with the mode ----
   let on = false;
-  const parts = [header, sub, side, tool, strip];
+  const parts = [header, sub, side, tool, strip, leftHead, rightHead];
   const ownWatch = new MutationObserver(paintState), pageWatch = new MutationObserver(readLeft), tabWatch = new MutationObserver(paintStrip), syncWatch = new MutationObserver(paintSub), nameWatch = new MutationObserver(paintName);
   function watchOwn() { ownWatch.disconnect(); if (on) for (const { o } of linked) ownWatch.observe(o, { attributes: true, attributeFilter: ['disabled', 'aria-disabled'] }); }
   function mount() {
@@ -312,6 +325,7 @@ function activateHybrid(api) {
     pageWatch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     for (const [w, s, o] of [[pageWatch, '.sg-ai-drawer', { attributes: true, attributeFilter: ['hidden'] }], [syncWatch, '.sg-bim-sync', { attributes: true, attributeFilter: ['hidden'] }],
       [tabWatch, 'aside.mc-right .sg-panel-tabs', { attributes: true, subtree: true, attributeFilter: ['class'] }], [nameWatch, 'title', { childList: true, characterData: true, subtree: true }]]) { const e = $(s); if (e) w.observe(e, o); }
+    showCore('right', !!K.panels.current() || api.storage.get('right', false) === true);
     paintName(); watchOwn(); paintSub(); readLeft(); layout();
     window.dispatchEvent(new Event('resize'));   // the studios and the docks place themselves again
   }
@@ -335,6 +349,7 @@ function activateHybrid(api) {
   api.onStop(api.bus.on('panels.changed', ({ id, open } = {}) => {
     if (!on) return;
     if (open) for (const p of K.panels.list()) if (p.open && p.id !== id) K.panels.close(p.id);   // one panel at a time, however it was opened
+    if (!open && !toCore && !K.panels.current()) { showCore('right', false); keep(false); }   // closed by its own ×: the dock closes, no other panel comes up
     layout();
   }));
   api.listen(window, 'resize', layout);

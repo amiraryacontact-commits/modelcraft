@@ -509,7 +509,7 @@ section('Dravo Render: a third studio view on its own server; Dravo AI drives it
   ok(/if \(d\.type === 'ask'\) \{\s+if \(d\.what === 'ai'\) api\.use\('ai-chat'\)/.test(src) && /'dravo-ask'/.test(embed), "the studio's AI button opens Dravo AI: one assistant");
   ok(/STUDIO === 'render' \? 180000 : 15000/.test(embed) && /STUDIO === 'render' \? null : document\.getElementById\('root'\)/.test(embed), 'it waits for the world to be built');
   ok(/\.in-dravo \.eco-header, html\[data-dravo="render"\]\.in-dravo #eco-panel \{ display: none/.test(css) && /color: #DF7F5F !important/.test(css), "inside Dravo: Dravo's header and studios list, Dravo's colour, a plain title");
-  ok(/renderstudio \(Dravo Render/.test(read('app/dravo-shell.js')), 'dravo_view knows the view');
+  ok(/renderstudio \(Dravo Render's separate studio/.test(read('app/dravo-shell.js')), 'dravo_view knows the view');
 }
 
 section('Dravo Sculpt: a studio view on its own origin, the model sent both ways, Dravo AI drives every tool');
@@ -596,12 +596,65 @@ section('Dravo Sculpt in Dravo\'s own scene: its package, its forms, its strokes
   ok(Object.entries(W.WORDS).every(([, o]) => keys(o) === keys(W.WORDS.az)) && Object.keys(E.BASES).every((k) => W.WORDS.az.base[k]), 'its words: the same in every language');
   // one sculptor on the screen: the Mesh Editor steps back when the package is here
   const fac = read('app/dravo-factory.js'), core = read('app/dravo-core.js'), ws = read('app/ws-sculpt.js');
-  ok(/st\.sculptTools = st\.set\.sculpt && !own;/.test(fac) && /addon = extra \? 'sculptstudio' : id/.test(fac) && /extra \? \{ icon: null, label: 'Mesh Editor' \}/.test(fac), 'the Mesh Editor studio: only a command of the Addon menu then, without AI tools');
+  ok(/st\.sculptTools = st\.set\.sculpt && !own\.sculpt;/.test(fac) && /\? 'sculptstudio' : id/.test(fac) && /extra \? \{ icon: null, label: extra\.label \}/.test(fac) && /label: 'Mesh Editor'/.test(fac), 'the Mesh Editor studio: only a command of the Addon menu then, without AI tools');
   ok(/u\.present \|\| this\.noFade/.test(read('app/view3d.js')) && /view\.noFade = true/.test(read('app/dravo-realistic.js')) && /view\.noFade = false/.test(read('app/dravo-realistic.js')), 'in the realistic view nothing fades round the object being sculpted');
   ok(/a\.on \? ':not\(\.dv-start-card\)' : ''/.test(read('app/dravo-addons.js')), 'the start page keeps every card, whatever work mode was on last');
   const H = await imp('app/dravo-hybrid.js');
   ok(H.WORK_START.sculpt.view === 'model' && H.WORK_START.sculpt.panel === 'sculpt', 'the work mode "sculpture" starts in the scene with the panel');
   ok(/camera: true/.test(ws) && /ws !== 'model' && typeof m\.setWorkspace/.test(core) && /getWorkspace\(ST\.wsId\)\.camera/.test(read('app/modelcraft.js')), 'orbit, pan and zoom work while sculpting; another tool closes it first');
+}
+
+section('Dravo Render in Dravo\'s own scene: its places, its light, its cameras (H8)');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8'), PKG = 'app/dravo/addons/render';
+  const man = JSON.parse(read(PKG + '/addon.json'));
+  ok(man.id === 'render' && man.scripts.map((s) => s.src).join() === 'render.js' && man.css.join() === 'render.css' && JSON.parse(read('app/dravo.json')).addons.includes('dravo/addons/render'), 'its manifest, and its folder in Dravo\'s list');
+  const E = await imp(PKG + '/engine.js'), AI = await imp(PKG + '/ai.js'), W = await imp(PKG + '/words.js');
+  const box = { min: [1, 2, -0.4], max: [11, 10, 6] }, site = E.siteOf(box);
+  ok(site.floor === 0 && site.center.join() === '6,6' && site.clear > Math.hypot(10, 8) / 2, 'the place stands on the ground, round the model', site);
+  for (const id of Object.keys(E.WORLDS)) {
+    const w = E.buildWorld(id, site), again = E.buildWorld(id, site);
+    let bad = 0, inside = 0, tri = 0;
+    for (const p of w.parts) {
+      tri += p.index.length / 3;
+      const n = p.position.length / 3;
+      if (p.color && p.color.length !== n * 3) bad++;
+      for (const v of p.position) if (!Number.isFinite(v)) bad++;
+      for (const i of p.index) if (i >= n) bad++;
+      if (['trees', 'houses', 'mountains', 'hills', 'rocks', 'grass'].includes(p.name)) for (let v = 0; v < n; v++) if (Math.abs(p.position[v * 3] - 6) < 5 && Math.abs(p.position[v * 3 + 1] - 6) < 4) inside++;
+    }
+    ok(!bad && !inside && tri < 600000 && (id === 'blank') === (tri === 0) && w.parts.every((p, i) => p.position.length === again.parts[i].position.length && p.position[9] === again.parts[i].position[9]), `the place ${id}: sound triangles, nothing inside the model, the same each time`, [bad, inside, tri]);
+  }
+  ok(E.siteFits(site, site) && !E.siteFits(site, E.siteOf({ min: [1, 2, 0], max: [31, 40, 6] })) && E.siteOf({ min: [0, 0, 3], max: [1, 1, 4] }).floor === 3, 'a model that outgrew its place gets a new one');
+  // the light
+  const sun = { month: 6, day: 21, lat: 40.4, lon: 49.9, tz: 4 }, { sunPosition } = await imp('app/sun.js'), alt = (h) => sunPosition({ ...sun, hour: h }).altitude;
+  ok(Math.abs(alt(E.hourFor(sun, 'golden')) - 7) < 1 && Math.abs(alt(E.hourFor(sun, 'morning')) - 16) < 1 && E.hourFor(sun, 'morning') < 12 && E.hourFor(sun, 'golden') > 12 && alt(E.hourFor(sun, 'dusk')) < 0, 'the moments of a day are where the sun stands so');
+  const day = E.lightAt(60), night = E.lightAt(-20), grey = E.lightAt(60, { cloud: 1 });
+  ok(day.sunIntensity > grey.sunIntensity * 3 && night.night === 1 && day.night === 0 && [day, night, grey].every((l) => l.grad.length === 4 && l.grad.every((c) => /^#[0-9a-f]{6}$/.test(c)) && Number.isInteger(l.sunColor)), 'clouds take the sun away, the night lights the windows');
+  const turned = (dir, deg) => { const a = -deg * Math.PI / 180; return [dir[0] * Math.cos(a) - dir[1] * Math.sin(a), dir[0] * Math.sin(a) + dir[1] * Math.cos(a)]; };
+  ok([[20, -15], [-20, -3], [2, 30]].every((eye) => { const s = turned([0, 1], E.sunBehind([0, 1, 0.5], eye, [0, 0])), l = Math.hypot(...eye); return (s[0] * eye[0] + s[1] * eye[1]) / l > 0.85; }), 'the sun can be turned behind the camera');
+  // the cameras
+  for (const id of Object.keys(E.SPOTS).filter((s) => s !== 'inside')) {
+    const c = E.spot(id, box, { fov: 35, aspect: 1.5 }), f = [0, 1, 2].map((k) => c.target[k] - c.eye[k]), L = Math.hypot(...f), z = f.map((v) => v / L), x = [z[1], -z[0], 0].map((v) => v / Math.hypot(z[0], z[1])), y = [x[1] * z[2], -x[0] * z[2], x[0] * z[1] - x[1] * z[0]], t = Math.tan((35 * Math.PI) / 360);
+    let out = 0;
+    for (const p of [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [box[i & 1 ? 'max' : 'min'][0], box[i & 2 ? 'max' : 'min'][1], box[i & 4 ? 'max' : 'min'][2]])) { const q = p.map((v, k) => v - c.eye[k]), dot = (a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2], d = dot(z); if (d <= 0 || Math.abs(dot(x)) > d * t * 1.5 || Math.abs(dot(y)) > d * t) out++; }
+    ok(!out && c.eye[2] > 0, `the position ${id} sees the whole model`, [out, c]);
+  }
+  const from = E.spot('corner', box), orbit = E.travel('orbit', box, { from }), rise = E.travel('rise', box, { from }), near = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])) < 1e-6;
+  ok(near(orbit(0).eye, from.eye) && near(orbit(1).eye, from.eye) && rise(1).eye[2] > rise(0).eye[2] + 3 && near(E.travel('scenes', box, { cams: [from, E.spot('front', box)] })(1).eye, E.spot('front', box).eye), 'the camera paths start and end where they should');
+  ok(E.pictureSize('9:16', 1920, 1.6).w === 1080 && E.pictureSize('view', 1001, 1.6).h % 2 === 0 && E.fovFor(35, 1.6, 1) === 35 && E.fovFor(35, 1.4, 16 / 9) < 35, 'the picture\'s size and shape');
+  // Dravo AI
+  const S = AI.renderToolSchemas(), names = S.map((t) => t.name);
+  ok(names.join() === 'render_state,render_set,render_camera,render_picture,render_video' && names.every((n) => AI.RENDER_AI_PROMPT.includes(n)), 'the AI\'s tools, each taught in the prompt', names);
+  const refused = [{ place: 'moon' }, { moment: 'noon', hour: 3 }, { eye: [0, 0] }, { eye: [1, 1, 1], target: [1, 1, 1] }, { lens: 'wide' }, { path: 'loop' }].filter((i) => { try { AI.checkRender(i); return false; } catch { return true; } });
+  ok(refused.length === 6 && AI.checkRender({ place: 'urban', moment: 'dusk' }), 'what the AI gives is checked first');
+  const keys = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v, at + k + '.') : [at + k])).sort().join();
+  ok(Object.values(W.WORDS).every((o) => keys(o) === keys(W.WORDS.az)) && Object.keys(E.WORLDS).every((k) => W.WORDS.az.places[k]) && Object.keys(E.SPOTS).every((k) => W.WORDS.az.spots[k]) && Object.keys(E.MOMENTS).every((k) => W.WORDS.az.moments[k]), 'its words: the same in every language');
+  // one Render: the separate studio steps back, the scene is given back as it was
+  const fac = read('app/dravo-factory.js'), rl = read('app/dravo-realistic.js'), H = await imp('app/dravo-hybrid.js');
+  ok(/if \(st\.set\.render && !own\.renderstudio\)/.test(fac) && /renderstudio: here\.has\('render'\)/.test(fac), 'the separate Render Studio: only a command of the Addon menu then, without AI tools');
+  ok(/savedSun = \{ hour:/.test(rl) && /setWorld\(null\);/.test(rl) && /setLight, setWorld, pbr, shoot,/.test(rl), 'leaving the realistic view gives the model its own sun back, and the place goes');
+  ok(H.WORK_START.render.view === 'render' && H.WORK_START.render.panel === 'render', 'the work mode "render" starts in the realistic view with the panel');
 }
 
 section('one starter for every studio: the Dravo Render opening screen, in Dravo');
@@ -611,7 +664,7 @@ section('one starter for every studio: the Dravo Render opening screen, in Dravo
   ok(/class="sg-welcome-modal sg-start-page dv-start"/.test(w) && /data-wl-langs/.test(w), 'the opening screen: cards, the languages in the bar');
   ok(!/data-wl-studios|paintStudios|dv-start-studio/.test(w + css), 'no studios panel: the studios are on the screen already (the view switch, the Addon menu)');
   ok(/title: 'Metal fabrik'/.test(w) && !/Zavod \/ Sex/.test(w), 'the factory card is Metal fabrik');
-  ok(/title: 'Render Studio'/.test(w) && /api\.views\.set\('renderstudio'\)/.test(w), 'the Render card opens Dravo Render Studio');
+  ok(/title: 'Render Studio'/.test(w) && /if \(api\.use\('render'\)\) return api\.use\('render'\)\.open\(\)/.test(w) && /api\.views\.set\('renderstudio'\)/.test(w), 'the Render card opens Dravo Render, and without its package the separate studio');
   ok(/data-wl-lang /.test(w) && /data-wl-theme="paper"/.test(w) && /data-wl-country/.test(w) && /data-wl-unit/.test(w) && /data-wl-ref="price"/.test(w), 'its settings are the start page\'s: language, theme, country, unit, price list');
   ok(!/opening-hero/.test(w) && !/dv-start-art/.test(w) && !/dv-start-art|backdrop-filter: blur/.test(css.slice(css.indexOf('The Dravo starter'), css.indexOf("the kernel's other slots"))), 'minimal: no background picture, no glass');
   ok(/--dv-st-ink: var\(--ink\)/.test(css) && /--dv-st-card: var\(--sheet-2\)/.test(css) && /background: var\(--sheet\)/.test(css), "its colours are the theme's tokens: light or dark with the app");
@@ -781,7 +834,7 @@ section('H0: addons, the work mode, the slots, a feature started again');
   ok(/\[data-addon~="\$\{a\.id\}"\]/.test(src), 'what an addon has on the page leaves the screen by data-addon');
   ok(/"dravo-addons\.js"/.test(json), 'loaded by Dravo');
   const fac = read('app/dravo-factory.js'), bs = read('app/dravo/addons/bim/studio.js'), rl = read('app/dravo-realistic.js'), ai = read('app/dravo-ai.js');
-  ok(/api\.addon\(\{ id: addon, title: extra \? 'Sculpt Studio \(Mesh Editor\)' : v\.name/.test(fac) && /addon: toolAddon\(def\.name\)/.test(fac), 'the four studios are addons, their tools tagged');
+  ok(/api\.addon\(\{ id: addon, title: extra\?\.title \|\| v\.name/.test(fac) && /addon: toolAddon\(def\.name\)/.test(fac), 'the four studios are addons, their tools tagged');
   ok(/id: 'bim', title: 'Dravo BIM'/.test(bs) && /id: 'cad', title: 'Dravo CAD'/.test(bs) && /id: 'realistic', title: 'Realistik'/.test(rl), 'Dravo BIM, Dravo CAD and Realistik are addons');
   { const bai = read('app/dravo/addons/bim/ai.js'), bimJs = read('app/dravo/addons/bim/bim.js');
     ok(/addon: 'bim', group:/.test(bai) && /registerBimAi\(dv, ai\)/.test(bimJs) && !/bim_|BIM_PROMPT|ai-bim/.test(ai), "Dravo AI's BIM tools are the package's: Dravo AI names none of them"); }
@@ -1153,11 +1206,13 @@ section('the unified screen (Hybrid): one icon per meaning, the work modes, the 
 section('the scene look, and Dravo AI: sees its work, asks before it destroys');
 {
   const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
-  const src = read('app/dravo-look.js'), pure = src.slice(src.indexOf('export const LOOKS'), src.indexOf('/** The background as a picture'));
+  const src = read('app/dravo-look.js'), pure = src.slice(src.indexOf('export const LOOKS'), src.indexOf('// ---- the pictures and passes'));
   const L = await import('data:text/javascript,' + encodeURIComponent(pure));   // the part that needs no three.js
   ok(L.isWeakGpu('ANGLE (Google, Vulkan (SwiftShader Device))') && L.isWeakGpu('Intel(R) HD Graphics 4000') && !L.isWeakGpu('NVIDIA GeForce RTX 3060') && !L.isWeakGpu(''), 'a weak GPU gets the light version');
   ok(L.lookLight({ shadows: true }).sun > L.lookLight().sun && L.lookLight({ shadows: true, sunUp: false }).sun === 0, 'with shadows the sun leads; no sun at night');
-  ok([true, false].every((d) => L.lookSky(d).stops[0][0] === 0 && L.lookSky(d).stops.at(-1)[0] === 1), 'the background: light and dark');
+  ok([true, false].every((d) => { const g = L.lookGround(d); return g.back < g.axis && g.axis < 0.8 && g.grid < 0.2; }) && !/CanvasTexture|createLinearGradient/.test(src), "the ground: a quiet grid and axes, and the theme's own background");
+  const th = read('app/sketchgen-theme.css');
+  ok((th.match(/--(sheet-2|sg-surface|sg-surface-solid): var\(--sheet\)/g) || []).length === 6, 'one ground: the bars, the panels and the scene are the same colour in both themes');
   const A2 = await imp('app/dravo/ai/app-tools.js');
   ok(A2.APP_TOOLS.every((t) => A2.APP_PROMPT.includes(t.name)), "the prompt names every one of the app's tools");
   const topics = [{ slug: 'section', scope: 'mc', title: 'Section planes', keywords: ['cut'], summary: 'Cut the model' }, { slug: 'door', scope: 'mc', title: 'Doors', keywords: [], summary: 'Put a door' }];

@@ -102,7 +102,7 @@ export class View3D {
     this.c = {
       bg: t('--sheet', '#f3f6f8'), ink: t('--ink', '#17202b'), ink2: t('--ink-2', '#34404e'), sel: t('--layer-blue', '#1e48c8'),
       red: t('--layer-red', '#b3122e'), magenta: t('--layer-magenta', '#a3237a'), green: t('--layer-green', '#17703a'), blue: t('--layer-blue', '#1e48c8'), grid: t('--grid', '#d5dde5'),
-      front: dark ? '#c9c3b5' : '#f2efe7', back: dark ? '#5d7186' : '#a9bacb',
+      front: dark ? '#c6c5c2' : '#f4f3f1', back: dark ? '#66707a' : '#b9c2ca', edge: dark ? '#85837f' : '#33312f',
       cap: dark ? '#8d96a0' : '#4b5866', section: t('--layer-ochre', '#a8641a'),
     };
     this.scene.background = new THREE.Color(this.c.bg);
@@ -720,7 +720,7 @@ export class View3D {
       back = null;
       texBack = new THREE.MeshLambertMaterial({ color: this.c.back, side: THREE.BackSide, ...common });   // behind textured faces (their material is one-sided)
     }
-    const edge = new THREE.LineBasicMaterial({ color: this.c.ink, transparent: faded, opacity: faded ? 0.3 : 1, clippingPlanes: this.clip });
+    const edge = new THREE.LineBasicMaterial({ color: this.c.edge, transparent: faded, opacity: faded ? 0.3 : 1, clippingPlanes: this.clip });
     return { front, back, texBack, edge };
   }
 
@@ -1007,8 +1007,8 @@ float ccInk(float kind, vec2 q) {
     const axis = (dir, color) => {
       const o = apply(am, [0, 0, 0]), p = apply(am, mul(dir, L)), n = apply(am, mul(dir, -L));
       const pos = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...o), new THREE.Vector3(...p)]);
-      this.extras.add(new THREE.Line(pos, this.xmat('axis+' + color, () => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 }))));
-      const dm = this.xmat('axis-' + color, () => new THREE.LineDashedMaterial({ color, transparent: true, opacity: 0.6 }));
+      this.extras.add(new THREE.Line(pos, this.xmat('axis+' + color, () => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8, userData: { axis: 0.8 } }))));
+      const dm = this.xmat('axis-' + color, () => new THREE.LineDashedMaterial({ color, transparent: true, opacity: 0.6, userData: { axis: 0.6 } }));
       dm.dashSize = dm.gapSize = R / 60;
       const neg = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...o), new THREE.Vector3(...n)]), dm);
       neg.computeLineDistances();
@@ -1172,6 +1172,7 @@ float ccInk(float kind, vec2 q) {
     if (this.curveEditState) this.buildCurveEdit();   // 0.7 MD.6: the curve being edited
     if (this.drawHooks?.size) for (const h of this.drawHooks) h.built?.();
     this.cam.clip(this.radius || 20);
+    if (this.reach) this.cam.far = Math.max(this.cam.far, this.cam.distance + this.reach);   // Dravo: a world round the model (dravo-realistic.js)
     this.floats?.draw();   // 0.14 MW.156: floating views that are stale; before the others, which draw over the same canvas
     this.panes?.drawOthers();   // 0.9 RH.1: the other views of a four-view window are drawn first; the active one last, so it is what stays on the canvas
     const tc = this.tcam;

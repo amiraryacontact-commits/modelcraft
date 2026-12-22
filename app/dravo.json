@@ -10,6 +10,7 @@
     "dravo/ui.css",
     "dravo/dravo.css",
     "dravo-mode.css",
+    "dravo/panels.css",
     "dravo-hybrid.css"
   ],
   "imports": {
@@ -85,6 +86,7 @@
   "addons": [
     "dravo/addons/bim",
     "dravo/addons/metal",
-    "dravo/addons/sculpt"
+    "dravo/addons/sculpt",
+    "dravo/addons/render"
   ]
 }

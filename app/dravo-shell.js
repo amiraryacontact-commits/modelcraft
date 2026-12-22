@@ -20,7 +20,7 @@ const MORE = ['app-bar-calc', 'app-bar-reasons', 'app-bar-lessons', 'app-bar-sug
 /** The one AI moves between Dravo's views itself (the same views the switch shows). */
 export const VIEW_TOOL = {
   name: 'dravo_view',
-  description: "Switch Dravo's view. Ids: model (the 3D model), render (Realistik, photo-real), sketch and cad (Dravo CAD: plans, facades, sections, sheets) while there is a BIM building, factory (Dravo Factory: doors, windows, facades, stairs, furniture with production lists, drawings, prices, orders) and kitchen (Dravo Kitchen) when Dravo Factory is set up. renderstudio (Dravo Render: the model in a real world, real-time WebGPU and AI render) when Dravo Render is set up. sculpt (the Mesh Editor studio, when it is listed); Dravo Sculpt itself works in the model view. Returns the view now on screen and the views there are.",
+  description: "Switch Dravo's view. Ids: model (the 3D model), render (Realistik, photo-real), sketch and cad (Dravo CAD: plans, facades, sections, sheets) while there is a BIM building, factory (Dravo Factory: doors, windows, facades, stairs, furniture with production lists, drawings, prices, orders) and kitchen (Dravo Kitchen) when Dravo Factory is set up. renderstudio (Dravo Render's separate studio, when it is listed); Dravo Render itself works in the render view. sculpt (the Mesh Editor studio, when it is listed); Dravo Sculpt itself works in the model view. Returns the view now on screen and the views there are.",
   input_schema: { type: 'object', properties: { view: { type: 'string', description: 'The view id.' }, sub: { type: 'string', description: 'For cad: plan, facade, section, karkas, interior, 3d or sheets.' } }, required: ['view'] },
 };
 
