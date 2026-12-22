@@ -457,7 +457,7 @@ section('Dravo Factory and Dravo Kitchen: two views, by message only, in Dravo\'
   ok(F.themeOf('model') === 'dark' && F.themeOf('paper') === 'light', "Dravo's space is the studio's theme");
   ok(F.langOf('az') === 'az' && F.langOf('ru') === 'ru' && F.langOf('tr') === 'az' && F.langOf('ar') === 'en', 'languages the studio has go as they are, others to the nearest');
   const src = read('app/dravo-factory.js'), embed = read('app/dravo-factory-embed.js'), css = read('app/dravo-factory-embed.css');
-  ok(/dravo\.feature\(\{ id: 'factory', requires: \['viewbar', 'core'\]/.test(src) && !/use\('studio'\)/.test(src), 'a kernel feature on the shared core and view switch, not on Dravo BIM');
+  ok(/dravo\.feature\(\{ id: 'studios', requires: \['viewbar', 'core'\]/.test(src) && !/use\('studio'\)/.test(src), 'a kernel feature on the shared core and view switch, not on Dravo BIM');
   ok(!/contentDocument|contentWindow\.(?!postMessage)/.test(src), 'it does not reach into the studio\'s page');
   ok(/if \(!which \|\| e\.origin !== originOf\(which\)\) return;/.test(src) && /HOSTS\.indexOf\(e\.origin\) < 0/.test(embed), "both ends check where a message comes from (each studio: its own server's origin)");
   ok(!/parent\.document/.test(embed), 'the studio\'s page does not reach into Dravo');
@@ -596,7 +596,7 @@ section('Dravo Sculpt in Dravo\'s own scene: its package, its forms, its strokes
   ok(Object.entries(W.WORDS).every(([, o]) => keys(o) === keys(W.WORDS.az)) && Object.keys(E.BASES).every((k) => W.WORDS.az.base[k]), 'its words: the same in every language');
   // one sculptor on the screen: the Mesh Editor steps back when the package is here
   const fac = read('app/dravo-factory.js'), core = read('app/dravo-core.js'), ws = read('app/ws-sculpt.js');
-  ok(/st\.sculptTools = st\.set\.sculpt && !own\.sculpt;/.test(fac) && /\? 'sculptstudio' : id/.test(fac) && /extra \? \{ icon: null, label: extra\.label \}/.test(fac) && /label: 'Mesh Editor'/.test(fac), 'the Mesh Editor studio: only a command of the Addon menu then, without AI tools');
+  ok(/st\.sculptTools = st\.set\.sculpt && !own\.sculpt;/.test(fac) && /addon = extra && id !== 'renderstudio' \? `\$\{id\}studio` : id;/.test(fac) && /extra \? \{ icon: null, label: extra\.label \}/.test(fac) && /label: 'Mesh Editor'/.test(fac), 'the Mesh Editor studio: only a command of the Addon menu then, without AI tools');
   ok(/u\.present \|\| this\.noFade/.test(read('app/view3d.js')) && /view\.noFade = true/.test(read('app/dravo-realistic.js')) && /view\.noFade = false/.test(read('app/dravo-realistic.js')), 'in the realistic view nothing fades round the object being sculpted');
   ok(/a\.on \? ':not\(\.dv-start-card\)' : ''/.test(read('app/dravo-addons.js')), 'the start page keeps every card, whatever work mode was on last');
   const H = await imp('app/dravo-hybrid.js');
@@ -657,6 +657,57 @@ section('Dravo Render in Dravo\'s own scene: its places, its light, its cameras 
   ok(H.WORK_START.render.view === 'render' && H.WORK_START.render.panel === 'render', 'the work mode "render" starts in the realistic view with the panel');
 }
 
+section('Dravo Factory and Dravo Kitchen in Dravo\'s own scene: one package, parametric products (H8)');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8'), PKG = 'app/dravo/addons/factory';
+  const man = JSON.parse(read(`${PKG}/addon.json`)), M = await imp(`${PKG}/menus.js`), SV = await imp(`${PKG}/server.mjs`), B = await imp(`${PKG}/engine-build.mjs`), CV = await imp(`${PKG}/convert.js`), AI = await imp(`${PKG}/ai.js`);
+  ok(man.id === 'factory' && man.scripts.map((x) => x.src).join() === 'factory.js' && man.server === 'server.mjs' && JSON.parse(read('app/dravo.json')).addons.includes('dravo/addons/factory'), 'its manifest, and its folder in Dravo\'s');
+  // the studio's files: only its pictures, never out of the folder
+  const root = path.join(REPO, 'tests');
+  ok([ '../.env', 'src/App.jsx', 'polyhaven/../../.env', 'textures/%2e%2e/%2e%2e/.env', 'textures/x.js', '' ].every((f) => !SV.publicFile(root, f)) && !!SV.publicFile(root, 'textures/wood/a.jpg'), 'its server gives pictures, ornaments and fonts of the studio, nothing else');
+  ok(B.patchSource("load('/textures/a.jpg'); f('/fonts/N.ttf')", 'C:\\s\\src\\x.js', '/f/') === "load('/f/textures/a.jpg'); f('/f/fonts/N.ttf')" && B.patchSource("'/textures/a.jpg'", '/s/node_modules/x.js', '/f/') === null, "the studio's own asset paths are asked from Dravo's server");
+  // the record on a placement: kept through a file, spaces and all, in pieces a text value holds
+  const long = { product: 'kitchen', wall: 200, params: { a: ' x '.repeat(3000), b: [1, { c: 'ə — "q" \\ ' }] } }, list = M.writeRecord([{ key: 'Kod', value: 'K1' }], long);
+  ok(list.length > 3 && list[0].key === 'Kod' && list.every((x) => x.value.length <= 4000 && x.value === x.value.trim()), 'a product is written on its placement in pieces, beside the texts that are there');
+  ok(JSON.stringify(M.readRecord([...list].reverse())) === JSON.stringify(long) && M.writeRecord(list, { ...long, params: { a: 1 } }).length === 2, 'read back the same; written again it leaves no old piece');
+  ok([[], [{ key: 'dravo.factory', value: '{' }], [{ key: 'dravo.factory', value: '{"product":"moon","params":{}}' }]].every((l) => M.readRecord(l) === null), 'what is not a product is not read as one');
+  { const m = new Model(), d = m.newDef('group', 'D'), iid = m.place(m.root, d.id, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    m.setUserText(m.root, iid, list);
+    const again = new Model(); again.load(JSON.parse(m.snapshot()));
+    ok(JSON.stringify(M.readRecord([...again.root.insts.values()][0].userText)) === JSON.stringify(long), 'and it is in the saved file'); }
+  // where it stands
+  const { apply } = await imp('app/vec.js'), near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  const room = (w, d) => ({ product: 'kitchen', params: { room: { width: w, depth: d } } }), at = M.atMatrix([5, 6, 0], 90, { min: [-1, -1, 0], max: [1, 1, 2] });
+  ok(near(apply(M.keptMatrix(at, room(3, 4), room(5, 3)), [-2.5, 1.5, 0]), apply(at, [-1.5, 2, 0])), "a kitchen's back-left corner stays when its room changes, turned too");
+  ok(near(apply(M.besideMatrix({ min: [0, 0, 0], max: [4, 3, 3] }, { min: [-2, -1, 0], max: [2, 1, 2] }), [-2, -1, 0]), [5, 0, 0]) && near(at.slice(12, 15), [5, 6, 0]), 'a new one stands beside the model, clear of it');
+  // the catalogue over the engine (a small one here): settings, limits, what they answer
+  const deep = (o, k) => k.reduce((x, y) => x?.[y], o), put = (o, [k, ...rest], v) => ({ ...o, [k]: rest.length ? put(o[k] || {}, rest, v) : v });
+  const door = { sanitize: (p) => ({ ...p }), defaultParams: { designId: null, width: 0.9, height: 2.1, leafCount: 1, leafLayout: 'equal', openAngle: 40, materials: { door: 'oak' } }, build: (p, c) => ({ p, c }) };
+  const E = {
+    getProduct: () => door, canProduce: () => false, pickLabel: (x, l) => (typeof x === 'string' ? x : x?.[l] || x?.az || ''), getPath: (o, p) => deep(o, p.split('.')), setIn: put, isVisible: (c, ctx) => !c.when || c.when(ctx),
+    MATERIAL_CATALOG: { wood: [{ id: 'oak', name: 'Palıd', baseColor: '#a07040' }, { id: 'white', name: 'Ağ', baseColor: '#ffffff' }], metal: [], stone: [] }, LACQUERS: [], PH_SETS: {}, STONE_SETS: {}, KITCHEN_STYLES: [], STYLE_OPTIONS: { front: [], handle: [], wallRow: [] }, DRESS_OPTIONS: { cornice: [], ornament: [], stool: [], rug: [] }, APPLIANCE_KINDS: {}, MODULES: {}, MODELS_REGISTRY: [],
+    DESIGN_FAMILIES: [{ id: 'all', label: 'Hamısı' }, { id: 'glazed', label: 'Şüşəli' }], listDesigns: () => [{ id: 'd1', label: 'Bir', family: 'glazed' }, { id: 'd2', label: 'İki', family: 'glazed' }], designPatch: (id) => ({ designId: id, materials: { door: 'white' } }),
+    DOOR_MENU: { submenus: [{ id: 'style', label: { az: 'Stil' }, controls: [{ type: 'custom', section: 'doorStyle' }, { type: 'custom', section: 'cadImport' }] },
+      { id: 'size', label: 'Ölçü', summary: (c) => `${c.door.width}`, controls: [{ type: 'custom', section: 'leafCount' }, { type: 'slider', bind: 'door.width', label: 'En', min: 0.6, max: 3, step: 0.01, scale: 1000, unit: 'mm' }, { type: 'slider', bind: 'door.height', label: 'Hündürlük', min: 1.8, max: 3, step: 0.01 }, { type: 'slider', bind: 'door.openAngle', label: 'Açılma', min: 0, max: 90, step: 1 }] },
+      { id: 'mat', label: 'Material', controls: [{ type: 'swatches', bind: 'door.materials.door', label: 'Qapı', categories: ['wood'] }] }] },
+  };
+  const C = M.catalog(E), d0 = C.start('door');
+  ok(d0.params.designId === 'd1' && C.menus(d0).map((x) => x.controls.map((c) => c.path || c.type).join('+')).join() === 'designs,door.leaves+door.width+door.height+stand.wallThicknessMm,door.materials.door', "the engine's menu as the panel takes it: the wall comes to it, the stand's own (how far it is open) goes", C.menus(d0));
+  const s1 = C.set(d0, { width: 9, 'stand.wallThicknessMm': 300, 'materials.door': 'gold', nope: 1, leaves: '1.5' });
+  ok(s1.rec.wall === 300 && s1.rec.params.frameDepth === 0.3 && s1.rec.params.leafCount === 2 && s1.errors.length === 3 && s1.set.join() === 'door.width,stand.wallThicknessMm,door.leaves' && d0.wall === 200, 'a value goes to its limits and what is not possible is said, not done', s1);
+  ok(C.resize(d0, { width: 1.2, height: 2.4, thick: 0.25 }).rec.params.height === 2.4 && C.design(d0, 'd2').params.materials.door === 'white' && C.design(d0, 'd2').params.width === 0.9, 'a size from the model; a design keeps the size');
+  ok(C.build(d0).p.openAngle === 0 && C.build(d0).c.wallThickness === 0.2, 'it goes into the model shut');
+  ok(CV.partName('left_handle_2') === CV.partName('handle') && CV.libraryPaint({ transmission: 0.9, roughness: 0, color: { r: 1, g: 1, b: 1 } }) === 'mat:glass-clear', 'its parts and glass have Dravo\'s names');
+  // Dravo AI and the page
+  const names = AI.factoryToolSchemas().map((t) => t.name);
+  ok(names.length === 8 && names.filter((n) => n !== 'factory_designs').every((n) => AI.FACTORY_AI_PROMPT.includes(n)) && AI.settingsOf(C, d0).some((x) => x.path === 'door.width' && x.unit === 'm' && x.max === 3), "the AI's tools, each taught in the prompt; the settings as it reads them", names);
+  const src = read(`${PKG}/factory.js`), fac = read('app/dravo-factory.js'), H = await imp('app/dravo-hybrid.js'), core = read('app/dravo-core.js');
+  ok(/over: \{ path: was\.path, iid: was\.iid \}/.test(src) && /again\.def = made\.def\.id;/.test(core), 'a change is made in the same placement');
+  ok(!/iframe|postMessage/.test(src) && /if \(own\.factory\) return true;/.test(fac) && /factory: here\.has\('factory'\), kitchen: here\.has\('factory'\)/.test(fac), 'no second screen: the separate studios are only commands of the Addon menu then, without AI tools');
+  ok(H.WORK_START.furniture.view === 'model' && H.WORK_START.furniture.panel === 'factory' && H.WORK_START.furniture.studio === 'factory' && /use\('factory'\) \|\| api\.use\('studios'\)/.test(read('app/dravo-welcome.js')), 'the work mode and the start page open it in the model; without its package, the studio');
+  ok(/x\.key\.startsWith\('dravo\.'\)/.test(read('app/info-sections-ui.js')), "its record is not among the user's own texts");
+}
+
 section('one starter for every studio: the Dravo Render opening screen, in Dravo');
 {
   const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
@@ -712,7 +763,7 @@ section('Sketch → Dravo Kitchen, model ↔ Dravo Factory: the shape read, the 
   ok(/menu: Object\.freeze\(\{\s*context\(fn(, \{ addon = null \} = \{\})?\)/.test(ker) && /contextItems,/.test(ker), 'features add right-click items through the kernel');
   ok(/window\.dravo\?\.contextItems\?\.\(sel/.test(menu), "the model's right-click menu shows them");
   ok(/Dravo Factory-də düzəlt/.test(src) && /Dravo Kitchen: mətbəxə çevir/.test(src) && /'Yerinə qoy'/.test(src), 'Make in Dravo Factory, Turn into a Dravo Kitchen, Put it back');
-  ok(/hideSel\(d, S\.withOutline\(d, link\.source\.sel\), true\)/.test(src) && /touched: src \? \[src\.def\.id\] : \[\]/.test(src) && /\[model\.root\.id, \.\.\.\(opts\.touched \|\| \[\]\)\]/.test(read('app/dravo-core.js')), 'what it replaces is hidden in the same undo step, not deleted');
+  ok(/hideSel\(d, S\.withOutline\(d, link\.source\.sel\), true\)/.test(src) && /touched: src \? \[src\.def\.id\] : \[\]/.test(src) && /model\.root\.id, \.\.\.\(opts\.touched \|\| \[\]\)\]/.test(read('app/dravo-core.js')), 'what it replaces is hidden in the same undo step, not deleted');
 }
 {
   const kn = (await imp('app/dravo/kernel.js')).createKernel({ win: null, appReady: Promise.resolve(true), log: { error() {}, warn() {} } });

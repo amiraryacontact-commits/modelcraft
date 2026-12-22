@@ -143,6 +143,7 @@
     'Trim': ['Kəsib təmizlə', 'Обрезать', 'Kırp', 'قص', 'برش', 'Qirqish'],
     'Split': ['Böl', 'Разделить', 'Böl', 'تقسيم', 'تقسیم', 'Boʻlish'],
     'Soften edges…': ['Kənarları yumşalt…', 'Сгладить рёбра…', 'Kenarları yumuşat…', 'تنعيم الحواف…', 'نرم کردن لبه‌ها…', 'Qirralarni yumshatish…'],
+    'Fur and hair': ['Xəz və tük', 'Мех и волосы', 'Kürk ve saç', 'فرو وشعر', 'خز و مو', 'Moʻyna va soch'],
     'Weld edges': ['Kənarları birləşdir', 'Сшить рёбра', 'Kenarları kaynakla', 'لحام الحواف', 'اتصال لبه‌ها', 'Qirralarni birlashtirish'],
     'Cut list…': ['Kəsim siyahısı…', 'Карта раскроя…', 'Kesim listesi…', 'قائمة القطع…', 'لیست برش…', 'Kesim roʻyxati…'],
     'Wood joint…': ['Taxta birləşməsi…', 'Столярное соединение…', 'Ahşap birleşim…', 'وصلة خشب…', 'اتصال چوب…', 'Yogʻoch birikma…'],

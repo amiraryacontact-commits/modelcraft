@@ -55,7 +55,7 @@ const KINDS = [
     icon: 'kitchen',
     // Dravo Kitchen when Dravo Factory is set up on this server; else the cabinet add-on, as before
     after: async (api) => {
-      const F = api.use('factory');
+      const F = api.use('factory') || api.use('studios');   // in the model's scene, or the separate studio where its package is not here
       if (F && (await F.available())) return F.open('kitchen');
       window.ccAddons?.loader?.setEnabled?.('cabinetcraft', true);
     },
@@ -70,8 +70,8 @@ const KINDS = [
     badge: 'mm',
     icon: 'furnish',
     after: async (api) => {
-      const F = api.use('factory');
-      if (F && (await F.available())) return F.open('factory');
+      const F = api.use('factory') || api.use('studios');
+      if (F && (await F.available())) return F.open(api.use('factory') ? 'furniture' : 'factory');
     },
   },
   {
@@ -110,7 +110,7 @@ const KINDS = [
     // where that is not set up on this server either, Realistik
     after: async (api) => {
       if (api.use('render')) return api.use('render').open();
-      await api.use('factory')?.available?.();
+      await api.use('studios')?.available?.();
       if (api.views.list().some((v) => v.id === 'renderstudio')) return api.views.set('renderstudio');
       const R = api.use('realistic');
       if (R) R.enable({ sky: 'daylight', ground: 'brushed_concrete_04', rayTracing: true });

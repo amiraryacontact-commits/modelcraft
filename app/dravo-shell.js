@@ -20,7 +20,7 @@ const MORE = ['app-bar-calc', 'app-bar-reasons', 'app-bar-lessons', 'app-bar-sug
 /** The one AI moves between Dravo's views itself (the same views the switch shows). */
 export const VIEW_TOOL = {
   name: 'dravo_view',
-  description: "Switch Dravo's view. Ids: model (the 3D model), render (Realistik, photo-real), sketch and cad (Dravo CAD: plans, facades, sections, sheets) while there is a BIM building, factory (Dravo Factory: doors, windows, facades, stairs, furniture with production lists, drawings, prices, orders) and kitchen (Dravo Kitchen) when Dravo Factory is set up. renderstudio (Dravo Render's separate studio, when it is listed); Dravo Render itself works in the render view. sculpt (the Mesh Editor studio, when it is listed); Dravo Sculpt itself works in the model view. Returns the view now on screen and the views there are.",
+  description: "Switch Dravo's view. Ids: model (the 3D model), render (Realistik, photo-real), sketch and cad (Dravo CAD: plans, facades, sections, sheets) while there is a BIM building, factory and kitchen (the separate Factory and Kitchen studios with their orders, when they are listed); Dravo Factory and Dravo Kitchen themselves work in the model view. renderstudio (Dravo Render's separate studio, when it is listed); Dravo Render itself works in the render view. sculpt (the Mesh Editor studio, when it is listed); Dravo Sculpt itself works in the model view. Returns the view now on screen and the views there are.",
   input_schema: { type: 'object', properties: { view: { type: 'string', description: 'The view id.' }, sub: { type: 'string', description: 'For cad: plan, facade, section, karkas, interior, 3d or sheets.' } }, required: ['view'] },
 };
 
@@ -122,6 +122,7 @@ function dravoSettings(api, dlg, pane) {
   };
 
   async function paint() {
+    const own = !!api.use('factory');   // Dravo Factory's package: in the model's own scene
     let st = null;
     try { const r = await fetch('/api/dravo/status', { cache: 'no-store' }); st = r.ok ? await r.json() : null; } catch {}
     if (!st) { for (const [id] of SECS) list(id).innerHTML = row(false, 'Server vəziyyəti oxunmadı', 'Dravo serveri işləyirmi? (node devshell/serve.mjs)'); return; }
@@ -139,13 +140,13 @@ function dravoSettings(api, dlg, pane) {
         b.autostart ? '' : '.env-də DRAVO_BIM_DIR verin və serveri yenidən başladın.'),
       row(null, `Ünvan: ${esc(b.url)} · çertyojlar Dravo CAD-da, model 3D səhnədə`),
     ].join('');
-    const f = st.factory || {};
+    const f = st.factory || {}, e = st.factoryEngine;
     const FWHY = { 'not-set': '.env-də DRAVO_FACTORY_DIR (3DGEN-Factory qovluğu) verin və serveri yenidən başladın.', 'not-a-studio': 'Həmin qovluqda 3DGEN-Factory tapılmadı.', 'no-node-modules': 'Həmin qovluqda bir dəfə "npm install" işlədin.' };
     list('factory').innerHTML = [
-      row(!f.set || f.missing ? false : f.up ? true : null,
-        !f.set ? 'Dravo Factory qoşulmayıb' : f.missing ? 'Dravo Factory başlaya bilmir' : f.up ? 'Dravo Factory işləyir' : 'Dravo Factory dayanıb: Factory və ya Kitchen açılanda özü başlayacaq',
+      row(!f.set || f.missing ? false : own || f.up ? true : null,
+        !f.set ? 'Dravo Factory qoşulmayıb' : f.missing ? 'Dravo Factory başlaya bilmir' : own ? (e?.built ? 'Dravo Factory hazırdır: modelin öz səhnəsində işləyir' : 'Dravo Factory hazırdır: panel ilk dəfə açılanda mühərriki yığılacaq (bir neçə saniyə)') : f.up ? 'Dravo Factory işləyir' : 'Dravo Factory dayanıb: Factory və ya Kitchen açılanda özü başlayacaq',
         FWHY[f.missing] || ''),
-      row(null, 'Qapı, pəncərə, fasad, pilləkən, mebel və mətbəx: istehsal siyahısı, çertyoj, qiymət, sifariş. Görünüş açarında Factory və Kitchen.'),
+      row(null, `Qapı, pəncərə, fasad, pilləkən, mebel və mətbəx: istehsal siyahısı, çertyoj və qiymət. ${own ? 'Sağdakı Factory panelində; sifariş kitabı ayrı studiyadadır (Addon menyusu).' : 'Görünüş açarında Factory və Kitchen.'}`),
     ].join('');
     const r = st.realistic;
     const gpu = typeof navigator !== 'undefined' && !!navigator.gpu;

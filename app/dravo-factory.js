@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
- * dravo-factory.js — the feature 'factory': Dravo's studios in Dravo: Dravo Factory, Dravo Kitchen and Dravo Render.
+ * dravo-factory.js — the feature 'studios': Dravo's separate studios in Dravo: Dravo Factory, Dravo Kitchen and Dravo Render.
+ * Where an add-on package does a studio's work in the model's own scene (app/dravo/addons: factory, render, sculpt), the
+ * studio is only a command of the Addon menu.
  * The 3DGEN-Factory studio (doors, windows, facades, stairs, furniture, kitchens, with production lists, drawings,
  * prices, orders) runs on its own origin (devshell/serve.mjs starts it from DRAVO_FACTORY_DIR; its look and name are
  * Dravo's: devshell/factory/vite.dravo.mjs + app/dravo-factory-embed.{js,css}). Here it is two views in the view switch,
@@ -322,7 +324,7 @@ function activateFactory(api) {
   const toolAddon = (name) => (/^kitchen_/.test(name) ? 'kitchen' : /^factory_/.test(name) ? 'factory' : /^render_/.test(name) ? 'renderstudio'
     : /^sculpt_/.test(name) ? 'sculpt' : name === 'studio_to_model' ? ['factory', 'kitchen'] : null);
   /** A studio beside its own package: what the Addon menu and the open view call it. */
-  const SEPARATE = { sculpt: { title: 'Sculpt Studio (Mesh Editor)', label: 'Mesh Editor' }, renderstudio: { title: 'Render Studio (ayrı dünya)', label: 'Render Studio' } };
+  const SEPARATE = { factory: { title: 'Factory Studio (ayrı ekran)', label: 'Factory Studio' }, kitchen: { title: 'Kitchen Studio (ayrı ekran)', label: 'Kitchen Studio' }, sculpt: { title: 'Sculpt Studio (Mesh Editor)', label: 'Mesh Editor' }, renderstudio: { title: 'Render Studio (ayrı dünya)', label: 'Render Studio' } };
   const guard = async (fn) => { const r = await fn(); if (r?.ok === false) throw new Error(r.error || 'alınmadı'); return r ?? { ok: true }; };
   const addonCommands = (id) => {
     const openCmd = { id: 'open', label: 'Aç', icon: STUDIOS[id].ico, title: `${STUDIOS[id].name}-i aç`, run: () => api.views.set(id) };
@@ -341,11 +343,11 @@ function activateFactory(api) {
   };
 
   // ---- the views: Factory and Kitchen in the switch (when the studio is set up on this server) ----
-  /** Which studios have a package of their own here (features 'sculpt' and 'render', app/dravo/addons)? Known once the page's scripts have run. */
+  /** Which studios have a package of their own here (features 'sculpt', 'render' and 'factory', app/dravo/addons)? Known once the page's scripts have run. */
   async function ownPackages() {
     if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
     const here = new Set((await dravo.settled()).filter((f) => f.state !== 'failed').map((f) => f.id));
-    return { sculpt: here.has('sculpt'), renderstudio: here.has('render') };
+    return { sculpt: here.has('sculpt'), renderstudio: here.has('render'), factory: here.has('factory'), kitchen: here.has('factory') };
   }
   const offs = [];
   api.onStop(() => offs.splice(0).forEach((f) => f()));
@@ -356,11 +358,11 @@ function activateFactory(api) {
     const own = await ownPackages();
     for (const [id, v] of Object.entries(STUDIOS)) {
       if (!st.set[v.server]) continue;
-      // with Dravo Sculpt's or Dravo Render's package (addons/sculpt, addons/render) that work is in the model's own scene: the
+      // with a package of its own (addons/sculpt, addons/render, addons/factory) that work is in the model's own scene: the
       // separate studio stays a command of the Addon menu, off the view switch (no icon), without tools or a menu item of its own
-      const extra = own[id] ? SEPARATE[id] : null, addon = extra && id === 'sculpt' ? 'sculptstudio' : id;
-      offs.push(api.addon({ id: addon, title: extra?.title || v.name, icon: v.ico, ...ADDON[id], ...(extra ? { workModes: [] } : {}), commands: addonCommands(id) }));
-      if (id === 'factory' || id === 'kitchen') offs.push(dravo.report.register({ id: id + '-production', title: `İstehsal siyahısı (${v.name})`, addon: id, icon: 'ti-list-check',
+      const extra = own[id] ? SEPARATE[id] : null, addon = extra && id !== 'renderstudio' ? `${id}studio` : id;
+      offs.push(api.addon({ id: addon, title: extra?.title || v.name, icon: v.ico, ...ADDON[id], ...(extra ? { workModes: [] } : {}), commands: addonCommands(id).filter((c) => !extra || !(st.set.factory && own.factory && c.id === 'from-selection')) }));
+      if (!extra && (id === 'factory' || id === 'kitchen')) offs.push(dravo.report.register({ id: id + '-production', title: `İstehsal siyahısı (${v.name})`, addon: id, icon: 'ti-list-check',
         build: async () => productionReport(v.name, await call(id, 'get_production', {}, { ms: 60000 })) }));
       // its view in the shared switch (dravo-viewbar.js)
       offs.push(api.views.register({ id, label: v.label, icon: v.ico, title: v.title, order: 60 + Object.keys(STUDIOS).indexOf(id), enter: () => open(id), leave: () => close(), addon, ...(extra ? { icon: null, label: extra.label } : {}) }));
@@ -376,6 +378,8 @@ function activateFactory(api) {
     }
     if (!st.set.factory) return false;
     st.available = true;
+    if (own.factory) return true;   // its package has the tools
+    st.factoryTools = true;
     offs.push(api.ai.prompt.add(FACTORY_PROMPT, 40, { addon: ['factory', 'kitchen'] }));
     for (const def of FACTORY_TOOLS) {
       offs.push(api.ai.tools.register({
@@ -700,7 +704,7 @@ function activateFactory(api) {
     if (!sel.some((x) => ['f', 'e', 'i'].includes(x.t))) return [];
     const items = [];
     if (st.sculptTools && selectedObject()) items.push({ k: 'sculpt', icon: 'bi-brush', label: 'Dravo Sculpt-da yon', run: run(async () => { await api.views.set('sculpt'); return sendToSculpt({ what: 'selection' }); }) });
-    if (!st.available) return items;
+    if (!st.factoryTools) return items;
     let r = null;
     try { r = selection(); } catch {}
     if (!r) return items;
@@ -713,4 +717,4 @@ function activateFactory(api) {
   api.provide({ available: () => available, call, toModel, factoryFromSelection, kitchenFromSelection, open: (which = 'factory') => api.views.set(which), close: () => api.views.set('model'), status: () => ({ ...st, frames: Object.keys(st.frames) }), post });
 }
 
-if (typeof document !== 'undefined') dravo.feature({ id: 'factory', requires: ['viewbar', 'core'], activate: activateFactory });
+if (typeof document !== 'undefined') dravo.feature({ id: 'studios', requires: ['viewbar', 'core'], activate: activateFactory });

@@ -103,7 +103,7 @@ function activateViewbar(api) {
   paint();
 
   // ---- Dravo AI: one tool for every view (the add-ons' views come and go with them) ----
-  api.ai.prompt.add('## Görünüşlər\nstudio_view switches the view switch over the viewport: model (modelling) and the views of the add-ons that are on (Dravo BIM: sketch and cad while there is a building; Realistik: render; the studios: factory, kitchen, renderstudio; sculpt is a studio only when the Dravo Sculpt package is not here, with it sculpting is done in the model view). The scene context says which view is on.', 8);
+  api.ai.prompt.add('## Görünüşlər\nstudio_view switches the view switch over the viewport: model (modelling) and the views of the add-ons that are on (Dravo BIM: sketch and cad while there is a building; Realistik: render; the separate studios: factory, kitchen, renderstudio, sculpt, only when they are listed: Dravo Factory, Dravo Kitchen and Dravo Sculpt work in the model view, Dravo Render in the render view). The scene context says which view is on.', 8);
   api.ai.tools.register({
     name: 'studio_view',
     description: 'Switch the view: model (the modelling view), sketch (the first masses of a BIM building, to edit them; then bim_build rebuilds the building), cad (Dravo CAD: plans, facades, sections, frame, interior, sheets, drawn and edited 2D; its edits come back into the model when leaving CAD), render (realistic), or a studio (factory, kitchen, renderstudio). Only the views whose add-on is on are there; the result lists them.',

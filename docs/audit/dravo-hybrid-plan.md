@@ -360,7 +360,7 @@ Hər addon-un manifest-i hansı ortaq hissələri işlətdiyini deyir. Addon men
 - **Düzəliş:** `set_theme` xətası.
 
 ### H8: Bir səhnə: studiyalar ortaq səhnəyə köçür
-**Vəziyyət (2026-12-22): Sculpt və Render hazırdır.** Factory və Kitchen hələ öz səhnələrindədir (iframe).
+**Vəziyyət (2026-12-22): hazırdır.** Sculpt, Render, Factory və Kitchen Dravo-nun bir səhnəsində işləyir. Köhnə ayrı ekranlar yalnız Addon menyusunda qalır.
 
 - **Dravo Sculpt** artıq ayrı paketdir (`app/dravo/addons/sculpt/`) və modelin öz obyektləri üzərində, Dravo səhnəsində işləyir: göndərmə və qaytarma yoxdur. Fırçalar nüvənin mühərrikidir (`mesh/sculpt.js`, `mesh/paint.js`); paketin öz mühərriki (`engine.js`) 8 hazır forma düzəldir, obyekti yonmaq üçün xırda üçbucaqlara bölür (kənarlar iti qalır) və Dravo AI-ın vuruşlarını çəkir.
 - **Dravo AI:** 8 alət (`sculpt_state`, `sculpt_base_mesh`, `sculpt_stroke`, `sculpt_paint`, `sculpt_detail`, `sculpt_start`, `sculpt_brush`, `sculpt_finish`), koordinatlar modelin metrlərindədir.
@@ -369,6 +369,13 @@ Hər addon-un manifest-i hansı ortaq hissələri işlətdiyini deyir. Addon men
 - **Dravo Render** ayrı paketdir (`app/dravo/addons/render/`) və Realistik görünüşdə, modelin öz səhnəsində işləyir: göndərmə yoxdur. Öz mühərriki (`engine.js`, three.js-siz, Node-da yoxlanır) modelin ətrafında mühit qurur (studiya, şəhər, meşə, dağ, dəniz), günün saatına görə işıq, kamera yerləri və video yolları verir. Mühit modelə və fayla yazılmır.
 - **Render: Dravo AI** 5 alət: `render_state`, `render_set`, `render_camera`, `render_picture`, `render_video`. Paket olanda köhnə Render Studio yalnız Addon menyusunda qalır (AI alətləri olmadan); paket olmasa, əvvəlki kimi işləyir.
 - **Realistik nüvəsinə əlavə** (`dravo-realistic.js`): `setLight`, `setWorld`, `shoot` (istənilən ölçüdə son keyfiyyətli şəkil). Çıxanda modelin öz günəşi və kölgə ayarı qaytarılır; materialın şəkli gec gələndə izlənən səhnə yenidən qurulur; günəşin istiqaməti mərkəzdən uzaq modeldə də düzgündür.
+- **Dravo Factory və Dravo Kitchen** bir paketdir (`app/dravo/addons/factory/`, Addon menyusunda iki addon). Bir panel 7 məhsul düzəldir: qapı, pəncərə, vitraj, fasad, pilləkən, mebel, mətbəx.
+  - **Mühərrik:** məhsulların mühərriki 3DGEN-Factory-nin öz kodundan (yalnız oxunur) Dravo serverində yığılır (`engine-build.mjs`, `studio-entry.js`) və ilk istifadədə yüklənir. `DRAVO_FACTORY_DIR` yoxdursa, paket görünmür.
+  - **Məhsul parametrik qalır:** parametrlər yerləşdirmənin öz üzərində (`dravo.factory` mətnləri), yəni model faylında saxlanılır. Dəyişiklik eyni yerdə, bir undo addımı ilə olur. Nüsxələr bir-birindən asılı deyil.
+  - **Seçimdən:** çəkilmiş I, L, U forması mətbəxə, qapı və ya pəncərə yeri məhsula çevrilir; mənbə silinmir, gizlədilir.
+  - **Hesabat:** sex vərəqləri PDF və CSV, məhsul siyahısı və istehsal ortaq hesabat sistemindədir. Qiymətlər nümunədir.
+  - **Dravo AI:** 8 alət: `factory_state`, `factory_designs`, `factory_materials`, `factory_make`, `factory_change`, `factory_cabinets`, `factory_production`, `factory_save`.
+- **Nüvəyə əlavə** (`dravo-core.js`): `insertGlb`-də `over` (mövcud yerləşdirmənin içində yenidən qurmaq).
 
 Hər studiyanın əsas funksiyası ortaq three.js 3D səhnəsində (və ortaq CAD səhnəsində) addon kimi işləyir; iframe-lər Hibrid-də bağlanır. Hər studiya öz paketində (`addons/<id>/`) öz mühərrikini saxlaya bilər; mühərrik ortaq səhnənin obyektləri ilə işləyir və nəticəni oraya yazır. Sıra: Sculpt → Render (işıq, mühit, material, şəkil) → Factory/Kitchen (parametrik məhsullar). Hər addım ayrıca planlanır və təsdiqlənir.
 

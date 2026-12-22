@@ -12,9 +12,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'app');
-export const FILES = ['dravo/ai/model-tools.js', 'dravo/ai/app-tools.js', 'dravo-core.js', 'dravo-addons.js', 'dravo-mode.js', 'dravo-shell.js', 'dravo-factory.js', 'dravo/addons/bim/ai.js', 'dravo/addons/metal/ai.js', 'dravo/addons/sculpt/ai.js', 'dravo/addons/render/ai.js'];
-/** Tools that stand in for a package that is not here (dravo-factory.js: the Mesh Editor's, without Dravo Sculpt's package): never both at once. */
-const STANDS_IN = { 'dravo/addons/sculpt/ai.js': 'dravo-factory.js', 'dravo/addons/render/ai.js': 'dravo-factory.js' };
+export const FILES = ['dravo/ai/model-tools.js', 'dravo/ai/app-tools.js', 'dravo-core.js', 'dravo-addons.js', 'dravo-mode.js', 'dravo-shell.js', 'dravo-factory.js', 'dravo/addons/bim/ai.js', 'dravo/addons/factory/ai.js', 'dravo/addons/metal/ai.js', 'dravo/addons/sculpt/ai.js', 'dravo/addons/render/ai.js'];
+/** Tools that stand in for a package that is not here (dravo-factory.js: a separate studio's, without the package that does its work in the model): never both at once. */
+const STANDS_IN = { 'dravo/addons/factory/ai.js': 'dravo-factory.js', 'dravo/addons/sculpt/ai.js': 'dravo-factory.js', 'dravo/addons/render/ai.js': 'dravo-factory.js' };
 
 /** Every tool a module exports: arrays of { name, description, input_schema } and single ones. */
 export function toolsOf(mod) {

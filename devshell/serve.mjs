@@ -459,7 +459,7 @@ let serverAddonsP = null;
 export function serverAddons(layer = dravoLayer()) {
   if (serverAddonsP) return serverAddonsP;
   serverAddonsP = (async () => {
-    const host = { guardRefusal, childEnv, readJsonBody, readRaw, log: console };
+    const host = { guardRefusal, childEnv, readJsonBody, readRaw, log: console, vendorDir: VENDOR };
     const out = [];
     for (const p of layer.packages || []) {
       if (!p.server || !/^[\w.-]+\.mjs$/.test(p.server)) continue;

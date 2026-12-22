@@ -14,6 +14,7 @@
 html[data-dravo-mode="hybrid"] :is(header.app-bar, main.mc > .mc-tools, nav.sg-tool-rail, .sg-bottom-dock, .sg-bvs),
 html[data-dravo-mode="hybrid"] :is(header.app-bar, main.mc > .mc-tools, nav.sg-tool-rail, .sg-bottom-dock, .sg-bvs) * { visibility: hidden !important; pointer-events: none !important; }
 html[data-dravo-mode="hybrid"] :is(header.app-bar, main.mc > .mc-tools, nav.sg-tool-rail, .sg-bottom-dock, .sg-bvs) { opacity: 0 !important; transition: none !important; }
+html[data-dravo-mode="hybrid"] .shell-phone-bar { display: none !important; }   /* the small screen's own row: the bars and the docks have its buttons */
 html[data-dravo-mode="hybrid"] main.mc > .mc-tools { top: 0 !important; height: 46px !important; min-height: 0 !important; max-height: 46px !important; overflow: hidden !important; z-index: 1 !important; }
 html[data-dravo-mode="hybrid"] nav.sg-tool-rail { z-index: 1 !important; }
 html[data-dravo-mode="hybrid"] .sg-bottom-dock { left: var(--dvh-tx, 50%) !important; bottom: calc(var(--dvh-foot) + var(--dvh-gap)) !important; width: var(--dvh-tw, 320px) !important; max-width: none !important; height: 40px !important; overflow: hidden; transform: none !important; z-index: 1 !important; }

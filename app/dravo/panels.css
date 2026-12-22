@@ -36,17 +36,17 @@
 
 /* ---- a tick is a switch, its name first ---- */
 .mc-panel .mc-check:has(> input[type="checkbox"]) { min-height: 30px; gap: 10px; justify-content: space-between; }
-.mc-panel .mc-check > input[type="checkbox"], .dv-sp-chk > input[type="checkbox"], .sg-bim-check > input[type="checkbox"] {
+.mc-panel .mc-check > input[type="checkbox"], .dv-sp-chk > input[type="checkbox"], .dv-fc-chk > input[type="checkbox"], .sg-bim-check > input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; order: 2; flex: none; position: relative; box-sizing: border-box; width: 30px !important; height: 18px !important; min-width: 0; margin: 0; padding: 0 !important; cursor: pointer;
   border: 0 !important; border-radius: 9px !important; background: color-mix(in srgb, var(--ink) 20%, transparent) !important; transition: background 140ms ease;
 }
-.mc-panel .mc-check > input[type="checkbox"]::before, .dv-sp-chk > input[type="checkbox"]::before, .sg-bim-check > input[type="checkbox"]::before {
+.mc-panel .mc-check > input[type="checkbox"]::before, .dv-sp-chk > input[type="checkbox"]::before, .dv-fc-chk > input[type="checkbox"]::before, .sg-bim-check > input[type="checkbox"]::before {
   content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform 140ms ease;
 }
-:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:checked { background: var(--sg-accent) !important; }
-:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:checked::before { transform: translateX(12px); }
-:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:focus-visible { outline: 2px solid var(--sg-accent-ring); outline-offset: 2px; }
-:is(.mc-panel .mc-check, .dv-sp-chk, .sg-bim-check) > input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+:is(.mc-panel .mc-check, .dv-sp-chk, .dv-fc-chk, .sg-bim-check) > input[type="checkbox"]:checked { background: var(--sg-accent) !important; }
+:is(.mc-panel .mc-check, .dv-sp-chk, .dv-fc-chk, .sg-bim-check) > input[type="checkbox"]:checked::before { transform: translateX(12px); }
+:is(.mc-panel .mc-check, .dv-sp-chk, .dv-fc-chk, .sg-bim-check) > input[type="checkbox"]:focus-visible { outline: 2px solid var(--sg-accent-ring); outline-offset: 2px; }
+:is(.mc-panel .mc-check, .dv-sp-chk, .dv-fc-chk, .sg-bim-check) > input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .sg-bim-check { justify-content: space-between; min-height: 28px; }
 
 /* ---- a slider ---- */
@@ -78,27 +78,27 @@
 
 /* ---- the add-ons' panels: one head, one margin, one field ---- */
 .dv-panel.dv-panel { font: 450 12px/1.4 var(--font); background: var(--sheet); color: var(--ink); }
-.dv-panel > :is(.sg-bim-head, .dv-mt-head, .dv-sp-head, .dv-rn-head) { flex: none; box-sizing: border-box; height: 44px; padding: 0 8px 0 var(--dvp-pad); gap: 8px; border-bottom: 1px solid var(--sg-border); }
-.dv-panel :is(.sg-bim-title, .dv-mt-title, .dv-sp-title, .dv-rn-title) { font: 600 13px/1.2 var(--font); letter-spacing: -.005em; gap: 8px; }
+.dv-panel > :is(.sg-bim-head, .dv-mt-head, .dv-sp-head, .dv-rn-head, .dv-fc-head) { flex: none; box-sizing: border-box; height: 44px; padding: 0 8px 0 var(--dvp-pad); gap: 8px; border-bottom: 1px solid var(--sg-border); }
+.dv-panel :is(.sg-bim-title, .dv-mt-title, .dv-sp-title, .dv-rn-title, .dv-fc-title) { font: 600 13px/1.2 var(--font); letter-spacing: -.005em; gap: 8px; }
 .dv-panel :is(.sg-bim-title, .dv-mt-title) .ti { color: var(--ink); font-size: 16px; }
 .dv-panel .sg-bim-sub { padding: 0; background: none; color: var(--ink-2); font: 450 11.5px/1 var(--font); }
-.dv-panel :is(.dv-mt-badge, .dv-sp-sub, .dv-rn-sub) { font-size: 11.5px; color: var(--ink-2); opacity: 1; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x), .dvh-phead .dvu-btn { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 7px; font-size: 16px; color: var(--ink-2); background: transparent; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x), .sg-ai-drawer .sg-fm-close[data-ai-close] { font-size: 0; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x) > *, .sg-ai-drawer .sg-fm-close[data-ai-close] > * { display: none; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x)::before, .sg-ai-drawer .sg-fm-close[data-ai-close]::before { content: ''; width: 16px; height: 16px; background: currentColor; mask: var(--dvp-x) center / contain no-repeat; -webkit-mask: var(--dvp-x) center / contain no-repeat; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x):hover { background: var(--sg-hover); color: var(--ink); }
-.dv-panel :is(.sg-bim-body, .dv-mt-body, .dv-sp-body, .dv-rn-body) { padding: var(--dvp-pad); gap: 16px; scrollbar-width: thin; }
+.dv-panel :is(.dv-mt-badge, .dv-sp-sub, .dv-rn-sub, .dv-fc-sub) { font-size: 11.5px; color: var(--ink-2); opacity: 1; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x), .dvh-phead .dvu-btn { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 7px; font-size: 16px; color: var(--ink-2); background: transparent; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x), .sg-ai-drawer .sg-fm-close[data-ai-close] { font-size: 0; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x) > *, .sg-ai-drawer .sg-fm-close[data-ai-close] > * { display: none; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x)::before, .sg-ai-drawer .sg-fm-close[data-ai-close]::before { content: ''; width: 16px; height: 16px; background: currentColor; mask: var(--dvp-x) center / contain no-repeat; -webkit-mask: var(--dvp-x) center / contain no-repeat; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x):hover { background: var(--sg-hover); color: var(--ink); }
+.dv-panel :is(.sg-bim-body, .dv-mt-body, .dv-sp-body, .dv-rn-body, .dv-fc-body) { padding: var(--dvp-pad); gap: 16px; scrollbar-width: thin; }
 .dv-panel .sg-bim-body { gap: 10px; }
-.dv-panel :is(.dv-mt-foot, .dv-sp-foot, .dv-rn-foot) { padding: 12px var(--dvp-pad); }
-.dv-panel :is(.dv-rn-part h4, .dv-sp-body h4), .dv-panel :is(.dv-rn-more, .dv-sp-more, .dv-mt-prof) > summary { font: 600 12.5px/1.3 var(--font); letter-spacing: -.005em; color: var(--ink); }
+.dv-panel :is(.dv-mt-foot, .dv-sp-foot, .dv-rn-foot, .dv-fc-foot) { padding: 12px var(--dvp-pad); }
+.dv-panel :is(.dv-rn-part h4, .dv-sp-body h4), .dv-panel :is(.dv-rn-more, .dv-sp-more, .dv-mt-prof, .dv-fc-part) > summary { font: 600 12.5px/1.3 var(--font); letter-spacing: -.005em; color: var(--ink); }
 /* a part of a panel begins under a hairline that reaches both sides */
-.dv-rn-body > :is(.dv-rn-part, .dv-rn-more) + :is(.dv-rn-part, .dv-rn-more) { margin: 0 calc(-1 * var(--dvp-pad)); padding: 16px var(--dvp-pad) 0; border-top: 1px solid var(--sg-border); }
-.dv-panel :is(.dv-rn-tiles, .dv-rn-grid, .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes) { gap: 6px; }
+.dv-rn-body > :is(.dv-rn-part, .dv-rn-more) + :is(.dv-rn-part, .dv-rn-more), .dv-fc-body > * + .dv-fc-part { margin: 0 calc(-1 * var(--dvp-pad)); padding: 16px var(--dvp-pad) 0; border-top: 1px solid var(--sg-border); }
+.dv-panel :is(.dv-rn-tiles, .dv-rn-grid, .dv-rn-chips, .dv-fc-tiles, .dv-fc-grid, .dv-fc-seg, .dv-sp-forms, .dv-sp-brushes) { gap: 6px; }
 /* a choice: quiet until it is the one */
-.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button { border-color: transparent; background: var(--sg-field); }
-.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
-.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button.is-on { border-color: var(--sg-accent); background: var(--sg-accent-soft); color: var(--sg-accent); }
+.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-fc-tiles, .dv-fc-grid, .dv-fc-seg, .dv-fc-shelf, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button { border-color: transparent; background: var(--sg-field); }
+.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-fc-tiles, .dv-fc-grid, .dv-fc-seg, .dv-fc-shelf, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.dv-panel.dv-panel :is(.dv-rn-tiles, .dv-rn-grid:not(.is-one), .dv-rn-chips, .dv-fc-tiles, .dv-fc-grid, .dv-fc-seg, .dv-fc-shelf, .dv-sp-forms, .dv-sp-brushes, .dv-sp-seg) button.is-on { border-color: var(--sg-accent); background: var(--sg-accent-soft); color: var(--sg-accent); }
 .dv-panel.dv-panel :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"]), select) { height: 32px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--dvp-r); background-color: var(--sg-field); color: var(--ink); font: 450 12px/1 var(--font); }
 .dv-panel.dv-panel :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"]), select):focus { outline: none; border-color: var(--sg-accent); box-shadow: 0 0 0 3px var(--sg-accent-soft); }
 html[data-space="model"] .dv-panel select option { background: #212121; color: #ecebe9; }

@@ -1,0 +1,11 @@
+{
+  "note": "Dravo Factory and Dravo Kitchen as one add-on package in Dravo's shared scene: doors, windows, glass systems, facade elements, stairs, furniture and kitchens. The parametric engine is the 3DGEN-Factory studio's own (DRAVO_FACTORY_DIR), built into one module by engine-build.mjs and served by server.mjs with its pictures; this folder holds the bridge to the model (convert.js), the menus (menus.js), the panel (factory.js, factory.css) and Dravo AI's tools (ai.js). Without the folder Dravo starts without it, and the studio opens in its own screen as before (app/dravo-factory.js).",
+  "id": "factory",
+  "title": "Dravo Factory",
+  "version": "2.0.0",
+  "provides": ["factory"],
+  "requires": ["core", "viewbar"],
+  "css": ["factory.css"],
+  "scripts": [{ "src": "factory.js" }],
+  "server": "server.mjs"
+}

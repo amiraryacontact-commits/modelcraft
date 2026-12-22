@@ -23,7 +23,7 @@ import { bar, button, closeMenu, el, group, openMenu, segmented, sep, tabs } fro
 export const WORK_NAME = { all: 'Hamısı', sketch: 'Sketch', bim: 'BIM', furniture: 'Mebel', sculpt: 'Heykəl', render: 'Render' };
 export const WORK_ICON = { all: 'layers', sketch: 'sketch', bim: 'bim', furniture: 'furnish', sculpt: 'sculpt', render: 'realistic' };
 /** Where a work mode starts: its view, and the add-on panel that opens with it. */
-export const WORK_START = { all: { view: 'model' }, sketch: { view: 'model' }, bim: { view: 'model', panel: 'bim' }, furniture: { view: 'factory' }, sculpt: { view: 'model', panel: 'sculpt' }, render: { view: 'render', panel: 'render' } };
+export const WORK_START = { all: { view: 'model' }, sketch: { view: 'model' }, bim: { view: 'model', panel: 'bim' }, furniture: { view: 'model', panel: 'factory', studio: 'factory' }, sculpt: { view: 'model', panel: 'sculpt' }, render: { view: 'render', panel: 'render' } };
 /** The drawing tools of a work mode, in groups (the rest of them are in the "…" menu and in the command finder). */
 const DRAW = [['line', 'rect', 'circle', 'polygon', 'arc', 'curve', 'freehand', 'shapes'], ['push', 'follow', 'offset'], ['section', 'text3d']];
 export const WORK_DRAW = { all: DRAW, sketch: DRAW, bim: [['line', 'rect', 'push']], furniture: [], sculpt: [], render: [] };
@@ -133,7 +133,7 @@ function activateHybrid(api) {
   /** The work mode, and what it starts with (open: false: only its tools; the start page opens the rest itself). */
   async function setWork(m, { open = true } = {}) {
     K.work.set(m);
-    const s = open ? WORK_START[m] : { view: 'model' };
+    const w = open ? WORK_START[m] : { view: 'model' }, s = w.studio && !K.panels.list().some((p) => p.id === w.panel) ? { view: w.studio } : w;   // the separate studio, where its package is not here
     await go(async () => { if (K.views.current() !== s.view && K.views.list().some((v) => v.id === s.view)) await K.views.set(s.view); });
     if (s.panel && K.panels.list().some((p) => p.id === s.panel)) tab(s.panel);
   }

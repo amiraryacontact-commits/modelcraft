@@ -114,9 +114,10 @@ export function mountInfoSections(ctx) {
   }
   /** 0.14 MW.415: the user text of one placement (kept from a .3dm file): edit a value or key, add, remove; one undo step each. */
   function userTextBox(notes, iid, inst) {
-    const list = inst.userText || [];
+    const own = (x) => x.key.startsWith('dravo.');   // an add-on's own record on the placement (a Dravo Factory product): kept, not shown
+    const list = (inst.userText || []).filter((x) => !own(x)), kept = (inst.userText || []).filter(own);
     const box = el('div', { className: 'mc-usertext', dataset: { userText: '' } }, el('h4', {}, mnt.t('ccdm.app.ut.title')));
-    const commit = (label, next) => { model.change(mnt.t(label), (m) => m.setUserText(m.context(host.path).def, iid, next), [model.context(host.path).def.id]); scheduleInfo(); };
+    const commit = (label, next) => { model.change(mnt.t(label), (m) => m.setUserText(m.context(host.path).def, iid, [...next, ...kept]), [model.context(host.path).def.id]); scheduleInfo(); };
     const clash = (key, except) => list.some((x, n) => n !== except && x.key === key);
     list.forEach((e, n) => {
       const k = el('input', { type: 'text', className: 'mc-input', value: e.key, maxLength: 200, dataset: { utKey: String(n) }, 'aria-label': mnt.t('ccdm.app.ut.key') });

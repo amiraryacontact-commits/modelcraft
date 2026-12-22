@@ -120,7 +120,8 @@ function activateCore(api) {
      * opts: name · matrix(m, made, bb) → 4×4 (default: beside what is there) · replace(inst) → true for instances to take away ·
      *       editable (true: faces you can edit, bim-editable) · tag · during(m, made, iid) · touched (more defs the step changes) ·
      *       fit (true) · select (false) · into(m) → the definition to place it in (default the model's root) ·
-     *       prepare(scene) (the read glTF, before it goes in: drop its cameras…)
+     *       prepare(scene) (the read glTF, before it goes in: drop its cameras…) ·
+     *       over: { path, iid } (made again in that placement: its place, name, tag, folder and texts stay; matrix may move it)
      */
     async insertGlb(bytes, opts = {}) {
       const m0 = mc();
@@ -133,7 +134,19 @@ function activateCore(api) {
       let made = null, editable = null, iid = null, at = null;
       model.change(name, (m) => {
         if (opts.replace) for (const [id, inst] of [...m.root.insts]) if (opts.replace(inst)) m.root.insts.delete(id);
+        const again = opts.over && m.context(opts.over.path || [])?.def.insts.get(opts.over.iid);
+        if (opts.over && !again) throw new Error('Yenilənəcək obyekt modeldə yoxdur');
         made = importGltfScene(m, sceneIn, name, { paints: opts.paints });
+        if (again) {
+          iid = opts.over.iid;
+          again.def = made.def.id;
+          const to = opts.matrix?.(m, made, bb, again);
+          if (to) again.m = to;
+          at = [again.m[12], again.m[13], again.m[14]];
+          opts.during?.(m, made, iid, again);
+          m.purge?.();
+          return made;
+        }
         const M = opts.matrix?.(m, made, bb) || translation([bb ? bb.max[0] + 1 : 0, 0, 0]);
         at = [M[12], M[13], M[14]];
         const host = opts.into?.(m) || m.root;
@@ -142,13 +155,13 @@ function activateCore(api) {
         inst.name = name;
         if (opts.editable !== false) editable = makeEditable(m, made.def);
         if (opts.tag) inst.tag = (m.tag(opts.tag) || { name: m.addTag(opts.tag) }).name;
-        opts.during?.(m, made, iid);
+        opts.during?.(m, made, iid, inst);
         m.purge?.();
         return made;
-      }, [model.root.id, ...(opts.touched || [])]);
-      m0.host.setSel?.(opts.select ? [{ t: 'i', id: iid }] : []);
+      }, [(opts.over && model.context(opts.over.path || [])?.def.id) || model.root.id, ...(opts.touched || [])]);
+      if (!opts.over) m0.host.setSel?.(opts.select ? [{ t: 'i', id: iid }] : []);
       m0.host.changed();
-      if (opts.fit !== false) { const nb = model.bbox(); if (nb) m0.cam.fit(nb); }
+      if (opts.fit !== false && !opts.over) { const nb = model.bbox(); if (nb) m0.cam.fit(nb); }
       m0.view.invalidate();
       return { iid, def: made.def, at, faces: editable?.faces ?? made?.report?.faces ?? 0, elements: editable?.elements ?? 0, editable };
     },
@@ -221,7 +234,7 @@ function activateCore(api) {
     /** The base app's Render dialog (still, path traced, EXR…). */
     dialog() { document.querySelector('[data-export="render"]')?.click(); },
     get realistic() { return K.use('realistic'); },
-    get studio() { const F = K.use('factory'); return F ? { open: () => F.open('renderstudio'), call: (op, input) => F.call('renderstudio', op, input) } : null; },
+    get studio() { const F = K.use('studios'); return F ? { open: () => F.open('renderstudio'), call: (op, input) => F.call('renderstudio', op, input) } : null; },
   });
 
   // ---- import / export ----

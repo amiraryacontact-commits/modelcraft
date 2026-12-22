@@ -87,6 +87,7 @@
     "dravo/addons/bim",
     "dravo/addons/metal",
     "dravo/addons/sculpt",
-    "dravo/addons/render"
+    "dravo/addons/render",
+    "dravo/addons/factory"
   ]
 }
