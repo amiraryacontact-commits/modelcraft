@@ -328,6 +328,7 @@ section('one name: Dravo');
   ok(r.reply === 'Dravo BIM built it' && r.list[0] === 'Dravo BIM' && r.n === 2 && 'key-3DGEN' in r, 'every string in a tool result, keys left alone');
   const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
   const userFacing = ['app/dravo/addons/bim/bim.js', 'app/dravo/addons/bim/studio.js', 'app/dravo-ai.js', 'app/dravo/addons/bim/ai.js', 'app/dravo/ai/model-tools.js',
+    'app/dravo/addons/smeta/smeta.js', 'app/dravo/addons/smeta/ai.js', 'app/dravo/addons/smeta/words.js',
     ...['az', 'en', 'ru', 'tr'].map((l) => `app/dravo/lang/${l}.json`)];
   for (const p of userFacing) {
     // what may still say it: the pattern that knows an old file's building ("BIM — 3DGEN") and comments about it
@@ -990,6 +991,75 @@ section('Dravo Metal: steel halls in its own package, with its own engine');
   ok(!outside.some((p) => /addons\/metal\//.test(read(p)) || /use\('metal'\)(?!\s*\?)/.test(read(p))), 'nothing outside the package needs it');
 }
 
+section('Dravo Smeta: the estimate in its own package, on Dravo BIM\'s quantities and the user\'s prices');
+{
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8'), PKG = 'app/dravo/addons/smeta';
+  const man = JSON.parse(read(PKG + '/addon.json')), E = await imp(PKG + '/estimate.js'), W = await imp(PKG + '/words.js'), AI = await imp(PKG + '/ai.js');
+  ok(man.id === 'smeta' && man.scripts.map((x) => x.src).join() === 'smeta.js' && man.requires.includes('bim') && !man.server && JSON.parse(read('app/dravo.json')).addons.includes('dravo/addons/smeta'), 'its manifest: it needs Dravo BIM, whose routes it uses', man);
+  // numbers as people and Excel write them
+  const nums = { '1 454,40': 1454.4, '1.454,40': 1454.4, '1,454.40': 1454.4, '1\u00a0454,40': 1454.4, '12.5': 12.5, '12,5': 12.5, '1.200.000': 1200000, 0: 0 };
+  ok(Object.entries(nums).every(([s, v]) => E.parseNum(s) === v) && E.parseNum(' ') === null && ['12a', '-5', '1,2,x', '.'].every((s) => Number.isNaN(E.parseNum(s))), 'a price as typed; nothing is null; what is no number is refused, not read as 0', Object.keys(nums).map(E.parseNum));
+  ok(E.tidyTable('A1;Qazma;m3;1.454,40;12,5\nA2;Beton;m3;1\u00a0454,40;3') === 'A1;Qazma;m3;1454,40;12,5\nA2;Beton;m3;1454,40;3', 'the thousands signs the table reader would lose a price over are taken out');
+  ok(E.tidyTable('Code,Name,Unit,Material\nA1,Dig,m3,100\nA2,"Slab, B25",m3,"1,454.40"\nA3,X,m3,5,120.30') === 'Code,Name,Unit,Material\nA1,Dig,m3,100\nA2,"Slab, B25",m3,"1454.40"\nA3,X,m3,5,120.30', 'in a comma-separated table only inside quotes: a comma outside them is between cells');
+  ok(E.sheetsOf('## Vərəq: Bir\nKod\tQiymət\nA\t1\n\n## Vərəq: İki\nKod\tQiymət\nB\t2').length === 2 && E.sheetsOf('Kod | Qiymət\nA | 1')[0] === 'Kod\tQiymət\nA\t1', "an Excel file's sheets apart; a Word table's cells by tabs");
+  // a file's rows into the list
+  const list = [{ code: 'A', name: 'Beton', unit: 'm3', chapter: 'Structure', m: 100, l: 20, e: null, t: null }, { code: 'B', name: 'Suvaq', unit: 'kv.m', chapter: null, m: null, l: null, e: null, t: null }];
+  const mg = E.mergeRows(list, [{ code: 'A', unit: 'м³', m: 110, l: null }, { code: 'B', unit: 'm3', m: 9 }, { code: 'C', name: 'Kərpic', unit: 'm3', chapter: 'Divarlar', m: 50 }, { code: 'A2' }], { chapterKey: W.chapterKey });
+  ok(mg.updated.join() === 'A' && mg.rows[0].m === 110 && mg.rows[0].l === 20, 'the file\'s price goes in, what it leaves empty stays', mg.rows[0]);
+  ok(mg.conflicts.join() === 'B' && mg.rows[1].m === null, 'a price for m³ is not put on a row in m²: the row is named instead');
+  ok(mg.added.join() === 'C' && mg.rows[2].chapter === 'Walls' && mg.rows.length === 3 && list[0].m === 100, 'a new code comes in, its chapter known by its Azerbaijani name; the list given is not touched', mg);
+  ok(E.unitKey('кв.м') === 'm2' && E.unitKey('kub.m') === 'm3' && E.unitKey('ədəd') === 'pcs' && E.unitKey('ton') !== E.unitKey('kq') && E.nextCode([{ code: 'DR-001' }]) === 'DR-002', 'units by any of their names; the next free code');
+  // what the estimate leaves out: the engine says "priced" of a row whose price is 0
+  const line = (o) => ({ code: 'A', name: 'x', unit: 'm3', qty: 2, unitPrice: 0, value: 0, priced: true, ...o });
+  const est = (o = {}) => ({ settings: { currency: 'AZN', other: 'USD', vat: 18, overheads: 5, profit: 0, labourTax: 0 }, totals: { direct: 200, overheads: 10, net: 210, vat: 37.8, total: 247.8, other: 145.76 }, unpriced: [], missing: [],
+    chapters: [{ name: 'Structure', direct: 200, lines: [line({ unitPrice: 100, value: 200 })] }], library: { priceList: { name: 'L', currency: 'AZN' } }, ...o });
+  ok(E.gaps(est()).level === 'ok', 'every line priced, nothing left out: whole');
+  const empty = E.gaps(est({ totals: { total: 0 }, chapters: [{ name: 'Structure', direct: 0, lines: [line()] }] }));
+  ok(empty.level === 'empty' && empty.noPrice.length === 1, 'no prices at all: quantities, not an estimate', empty);
+  const wall = { type: 'id', class: 'IfcWall', name: 'Mişar daşı divar 400', count: 25 };
+  const part = E.gaps(est({ unpriced: [wall, { type: null, class: 'IfcStair', name: 'IfcStair', count: 1 }] }));
+  ok(part.level === 'partial' && part.types[0] === wall && part.loose.length === 1, 'walls no price row is for: the total is not whole, and says so', part);
+  const eur = E.gaps(est({ library: { priceList: { currency: 'EUR' } } }));
+  ok(eur.level === 'partial' && eur.clash.list === 'EUR' && !E.gaps(est({ library: { priceList: { currency: 'USD' } } })).clash, 'a list in a third currency is not converted by the engine: said; one in the second currency is converted');
+  // the model tied to the list
+  const map = { materials: [{ match: '(?i)^(brick|kərpic)', code: 'A', basis: 'area' }], types: [{ class: 'IfcSlabType', articles: [{ code: 'B', basis: 'volume', norm: 'N-1' }] }] };
+  const tied = E.linkType(E.linkType(map, wall, 'A'), wall, 'C');
+  ok(tied.types.length === 2 && tied.types[0].class === 'IfcWallType' && tied.types[0].name === '^Mişar daşı divar 400$' && tied.types[0].articles[0].code === 'C' && map.types.length === 1, 'an element type goes with a price row: its rule first, one rule a type', tied.types[0]);
+  ok(E.linkType(map, { class: 'IfcWall', name: 'Divar (200) +' }, 'A').types[0].name === '^Divar \\(200\\) \\+$' && E.matchText('^Divar \\(200\\) \\+$') === 'Divar (200) +' && E.links(map)[0].text === 'brick / kərpic', 'signs in a name are not a pattern; a rule reads as words');
+  const re = E.setCode(E.setCode(map, ['materials', 0], 'C'), ['types', 0, 0], 'C');
+  ok(re.materials[0].basis === 'auto' && re.types[0].articles[0].basis === 'volume' && re.types[0].articles[0].code === 'C' && E.unlink(tied, ['types', 0, 0]).types.length === 1, 'another row is measured by its own unit; what goes by a norm stays as the norm is');
+  const gone = E.clearGone(E.unlink(tied, ['types', 0, 0]), tied);
+  ok(gone.types.length === 2 && gone.types[0].name === tied.types[0].name && !gone.types[0].articles.length && E.links(gone).length === 2 && E.linkType(gone, wall, 'A').types.length === 2 && E.clearGone(tied, tied) === tied, 'a link that goes leaves an empty rule: the engine keeps the old row in the building otherwise', gone.types);
+  // the report
+  const N = W.numbers('az'), rep = (e) => E.estimateReport(e, { t: W.WORDS.az, say: W.say, money: N.money, qty: N.qty, chapter: (k) => W.WORDS.az.chapters[k], date: 'd' });
+  const r1 = rep(est()), r0 = rep(est({ totals: { total: 0 }, chapters: [{ name: 'Structure', direct: 0, lines: [line()] }] }));
+  ok(/247,80 AZN \(145,76 USD\)/.test(r1.sections[0].text) && r1.sections.at(-1).table.rows.map((x) => x.name).join() === 'Birbaşa xərclər,Qaimə xərcləri 5%,ƏDV-siz cəm,ƏDV 18%,Ümumi cəm', 'the report: the total in both currencies, the sums without the shares that are 0 %', r1.sections.at(-1));
+  ok(/hələ smeta deyil/.test(r0.sections[0].text) && r0.sections[1].table.rows[0].price === '—' && !r0.sections.some((x) => x.title === W.WORDS.az.sums.total), 'without prices it says it is no estimate and gives no sums', r0);
+  // the words
+  const keys = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v, at + k + '.') : [at + k])).sort().join();
+  const vars = (o) => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? vars(v) : [k + ':' + [...v.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join()])).join('|');
+  ok(Object.values(W.WORDS).every((o) => keys(o) === keys(W.WORDS.az) && vars(o) === vars(W.WORDS.az)) && E.CHAPTERS.every((c) => W.WORDS.az.chapters[c]), 'its words: the same in every language, with the same values in them');
+  ok(N.money(1454.4).replace(/\s/g, ' ') === '1 454,40' && N.field(null) === '' && E.parseNum(N.field(1454.4)) === 1454.4 && W.chapterKey('Стены') === 'Walls' && W.chapterKey('nə isə') === null, 'money as it is written in Azerbaijani; what a field shows reads back the same');
+  // Dravo AI
+  const names = AI.smetaToolSchemas().map((x) => x.name);
+  ok(names.join() === 'smeta_estimate,smeta_prices,smeta_set_prices,smeta_link,smeta_set_terms' && names.every((x) => AI.SMETA_PROMPT.includes(x)) && /NEVER invent/.test(AI.SMETA_PROMPT), "the AI's tools, each taught in the prompt; it never makes a price up", names);
+  const bad = [{ rows: [{ code: 'A', material: 5 }] }, { source: 's', rows: [] }, { source: 's', rows: [{ code: 'A' }] }, { source: 's', rows: [{ code: 'A', material: 'çox' }] }, { source: 's', rows: [{ material: 5 }] }].filter((i) => { try { AI.rowsOf(i); return false; } catch { return true; } });
+  ok(bad.length === 5 && AI.rowsOf({ source: 's', rows: [{ code: 'A', material: '1 200,5', labour: 3 }] })[0].m === 1200.5, 'a price without its source, its code or a number is refused', bad.length);
+  ok(AI.termsOf({ vat: 18, second_currency: 'usd' }).other === 'USD' && [{}, { rate: 0 }, { currency: 'manat' }].every((i) => { try { AI.termsOf(i); return false; } catch { return true; } }), 'the terms are checked before they are saved');
+  const reg = {}, api = { t: (k, v, f) => f, ai: { prompt: { add() {} }, tools: { register: (d) => { reg[d.name] = d; } } } };
+  AI.registerSmetaAi(api, {});
+  ok(reg.smeta_set_prices.safety === 'destructive' && /AZ-01: material 5, əmək 2/.test(reg.smeta_set_prices.ask({ source: 'təklif.pdf', rows: [{ code: 'AZ-01', material: 5, labour: 2 }] })) && reg.smeta_set_terms.safety === 'destructive', 'the user sees the prices and says yes before the AI saves them');
+  ok(reg.smeta_set_terms.ask({ vat: 20, second_currency: 'eur', rate: 1.95 }) === 'Dravo AI smetanın şərtlərini dəyişəcək. ikinci valyuta: EUR · məzənnə: 1.95 · ƏDV, %: 20' && Object.keys(AI.smetaToolSchemas().at(-1).input_schema.properties).every((k) => reg.smeta_set_terms.ask({ [k]: 1 }).length > 45), 'each term it changes is named in the question', reg.smeta_set_terms.ask({ vat: 20 }));
+  const face = read(PKG + '/smeta.js').split('const face = {')[1];
+  ok(/async setPrices\(rows\) \{\s*await ready\('prices'\);/.test(face) && /async setTerms\(o\) \{\s*await ready\('settings'\);/.test(face), 'the AI changes the list on the open panel: opening it reads the list again and starts undo anew, so it comes first');
+  // one home: Dravo BIM has no estimate tab, tool or report of its own, and starts without this package
+  const bim = ['bim.js', 'studio.js', 'ai.js', 'bim.css'].map((f) => read('app/dravo/addons/bim/' + f)).join('\n'), src = read(PKG + '/smeta.js');
+  ok(!/bim_cost|data-bim-cost|data-bim-tab="cost"|renderCost|id: 'bim-cost'|sg-bim-cost/.test(bim) && /dv\.use\('smeta'\)\?\.open/.test(bim) && !/addons\/smeta\/|use\('smeta'\)(?!\s*\?)/.test(bim.replace("addons/smeta)", '')), 'the estimate has one home; Dravo BIM opens it when it is there');
+  ok(/06-smeta\/smeta\.csv/.test(bim) && /request: api/.test(bim) && /building,/.test(bim), "the project package keeps its estimate; the server is asked through Dravo BIM's one client");
+  ok(!/fetch\(/.test(src) && /dravo\.report\.register\(\{ id: 'smeta'/.test(src) && /dravo\.io\.exporter\(\{ id: 'smeta-csv'/.test(src) && /dravo\.panels\.register\(\{ id: 'smeta'/.test(src), 'its report, file and panel are in the shared lists');
+  ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(read(PKG + '/smeta.css')), 'no colour of its own: the tokens only');
+}
+
 section('Dravo Metal M2: barnhouse, A-frame, container house');
 {
   const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
@@ -1227,7 +1297,7 @@ section('the shared core: one set of tools, one scene, one report, one render, o
   ok(json.indexOf('"dravo-core.js"') > 0 && json.indexOf('"dravo-core.js"') < json.indexOf('"dravo-ai.js"'), 'loaded first of Dravo');
   const bim = read('app/dravo/addons/bim/bim.js'), fac = read('app/dravo-factory.js'), ai = read('app/dravo-ai.js'), adds = read('app/dravo-addons.js'), bs = read('app/dravo/addons/bim/studio.js');
   ok(/dravo\.scene\.insertGlb\(bytes, \{/.test(bim) && !/importGltfScene/.test(bim) && !/importGltfScene/.test(fac), 'BIM, Factory, Kitchen and Sculpt bring their models in through one routine');
-  ok(/id: 'bim-cost'/.test(bim) && /id: 'bim-ifc'/.test(bim) && /id: 'bim-package'/.test(bim) && /id \+ '-production'/.test(fac), 'their reports and files are in the one report and export lists');
+  ok(/id: 'bim-ifc'/.test(bim) && /id: 'bim-package'/.test(bim) && /id \+ '-production'/.test(fac), 'their reports and files are in the one report and export lists');
   ok(/dravo\.report\?\.download/.test(bim), 'one download');
   ok(/import\('\.\/io\/gltf-write\.js'\)/.test(core) && /import\('\.\/io\/gltf\.js'\)/.test(core) && fs.existsSync(path.join(REPO, 'app/io/gltf-write.js')), 'GLB out from the writer, in from the reader');
   ok(/from '\.\/dravo-core\.js'/.test(adds) && /from '(\.\.\/)*\.?\/?dravo-core\.js'/.test(bs) && !/ICON_BASE/.test(adds) && !/ICON_BASE/.test(bs), 'one icon builder: no copies');

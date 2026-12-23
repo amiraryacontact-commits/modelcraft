@@ -58,11 +58,11 @@ function activateStudio(dv) {
     section: { ico: 'bim-section', label: 'Kəsik', title: 'Dravo CAD: kəsiklər', cad: ['section'] },
     karkas: { ico: 'bim-frame', label: 'Karkas', title: 'Dravo CAD: konstruksiya karkası', cad: ['karkas'] },
     sheets: { ico: 'bim-sheet', label: 'Vərəqlər', title: 'Dravo CAD: titleblock-lu vərəqlər', cad: ['sheets'] },
-    cost: { ico: 'bim-cost', label: 'Smeta', title: 'Smeta: həcm və qiymət cədvəli (BIM paneli)' },
+    cost: { ico: 'bim-cost', label: 'Smeta', title: 'Dravo Smeta: binanın həcmləri və qiyməti', addon: 'smeta' },
     ifc: { ico: 'bim-ifc', label: 'IFC', title: 'BIM modelini IFC4 faylı kimi yüklə' },
     package: { ico: 'bim-package', label: 'Paket', title: 'Layihə paketi (ZIP): eskiz, IFC, çertyojlar, vərəqlər, smeta, render' },
     architect: { ico: 'bim-architect', label: 'Memar AI', title: 'Dravo AI: BIM binasında dəyişikliyi sözlə istəyin (Dravo memarı icra edir)' },
-    panel: { ico: 'bim-panel', label: 'BIM paneli', title: 'BIM panelini aç: qurma, çertyojlar, smeta, paket' },
+    panel: { ico: 'bim-panel', label: 'BIM paneli', title: 'BIM panelini aç: qurma, çertyojlar, paket' },
   };
   const PRIMARY = ['wall', 'door', 'window', 'room', 'sync'];
   const GROUPS = [
@@ -92,7 +92,15 @@ function activateStudio(dv) {
     h.className = 'sg-bim-more-h';
     h.textContent = title;
     more.appendChild(h);
-    for (const id of ids) more.appendChild(btn({ id, ...TOOLS[id], cls: 'sg-bim-more-btn', text: true }));
+    for (const id of ids) {
+      const b = more.appendChild(btn({ id, ...TOOLS[id], cls: 'sg-bim-more-btn', text: true })), of = TOOLS[id].addon;
+      if (!of) continue;
+      // another package's: there while that one is
+      b.dataset.addon = of;
+      const seen = () => { b.hidden = !dv.use(of); };
+      seen();
+      for (const ev of ['feature.active', 'feature.off']) dv.onStop(dv.bus.on(ev, seen));
+    }
   }
   const moreBtn = btn({ id: 'more', ico: 'more-tools', label: 'Digər BIM alətləri' });
   moreBtn.classList.add('sg-dock-more');
@@ -114,7 +122,7 @@ function activateStudio(dv) {
 
   // ---------------------------------------------------------------- the views: Eskiz and CAD in the shared switch
   // the way into Dravo BIM (its panel) and the "sketch changed" chip sit with the views: the header keeps only what is app-wide
-  const bimBtn = btn({ id: 'panel', ico: TOOLS.panel.ico, label: 'BIM', title: 'Dravo BIM: eskizdən bina, çertyojlar, IFC və smeta', cls: 'sg-bvs-btn sg-bvs-bim', text: true });
+  const bimBtn = btn({ id: 'panel', ico: TOOLS.panel.ico, label: 'BIM', title: 'Dravo BIM: eskizdən bina, çertyojlar və IFC', cls: 'sg-bvs-btn sg-bvs-bim', text: true });
   bimBtn.dataset.addon = 'bim';
   const syncChip = btn({ id: 'sync', ico: 'bim-sync', label: 'Eskiz dəyişib · BIM-i yenilə', title: 'Eskiz BIM qurulandan sonra dəyişib: binanı yeni eskizdən yenidən qur', cls: 'sg-bim-sync', text: true });
   syncChip.dataset.addon = 'bim';
@@ -358,7 +366,7 @@ function activateStudio(dv) {
     if (!t) return;
     if (t.cad) { await cadTool(t.cad[0], t.cad[1]); return; }
     if (id === 'sync') { await rebuild(); return; }
-    if (id === 'cost') { B.open(); B.showTab('cost'); return; }
+    if (id === 'cost') { dv.use('smeta')?.open('estimate'); return; }
     if (id === 'panel') { B.open(); return; }
     if (id === 'ifc') { try { await B.ai.ifc(); } catch (e) { say(e.message); } return; }
     if (id === 'package') { try { await B.ai.package(); } catch (e) { say(e.message); } return; }
@@ -462,8 +470,8 @@ function activateStudio(dv) {
   const cmd = (id) => ({ id, label: TOOLS[id].label, icon: TOOLS[id].ico, title: TOOLS[id].title, run: async () => { await runTool(id); return { ok: true }; } });
   dv.addon({
     id: 'bim', title: 'Dravo BIM', icon: 'bim-panel', version: '1.0.0', workModes: ['bim'],
-    description: 'Eskizdən bina: BIM modeli, smeta, IFC və layihə paketi; Dravo memarı (AI) dəyişiklikləri sözlə edir.',
-    commands: ['panel', 'sync', 'cost', 'ifc', 'package', 'architect'].map(cmd),
+    description: 'Eskizdən bina: BIM modeli, IFC və layihə paketi; Dravo memarı (AI) dəyişiklikləri sözlə edir.',
+    commands: ['panel', 'sync', 'ifc', 'package', 'architect'].map(cmd),
   });
   dv.addon({
     id: 'cad', title: 'Dravo CAD', icon: 'bim-view-cad', version: '1.0.0', workModes: ['bim'],

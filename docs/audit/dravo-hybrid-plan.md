@@ -380,7 +380,36 @@ Hər addon-un manifest-i hansı ortaq hissələri işlətdiyini deyir. Addon men
 Hər studiyanın əsas funksiyası ortaq three.js 3D səhnəsində (və ortaq CAD səhnəsində) addon kimi işləyir; iframe-lər Hibrid-də bağlanır. Hər studiya öz paketində (`addons/<id>/`) öz mühərrikini saxlaya bilər; mühərrik ortaq səhnənin obyektləri ilə işləyir və nəticəni oraya yazır. Sıra: Sculpt → Render (işıq, mühit, material, şəkil) → Factory/Kitchen (parametrik məhsullar). Hər addım ayrıca planlanır və təsdiqlənir.
 
 ### H9: 3DGEN-in bölünməsi: yüngül BIM və ayrıca addon-lar
-**Vəziyyət (2026-12-22): qismən.** Metal ayrı addon-dur (öz mühərriki ilə), BIM ayrı paketdir. `dgen_bridge.py` bölünməyib.
+**Vəziyyət (2026-12-23): qismən.** Metal ayrı addon-dur (öz mühərriki ilə), BIM ayrı paketdir. `dgen_bridge.py` bölünüb (birinci addım).
+
+**Birinci addım, `dgen_bridge.py`-nin bölünməsi (2026-12-23): hazırdır.** `engin/3dgen-ai/server/dgen_parts/`, hər işə bir fayl:
+
+| Fayl | İşi | Hansı addon üçün |
+|---|---|---|
+| `core.py` | mühərriklə əlaqə, layihə, GLB və IFC | hamısı |
+| `architecture.py` | divar, açılış, otaq, döşəmə, vitraj fasad, mərtəbə əlavəsi | yüngül BIM |
+| `frame.py`, `seismic.py` | karkas və planla yoxlaması, AzDTN 2.3-1 | yüngül BIM |
+| `elements.py` | seçilmiş elementin oxunması və dəyişdirilməsi | yüngül BIM |
+| `report.py` | hesabat və ilkin kəmiyyətlər | yüngül BIM, Smeta |
+| `roof.py` | damlar | Eksteryer və dam |
+| `drafting.py`, `cad.py`, `sheets.py` | plan, kəsik, fasad; 2D CAD; vərəqlər və PDF | Dravo CAD |
+
+- `dgen_bridge.py` yalnız hissələri birləşdirir: `Bridge` sinfi və köhnə adlar oradan gəlir, ona görə `app.py`, `agent.py` və digərləri dəyişməyib.
+- Kod yenidən yazılmayıb, bütöv bloklarla köçürülüb.
+- **Yoxlama:** həqiqi mühərrikdə 115 addımlıq ssenari `Bridge`-in bütün metodlarını çağırır. Yeni kodun cavabları köhnə kodun cavabları ilə bayt-bayt eynidir.
+- `server/test_dgen_parts.py`: çatmayan import, iki hissədə eyni metod və ya olmayan metodun çağırılması testdə dərhal görünür.
+- **Mühərrikin öz xüsusiyyəti (bölünmədən əvvəl də var idi):** eyni model üçün divar həcmi hər işə salmada bir az fərqlənir (106,91–106,94 m³, təxminən 0,03%). Səbəbi C# mühərrikindədir, araşdırılmayıb.
+
+**Smeta (2026-12-23): öz paketi, `app/dravo/addons/smeta`.** BIM panelindən tab, hesabat və AI aləti çıxdı; Dravo BIM bu paket olmadan da açılır, layihə ZIP-indəki smeta qalır. Panel: Smeta · Qiymətlər · Ayarlar (qiymət siyahısı ilk dəfə Dravo-da redaktə olunur; Excel, Word və CSV-dən götürülür). Serverdə dəyişiklik yoxdur: `cost/*` marşrutları BIM paketinin müştərisi ilə (`use('bim').request`) çağırılır. Tapılanlar:
+
+- Qiymət sətri olmayan element növləri (mişar daşı divarlar) smetaya düşmürdü: indi paneldə görünür və qiymətə bağlanır.
+- Mühərrik 0 qiymətli işə də `priced: true` deyir: nəyin çatmadığını `estimate.js` (`gaps`) hesablayır; qiymətsiz cəm "smeta" adlandırılmır.
+- Üçüncü valyutadakı siyahı çevrilmir (EUR rəqəmi AZN sayılır): panel, hesabat və AI bunu deyir.
+- Mühərrik silinən bağlantını binada saxlayır: yerində boş qayda qalır (`clearGone`).
+- Dəyəri silinən sərf norması işi smetadan səssiz çıxarır: panel boş norma qəbul etmir (0 yazmaq olar).
+- BIM serveri kənardan işə salınıb sonra dayananda Dravo onu işləyir sayırdı və yenidən başlatmırdı (502): `bim/server.mjs` indi hər sorğuda yoxlayır, panel səbəbi və "Yenidən cəhd et" düyməsini göstərir.
+
+**Qalıb:** digər hissələrin öz addon paketi və endpoint-ləri (Dravo CAD, Ərazi, Eksteryer və dam, Plan oxuma, Analiz). `sources.json` paneldə redaktə olunmur (hesaba təsir etmir).
 
 3DGEN bütöv köçürülmür, hissələrə ayrılır. Mənbələr: `engin/3dgen-engine` (C# mühərrik, 19 modul, 856 əmr, 345 sorğu) və `engin/3dgen-ai` (Python server, veb UI). Hər iki repo yalnız oxunur, onlarda dəyişiklik yalnız ayrıca icazə ilə edilir.
 
@@ -407,7 +436,7 @@ Hər studiyanın əsas funksiyası ortaq three.js 3D səhnəsində (və ortaq CA
   - path tracer və render paneli (təxminən 45 MB): Realistik və Dravo Render var;
   - chat UI, agent döngüsü, `voice.py`: Dravo AI var. Mühərrik alətləri Dravo AI-a addon alətləri kimi verilir.
   - `furniture`: Dravo Factory var.
-- **Çətin yer:** `dgen_bridge.py` (2683 sətir) memarlığı, karkası (beton və polad), damları, çertyojları və seysmik yoxlamanı bir sinifdə saxlayır. Bölünmə serverdə bu sinfin hissələrə ayrılmasını tələb edir. Bu dəyişiklik `engin` reposundadır, ona görə icazə ilə edilir.
+- **Çətin yer (2026-12-23-də həll olundu):** `dgen_bridge.py` (2683 sətir) memarlığı, karkası (beton və polad), damları, çertyojları və seysmik yoxlamanı bir sinifdə saxlayırdı. İndi bunlar `dgen_parts/` hissələrindədir.
 
 ### H7: Qərar
 **Vəziyyət (2026-12-22):** istifadəçinin tapşırığı ilə vahid rejim Hybrid seçildi və susmaya görə açılır. Advanced və Minimal silinməyib.

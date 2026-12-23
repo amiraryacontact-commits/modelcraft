@@ -71,7 +71,7 @@
   "dravo.ai.tool.bim_design_house": "Plan variants",
   "dravo.ai.tool.bim_build": "Dravo BIM builds",
   "dravo.ai.tool.bim_architect": "Dravo architect",
-  "dravo.ai.tool.bim_cost": "Estimate",
+  "dravo.ai.tool.smeta_estimate": "Estimate",
   "dravo.ai.tool.bim_sheets": "Sheets",
   "dravo.ai.tool.bim_show_drawing": "Drawing",
   "dravo.ai.tool.bim_package": "Project package",

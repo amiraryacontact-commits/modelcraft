@@ -29,7 +29,7 @@ export const ICONS = Object.freeze({
   light: 'sun', dark: 'moon', info: 'model-info', style: 'material', pro: 'section-cut', scenes: 'list-all', 'panel-left': 'sidebar-left', 'panel-right': 'sidebar-right',
   // the views and the add-ons
   model: 'bim-view-model', sketch: 'bim-view-sketch', cad: 'bim-view-cad', realistic: 'bim-view-render', factory: 'bim-view-factory', kitchen: 'bim-view-kitchen',
-  renderstudio: 'render', sculpt: 'inflate', bim: 'bim-panel', metal: 'warehouse',
+  renderstudio: 'render', sculpt: 'inflate', bim: 'bim-panel', metal: 'warehouse', smeta: 'bim-cost',
   // a control's own glyphs
   more: 'ti-dots', close: 'ti-x', check: 'ti-check', down: 'ti-chevron-down', right: 'ti-chevron-right', language: 'ti-language', pin: 'ti-pin', pinned: 'ti-pinned',
   refresh: 'ti-refresh', ok: 'ti-circle-check', warn: 'ti-alert-triangle', back: 'ti-arrow-back-up',

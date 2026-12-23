@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /**
  * Dravo BIM's part of Dravo AI (the package app/dravo/addons/bim): what the AI is told about the project past the sketch and the
- * tools it uses for it (BIM, the architect agent, drawings, cost, sheets, package, IFC). bim.js registers them with the add-on
+ * tools it uses for it (BIM, the architect agent, drawings, sheets, package, IFC). bim.js registers them with the add-on
  * (registerBimAi): without the package Dravo AI has none of them, and nothing else in Dravo names them.
  * The view switch (studio_view) is the core's (dravo-viewbar.js), the realistic render (render_realistic) Realistik's.
  */
@@ -14,11 +14,11 @@ export const BIM_PROMPT = `YOU RUN THE WHOLE PROJECT, FROM THE FIRST SKETCH TO T
  D. BUILD: bim_build with variant_id builds the full BIM (walls, doors, windows, stairs, slabs, structural frame: columns, beams, footings, roof) in Dravo BIM and brings it into the Dravo scene as the group "BIM — Dravo". mode "concept" builds any outline (also non-orthogonal) as shell + structure without the automatic room plan.
  E. ARCHITECT: bim_architect hands a request in plain words to Dravo's own architect agent, which edits the BIM model itself (add a storey, a balcony, curtain wall facade, change a roof, move/resize walls and openings, interior, seismic and norm checks, structural checks, site). Use it for every change to the BIM building after it is built: the result is re-imported into Dravo. Write the request in the user's language, precise and complete.
  VIEWS: once the building exists, studio_view switches Eskiz (sketch) · Model · CAD (Dravo CAD, the drawings studio) · Realistik. To change the building's form from the sketch: studio_view sketch, edit the masses, then bim_build again.
- F. DELIVER: bim_show_drawing (plans, elevations, sections), bim_cost (bill of quantities / smeta), bim_sheets (title-blocked sheets A-101…), bim_package (ZIP: sketch, IFC, plans, sections, elevations, sheets PDF, smeta CSV, report, render), bim_export_ifc, and render_realistic for a photoreal image.
+ F. DELIVER: bim_show_drawing (plans, elevations, sections), bim_sheets (title-blocked sheets A-101…), bim_package (ZIP: sketch, IFC, plans, sections, elevations, sheets PDF, smeta CSV, report, render), bim_export_ifc, and render_realistic for a photoreal image.
 EDITS HERE: Edits to the BIM building made here stay in Dravo; Dravo BIM's drawings, estimate and IFC are made from its own BIM model (bim_architect changes that one). Say so when it matters.
 When the user asks for a whole project ("make me a 2-storey house 12x10 with 3 bedrooms and give me the drawings and estimate"), go through every stage on your own without stopping to ask, then report briefly what was made at each stage. When the user asks only for one stage, do only that one. bim_* tools take 10-60 s: call them one at a time. Before a stage, the scene context's "bim" says whether a BIM building and variants already exist ("inScene": the BIM group is in the Dravo scene; "built" may still be false after a page reload until bim_status is called): build on that, do not start over unless asked. Never call clear_scene unless the user asks to start from zero.`;
 
-/** The project past the sketch: Dravo BIM (BIM, its architect agent, drawings, cost, sheets, package, IFC). */
+/** The project past the sketch: Dravo BIM (BIM, its architect agent, drawings, sheets, package, IFC). */
 export function bimToolSchemas() {
   const opts = {
     floor_height: { type: 'number', description: 'Storey height in meters (default 3.2).' },
@@ -39,7 +39,6 @@ export function bimToolSchemas() {
       { ...opts, variant_id: { type: 'string', description: 'A variant id from bim_design_house.' }, mode: { type: 'string', enum: ['house', 'concept'] } }),
     t('bim_architect', "Give a request in plain words to Dravo's own architect agent, which edits the BIM model (storeys, walls, openings, roof, balcony, facade, interior, structure, site, norm and seismic checks, review). The changed building is re-imported into Dravo. Returns its reply and the verified changes.",
       { request: { type: 'string', description: 'The full request, in the user\'s language.' } }, ['request']),
-    t('bim_cost', 'Bill of quantities / cost estimate (smeta) of the BIM building by chapter, with totals; opens the Smeta tab.'),
     t('bim_sheets', 'Make the drawing sheets with title block (plans A-101…, sections A-201…, elevations A-301…) and list them.'),
     t('bim_show_drawing', 'Show a drawing of the BIM building in the panel: a storey plan (its name), elevation north/south/east/west, or section AA / 11. Returns the list of drawings.',
       { view: { type: 'string', description: 'e.g. "plan", the storey name, "north", "south", "AA", "11".' } }),
@@ -51,14 +50,14 @@ export function bimToolSchemas() {
 /** What the chat shows while a tool runs. */
 export const BIM_TOOL_LABELS = {
   bim_status: 'BIM vəziyyəti', bim_read_sketch: 'Eskiz oxunur', bim_design_house: 'Plan variantları', bim_build: 'Dravo BIM qurur',
-  bim_architect: 'Dravo memarı', bim_cost: 'Smeta', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
+  bim_architect: 'Dravo memarı', bim_sheets: 'Vərəqlər', bim_show_drawing: 'Çertyoj', bim_package: 'Layihə paketi',
   bim_export_ifc: 'IFC',
 };
 const READ = new Set(['bim_status', 'bim_read_sketch']);
 
 /**
  * Dravo BIM's prompt part and tools, owned by its feature (the kernel takes them away when it stops). `B` is the panel's AI face
- * (bim.js: status, readSketch, design, build, architect, cost, sheets, drawing, package, ifc).
+ * (bim.js: status, readSketch, design, build, architect, sheets, drawing, package, ifc).
  */
 export function registerBimAi(api, B) {
   api.ai.prompt.add(BIM_PROMPT, 20, { addon: ['bim', 'cad'] });
@@ -68,7 +67,6 @@ export function registerBimAi(api, B) {
     bim_design_house: (i) => B.design(i),
     bim_build: (i) => B.build(i),
     bim_architect: (i) => B.architect(i),
-    bim_cost: () => B.cost(),
     bim_sheets: () => B.sheets(),
     bim_show_drawing: (i) => B.drawing(i),
     bim_package: () => B.package(),

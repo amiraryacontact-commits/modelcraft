@@ -57,7 +57,7 @@
   "dravo.ai.tool.bim_design_house": "Варианты планов",
   "dravo.ai.tool.bim_build": "Dravo BIM строит модель",
   "dravo.ai.tool.bim_architect": "Архитектор Dravo",
-  "dravo.ai.tool.bim_cost": "Смета",
+  "dravo.ai.tool.smeta_estimate": "Смета",
   "dravo.ai.tool.bim_sheets": "Листы",
   "dravo.ai.tool.bim_show_drawing": "Чертёж",
   "dravo.ai.tool.bim_package": "Пакет проекта",

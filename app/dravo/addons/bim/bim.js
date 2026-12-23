@@ -2,14 +2,13 @@
 /**
  * Dravo BIM (the add-on package app/dravo/addons/bim, addon.json): the BIM panel (docs/plans/dravo-bim-plan.md). The sketch goes to the Dravo BIM engine through the dev server's
  * /api/bim/* proxy; what comes back (the building as GLB, plans, elevations, sections, sheets, the cost estimate, IFC) is shown
- * here and gathered into one project package.
+ * here and gathered into one project package. The estimate is Dravo Smeta's (addons/smeta): it works on this engine's quantities.
  *
  *   Qur        read the sketch (concept.js), then either
  *              - Avto-ev: Dravo BIM plans the rooms inside the footprint (POST dravo/design → variants → house/build), or
  *              - Konsept: the person's own zones, doors, windows and columns (POST concept/build);
  *              the result comes into the model as the group "BIM — Dravo" (tag BIM) where the sketch stands; the sketch is hidden.
  *   Çertyojlar plans per storey, four elevations, sections A-A and 1-1 (Dravo BIM's drawings as SVG), plan PDF
- *   Smeta      the estimate by chapters (AZN, VAT), CSV
  *   Paket      sheets with title blocks for every view; a ZIP with IFC, GLB, PDFs, SVGs, the estimate, a render and a summary
  */
 import { conceptFromModel, orthogonal, ROOFS, DEFAULT_STOREY_HEIGHT } from './concept.js';
@@ -27,13 +26,6 @@ const API = '/api/bim/';
 const ROOF_LABEL = { hip: 'Dördyamaclı', gable: 'İkiyamaclı', flat: 'Düz', shed: 'Biryamaclı', mansard: 'Mansard', barrel: 'Tağlı' };
 const ELEVATIONS = [['south', 'Cənub fasadı'], ['north', 'Şimal fasadı'], ['east', 'Şərq fasadı'], ['west', 'Qərb fasadı']];
 const SECTIONS = [['AA', 'Kəsik A-A'], ['11', 'Kəsik 1-1']];
-// The estimate's chapters in Azerbaijani: the BIM engine's own names (cost.py CHAPTERS_AZ, sent as library.chapters) first, these if it sends none
-const CHAPTERS = {
-  Demolition: 'Sökülmə işləri', Earthworks: 'Torpaq işləri', Foundations: 'Bünövrə', Structure: 'Konstruksiya (karkas)', Walls: 'Divarlar',
-  Roof: 'Dam', 'Doors and windows': 'Qapı və pəncərələr', 'Finishes and insulation': 'Bəzək və izolyasiya', Installations: 'Mühəndis sistemləri',
-  'Site works': 'Meydança işləri', Other: 'Digər',
-};
-
 // the BIM engine's plan previews (house_designer.preview_svg) carry classes its own page styles: the same look, inside the picture
 const PREVIEW_CSS = '.pv-room{fill:#f4f2ee}.pv-living,.pv-sales,.pv-office,.pv-meeting{fill:#f6dccf}.pv-bedroom{fill:#dbe6f4}'
   + '.pv-kitchen,.pv-dining{fill:#f9e6cf}.pv-bath,.pv-wc{fill:#d6eef0}.pv-balcony{fill:#e1ecd8}.pv-circulation{fill:#ececec}'
@@ -55,6 +47,7 @@ async function api(path, body) {
     return r;
   }
   const j = await r.json();
+  if (j.down) { console.warn('Dravo BIM:', j.error); throw Object.assign(new Error('Dravo BIM serveri işləmir. Bir azdan yenidən cəhd edin.'), { down: true }); }
   if (!r.ok || j.ok === false) throw new Error(j.error || `${path}: ${r.status}`);
   return j;
 }
@@ -119,7 +112,7 @@ function activateBim(dv) {
   btn.type = 'button';
   btn.className = 'sg-rt-header-btn sg-bim-header-btn';
   btn.dataset.bimToggle = '1';
-  btn.title = 'Dravo BIM: eskizdən memarlıq, konstruksiya, IFC, çertyojlar və smeta';
+  btn.title = 'Dravo BIM: eskizdən memarlıq, konstruksiya, IFC və çertyojlar';
   btn.innerHTML = '<i class="ti ti-building"></i><span>BIM</span>';
   // the way in is the view switch's BIM button (dravo/addons/bim/studio.js); the header keeps only app-wide controls
 
@@ -137,7 +130,6 @@ function activateBim(dv) {
     <nav class="sg-bim-tabs" role="tablist">
       <button type="button" data-bim-tab="build" class="is-on">Qur</button>
       <button type="button" data-bim-tab="drawings">Çertyojlar</button>
-      <button type="button" data-bim-tab="cost">Smeta</button>
       <button type="button" data-bim-tab="package">Paket</button>
     </nav>
     <div class="sg-bim-status" data-bim-status></div>
@@ -172,7 +164,6 @@ function activateBim(dv) {
         <button type="button" class="sg-bim-btn" data-bim-dpdf><i class="ti ti-file-type-pdf"></i> Plan PDF</button>
       </div>
     </section>
-    <section class="sg-bim-body" data-bim-page="cost" hidden><div data-bim-cost><p class="sg-bim-empty">Əvvəlcə BIM qurun.</p></div></section>
     <section class="sg-bim-body" data-bim-page="package" hidden>
       <p class="sg-bim-hint">Hər plan, kəsik və fasad üçün title block-lu vərəq (A3) yaradılır. Layihə paketi: IFC, GLB, plan və vərəq PDF-ləri, SVG çertyojlar, smeta CSV, render və xülasə.</p>
       <div class="sg-bim-grid">
@@ -218,7 +209,6 @@ function activateBim(dv) {
     for (const b of panel.querySelectorAll('[data-bim-tab]')) b.classList.toggle('is-on', b.dataset.bimTab === name);
     for (const s of panel.querySelectorAll('[data-bim-page]')) s.hidden = s.dataset.bimPage !== name;
     if (name === 'drawings') renderDrawingList();
-    if (name === 'cost') renderCost();
     if (name === 'package') renderSheets();
   };
   panel.querySelector('.sg-bim-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-bim-tab]'); if (b) showTab(b.dataset.bimTab); });
@@ -458,30 +448,6 @@ function activateBim(dv) {
   }));
   const fileSafe = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '-');
 
-  // ---- cost ----
-  const costBox = $('[data-bim-cost]');
-  async function renderCost() {
-    if (!state.built) await refreshState();
-    if (!state.built) return;
-    costBox.innerHTML = '<p class="sg-bim-empty">Smeta hesablanır…</p>';
-    try {
-      const est = await api('cost/estimate', {});
-      state.estimate = est;
-      const cur = est.settings?.currency || 'AZN', T = est.totals || {};
-      const chapters = (est.chapters || []).map((ch) => `
-        <tr class="sg-bim-ch"><td colspan="4">${esc(est.library?.chapters?.[ch.name] || CHAPTERS[ch.name] || ch.name)}</td><td>${num(ch.direct)}</td></tr>
-        ${ch.lines.map((l) => `<tr><td>${esc(l.code)}</td><td>${esc(l.name)}</td><td>${num(l.qty)} ${esc(l.unit)}</td><td>${num(l.unitPrice)}</td><td>${num(l.value)}</td></tr>`).join('')}`).join('');
-      const unpriced = (est.unpriced || []).length;
-      costBox.innerHTML = `
-        <table class="sg-bim-table sg-bim-cost"><thead><tr><th>Kod</th><th>İş</th><th>Həcm</th><th>Qiymət</th><th>${esc(cur)}</th></tr></thead><tbody>${chapters}</tbody>
-        <tfoot><tr><td colspan="4">Birbaşa xərclər</td><td>${num(T.direct)}</td></tr><tr><td colspan="4">ƏDV ${num(est.settings?.vat, 0)}%</td><td>${num(T.vat)}</td></tr><tr class="sg-bim-total"><td colspan="4">Cəmi</td><td>${num(T.total)} ${esc(cur)}</td></tr></tfoot></table>
-        ${!T.total ? `<p class="sg-bim-note">Həcmlər hesablanıb, amma qiymət siyahısı boşdur (${esc(est.lists?.[0]?.name || '')}): Dravo BIM-də qiymətləri doldurun və ya CSV-ni öz qiymətlərinizlə tamamlayın.</p>` : ''}
-        ${unpriced ? `<p class="sg-bim-hint">${unpriced} element növü qiymət sətrinə bağlanmayıb.</p>` : ''}
-        <div class="sg-bim-row"><button type="button" class="sg-bim-btn" data-bim-csv><i class="ti ti-file-spreadsheet"></i> Smeta CSV</button></div>`;
-      costBox.querySelector('[data-bim-csv]').addEventListener('click', async () => download(await bytesOf('cost/estimate.csv'), 'smeta.csv', 'text/csv'));
-    } catch (e) { costBox.innerHTML = `<p class="sg-bim-note">${esc(e.message)}</p>`; }
-  }
-
   // ---- sheets and the package ----
   const sheetBox = $('[data-bim-sheetlist]');
   async function renderSheets() {
@@ -593,7 +559,7 @@ function activateBim(dv) {
     const L = [`${project}`, `Dravo layihə paketi · ${new Date().toLocaleString('az-AZ')}`, ''];
     L.push('Mərtəbələr:');
     for (const s of state.storeys) L.push(`  ${s.name}: səviyyə ${num(s.elevation)} m, hündürlük ${num(s.height)} m`);
-    if (est?.totals) L.push('', `Smeta: cəmi ${num(est.totals.total)} ${est.settings?.currency || 'AZN'} (ƏDV ${num(est.settings?.vat, 0)}% daxil)`);
+    if (est?.totals) L.push('', est.totals.total > 0 ? `Smeta: cəmi ${num(est.totals.total)} ${est.settings?.currency || 'AZN'} (ƏDV ${num(est.settings?.vat, 0)}% daxil)` : 'Smeta: yalnız həcmlər (qiymət siyahısında qiymət yoxdur)');
     L.push('', 'Qovluqlar: 01-model (IFC4, GLB) · 02-planlar · 03-fasadlar · 04-kesikler · 05-vereqler · 06-smeta · 07-render');
     if (skipped.length) L.push('', 'Buraxılanlar:', ...skipped.map((s) => '  ' + s));
     return L.join('\r\n');
@@ -701,14 +667,6 @@ function activateBim(dv) {
           storeys: (res.storeys || []).map((x) => x.name), choices: res.choices };
       }, { rethrow: true });
     },
-    async cost() {
-      await ensureBuilt();
-      open(true); showTab('cost');
-      const est = await api('cost/estimate', {});
-      const name = (n) => est.library?.chapters?.[n] || CHAPTERS[n] || n;
-      return { currency: est.settings?.currency, vat: est.settings?.vat, totals: est.totals, priced: !!est.totals?.total, unpricedTypes: (est.unpriced || []).length,
-        chapters: (est.chapters || []).map((c) => ({ name: name(c.name), direct: c.direct, lines: c.lines.map((l) => `${l.code} ${l.name}: ${l.qty} ${l.unit}`) })) };
-    },
     sheets() {
       return busy('Vərəqlər yaradılır…', async () => {
         await ensureBuilt();
@@ -750,24 +708,16 @@ function activateBim(dv) {
     return { ok: true, version: s.version, faces: rep.faces };
   }
   const version = async () => { try { return (await api('state')).version; } catch { return null; } };
+  /** The building the engine has now, or null; starts the engine when it is not up, and throws when it does not answer. */
+  async function building() {
+    const s = await api('state');
+    state.storeys = s.storeys || [];
+    if (s.has_model && !state.built) state.built = { kind: 'existing', version: s.version };
+    return s.has_model ? { version: s.version, storeys: state.storeys } : null;
+  }
 
-  // ---- the shared core: Dravo BIM's report (the estimate) and its files (IFC, the package) in the one report and export lists ----
+  // ---- the shared core: Dravo BIM's files (IFC, the package) in the one export list ----
   const projectName = () => fileSafe(dv.project.get()?.name || $('[data-pkg="project"]')?.value || 'dravo');
-  dv.onStop(dravo.report.register({ id: 'bim-cost', title: 'Smeta (Dravo BIM)', addon: 'bim', icon: 'ti-receipt', async build() {
-    if (!state.built) await refreshState();
-    if (!state.built) throw new Error('Əvvəlcə Dravo BIM-də bina qurun.');
-    const est = await api('cost/estimate', {});
-    const cur = est.settings?.currency || 'AZN', T = est.totals || {};
-    return {
-      title: 'Smeta', subtitle: `Dravo BIM · ${new Date().toLocaleDateString()} · ${cur}`,
-      sections: [...(est.chapters || []).map((ch) => ({
-        title: est.library?.chapters?.[ch.name] || CHAPTERS[ch.name] || ch.name,
-        table: { columns: [{ id: 'code', label: 'Kod' }, { id: 'name', label: 'İş' }, { id: 'qty', label: 'Həcm' }, { id: 'price', label: 'Qiymət' }, { id: 'value', label: cur }],
-          rows: ch.lines.map((l) => ({ code: l.code, name: l.name, qty: `${num(l.qty)} ${l.unit}`, price: num(l.unitPrice), value: num(l.value) })) },
-        total: `Birbaşa: ${num(ch.direct)} ${cur}`,
-      })), { title: 'Cəmi', text: `Birbaşa xərclər ${num(T.direct)} · ƏDV ${num(est.settings?.vat, 0)}% ${num(T.vat)} · Cəmi ${num(T.total)} ${cur}` }],
-    };
-  } }));
   dv.onStop(dravo.io.exporter({ id: 'bim-ifc', label: 'Bina (IFC, Dravo BIM)', ext: 'ifc', addon: 'bim', icon: 'ti-building', async run() {
     if (!state.built) await refreshState();
     if (!state.built) throw new Error('Əvvəlcə Dravo BIM-də bina qurun.');
@@ -778,9 +728,9 @@ function activateBim(dv) {
   // Dravo AI's BIM tools and prompt part: the package's own (ai.js), gone with it
   registerBimAi(dv, ai);
 
-  // what the other features use: dv.use('bim') (the BIM studio)
+  // what the other features use: dv.use('bim') (the BIM studio, Dravo Smeta)
   dv.onStop(dravo.panels.register({ id: 'bim', label: 'BIM', icon: 'bim', addon: 'bim', el: panel, open: () => open(true), close: () => open(false) }));
-  dv.provide({ saved: () => dv.project.get() || null, open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, BIM_NAME, isBim: isBimName, showTab });
+  dv.provide({ saved: () => dv.project.get() || null, open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, building, request: api, BIM_NAME, isBim: isBimName, showTab });
 }
 
 if (typeof document !== 'undefined') dravo.feature({ id: 'bim', requires: ['core'], activate: activateBim });

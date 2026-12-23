@@ -63,20 +63,24 @@ export function serverAddon(host, env = process.env) {
     });
   }
 
-  /** Start the studio (python server/app.py in DRAVO_BIM_DIR) once, when it is not running; resolves when it answers. */
+  /** Start the studio (python server/app.py in DRAVO_BIM_DIR) when it is not running, once for all who ask meanwhile; resolves when it answers.
+   *  Looked at anew for every request: a studio started elsewhere (its own window) can also stop there. */
   function ensure() {
     if (starting) return starting;
     starting = (async () => {
       if (await up()) return true;
       if (!BIM_DIR || !fs.existsSync(path.join(BIM_DIR, 'server', 'app.py'))) return false;
-      const py = env.DRAVO_BIM_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-      child = spawn(py, [path.join('server', 'app.py')], {
-        cwd: BIM_DIR, env: childEnv({ PORT: String(BIM_URL.port || 8080), PYTHONIOENCODING: 'utf-8' }), stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      const out = (d) => { for (const line of String(d).split(/\r?\n/)) if (line.trim()) log.log('[bim] ' + line); };
-      child.stdout.on('data', out);
-      child.stderr.on('data', out);
-      child.on('exit', (code) => { log.log('[bim] studio stopped (' + code + ')'); child = null; starting = null; });
+      if (!child) {   // else it is ours and still on its way up
+        const py = env.DRAVO_BIM_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+        child = spawn(py, [path.join('server', 'app.py')], {
+          cwd: BIM_DIR, env: childEnv({ PORT: String(BIM_URL.port || 8080), PYTHONIOENCODING: 'utf-8' }), stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        const out = (d) => { for (const line of String(d).split(/\r?\n/)) if (line.trim()) log.log('[bim] ' + line); };
+        child.stdout.on('data', out);
+        child.stderr.on('data', out);
+        child.on('error', (e) => { log.log('[bim] ' + e.message); child = null; });   // no Python on this computer
+        child.on('exit', (code) => { log.log('[bim] studio stopped (' + code + ')'); child = null; });
+      }
       for (let i = 0; i < 120; i++) {   // a first start imports a lot: up to a minute
         if (await up()) return true;
         if (!child) return false;
@@ -84,7 +88,7 @@ export function serverAddon(host, env = process.env) {
       }
       return false;
     })();
-    starting.then((ok) => { if (!ok) starting = null; });
+    starting.then(() => { starting = null; }, () => { starting = null; });
     return starting;
   }
 
@@ -135,7 +139,7 @@ export function serverAddon(host, env = process.env) {
 
   /** /api/bim/<rest> → <studio>/api/<rest>: the body and the answer passed through as they are (PDF, GLB, IFC, CSV, JSON). */
   async function proxyBim(req, res, u) {
-    const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, error })); };
+    const fail = (status, error) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, error, ...(status > 500 ? { down: true } : {}) })); };   // down: the studio is not there, not a no of its own
     const refused = bimRefusal(req);
     if (refused) { req.resume(); return fail(403, refused); }
     const rest = u.pathname.slice('/api/bim/'.length);

@@ -69,29 +69,29 @@
 @media (hover: none) { .mc-panel .mc-tree .mc-eye { opacity: .6; } }
 
 /* ---- tabs inside a panel: one track, the open one raised ---- */
-.sg-panel-tabs.sg-panel-tabs, .sg-bim-tabs.sg-bim-tabs, .sg-bim-seg.sg-bim-seg, .dv-mt-kinds.dv-mt-kinds { gap: 2px; padding: 3px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--ink) 6%, var(--sheet)); }
+.sg-panel-tabs.sg-panel-tabs, .sg-bim-tabs.sg-bim-tabs, .sg-bim-seg.sg-bim-seg, .dv-mt-kinds.dv-mt-kinds, .dv-sm-tabs.dv-sm-tabs, .dv-sm-seg.dv-sm-seg { gap: 2px; padding: 3px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--ink) 6%, var(--sheet)); }
 .sg-panel-tabs.sg-panel-tabs { margin: 10px var(--dvp-pad); top: 10px; }
-.sg-bim-tabs.sg-bim-tabs { margin: 12px var(--dvp-pad) 4px; }
-.sg-panel-tab.sg-panel-tab, .sg-bim-tabs.sg-bim-tabs button, .sg-bim-seg.sg-bim-seg button { height: 26px; padding: 0 6px !important; border: 0 !important; border-radius: 7px !important; font: 450 12px/1 var(--font) !important; color: var(--ink-2) !important; opacity: 1; }
-:is(.sg-panel-tab.sg-panel-tab.is-active, .sg-bim-tabs.sg-bim-tabs button.is-on, .sg-bim-seg.sg-bim-seg button.is-on, .dv-mt-kinds.dv-mt-kinds button.is-on) { background: var(--sg-raised) !important; color: var(--ink) !important; font-weight: 550 !important; box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+.sg-bim-tabs.sg-bim-tabs, .dv-sm-tabs.dv-sm-tabs { margin: 12px var(--dvp-pad) 4px; }
+.sg-panel-tab.sg-panel-tab, .sg-bim-tabs.sg-bim-tabs button, .sg-bim-seg.sg-bim-seg button, .dv-sm-tabs.dv-sm-tabs button, .dv-sm-seg.dv-sm-seg button { height: 26px; padding: 0 6px !important; border: 0 !important; border-radius: 7px !important; font: 450 12px/1 var(--font) !important; color: var(--ink-2) !important; opacity: 1; }
+:is(.sg-panel-tab.sg-panel-tab.is-active, .sg-bim-tabs.sg-bim-tabs button.is-on, .sg-bim-seg.sg-bim-seg button.is-on, .dv-mt-kinds.dv-mt-kinds button.is-on, .dv-sm-tabs.dv-sm-tabs button.is-on, .dv-sm-seg.dv-sm-seg button.is-on) { background: var(--sg-raised) !important; color: var(--ink) !important; font-weight: 550 !important; box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
 .dv-mt-kinds.dv-mt-kinds button.is-on .ti { color: var(--sg-accent); }
 
 /* ---- the add-ons' panels: one head, one margin, one field ---- */
 .dv-panel.dv-panel { font: 450 12px/1.4 var(--font); background: var(--sheet); color: var(--ink); }
-.dv-panel > :is(.sg-bim-head, .dv-mt-head, .dv-sp-head, .dv-rn-head, .dv-fc-head) { flex: none; box-sizing: border-box; height: 44px; padding: 0 8px 0 var(--dvp-pad); gap: 8px; border-bottom: 1px solid var(--sg-border); }
-.dv-panel :is(.sg-bim-title, .dv-mt-title, .dv-sp-title, .dv-rn-title, .dv-fc-title) { font: 600 13px/1.2 var(--font); letter-spacing: -.005em; gap: 8px; }
+.dv-panel > :is(.sg-bim-head, .dv-mt-head, .dv-sp-head, .dv-rn-head, .dv-fc-head, .dv-sm-head) { flex: none; box-sizing: border-box; height: 44px; padding: 0 8px 0 var(--dvp-pad); gap: 8px; border-bottom: 1px solid var(--sg-border); }
+.dv-panel :is(.sg-bim-title, .dv-mt-title, .dv-sp-title, .dv-rn-title, .dv-fc-title, .dv-sm-title) { font: 600 13px/1.2 var(--font); letter-spacing: -.005em; gap: 8px; }
 .dv-panel :is(.sg-bim-title, .dv-mt-title) .ti { color: var(--ink); font-size: 16px; }
 .dv-panel .sg-bim-sub { padding: 0; background: none; color: var(--ink-2); font: 450 11.5px/1 var(--font); }
-.dv-panel :is(.dv-mt-badge, .dv-sp-sub, .dv-rn-sub, .dv-fc-sub) { font-size: 11.5px; color: var(--ink-2); opacity: 1; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x), .dvh-phead .dvu-btn { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 7px; font-size: 16px; color: var(--ink-2); background: transparent; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x), .sg-ai-drawer .sg-fm-close[data-ai-close] { font-size: 0; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x) > *, .sg-ai-drawer .sg-fm-close[data-ai-close] > * { display: none; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x)::before, .sg-ai-drawer .sg-fm-close[data-ai-close]::before { content: ''; width: 16px; height: 16px; background: currentColor; mask: var(--dvp-x) center / contain no-repeat; -webkit-mask: var(--dvp-x) center / contain no-repeat; }
-.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x):hover { background: var(--sg-hover); color: var(--ink); }
-.dv-panel :is(.sg-bim-body, .dv-mt-body, .dv-sp-body, .dv-rn-body, .dv-fc-body) { padding: var(--dvp-pad); gap: 16px; scrollbar-width: thin; }
+.dv-panel :is(.dv-mt-badge, .dv-sp-sub, .dv-rn-sub, .dv-fc-sub, .dv-sm-sub) { font-size: 11.5px; color: var(--ink-2); opacity: 1; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x, .dv-sm-x), .dvh-phead .dvu-btn { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 7px; font-size: 16px; color: var(--ink-2); background: transparent; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x, .dv-sm-x), .sg-ai-drawer .sg-fm-close[data-ai-close] { font-size: 0; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x, .dv-sm-x) > *, .sg-ai-drawer .sg-fm-close[data-ai-close] > * { display: none; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x, .dv-sm-x)::before, .sg-ai-drawer .sg-fm-close[data-ai-close]::before { content: ''; width: 16px; height: 16px; background: currentColor; mask: var(--dvp-x) center / contain no-repeat; -webkit-mask: var(--dvp-x) center / contain no-repeat; }
+.dv-panel.dv-panel :is(.sg-bim-x, .dv-mt-x, .dv-sp-x, .dv-rn-x, .dv-fc-x, .dv-sm-x):hover { background: var(--sg-hover); color: var(--ink); }
+.dv-panel :is(.sg-bim-body, .dv-mt-body, .dv-sp-body, .dv-rn-body, .dv-fc-body, .dv-sm-body) { padding: var(--dvp-pad); gap: 16px; scrollbar-width: thin; }
 .dv-panel .sg-bim-body { gap: 10px; }
-.dv-panel :is(.dv-mt-foot, .dv-sp-foot, .dv-rn-foot, .dv-fc-foot) { padding: 12px var(--dvp-pad); }
-.dv-panel :is(.dv-rn-part h4, .dv-sp-body h4), .dv-panel :is(.dv-rn-more, .dv-sp-more, .dv-mt-prof, .dv-fc-part) > summary { font: 600 12.5px/1.3 var(--font); letter-spacing: -.005em; color: var(--ink); }
+.dv-panel :is(.dv-mt-foot, .dv-sp-foot, .dv-rn-foot, .dv-fc-foot, .dv-sm-foot) { padding: 12px var(--dvp-pad); }
+.dv-panel :is(.dv-rn-part h4, .dv-sp-body h4, .dv-sm-part h4), .dv-panel :is(.dv-rn-more, .dv-sp-more, .dv-mt-prof, .dv-fc-part, .dv-sm-more) > summary { font: 600 12.5px/1.3 var(--font); letter-spacing: -.005em; color: var(--ink); }
 /* a part of a panel begins under a hairline that reaches both sides */
 .dv-rn-body > :is(.dv-rn-part, .dv-rn-more) + :is(.dv-rn-part, .dv-rn-more), .dv-fc-body > * + .dv-fc-part { margin: 0 calc(-1 * var(--dvp-pad)); padding: 16px var(--dvp-pad) 0; border-top: 1px solid var(--sg-border); }
 .dv-panel :is(.dv-rn-tiles, .dv-rn-grid, .dv-rn-chips, .dv-fc-tiles, .dv-fc-grid, .dv-fc-seg, .dv-sp-forms, .dv-sp-brushes) { gap: 6px; }

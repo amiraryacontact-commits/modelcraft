@@ -133,6 +133,25 @@ ok(status.ok === true && !('url' in status), "BIM status does not give the studi
   const BSx = BS.serverAddon({ guardRefusal: () => '', childEnv: (x) => x, readJsonBody: async () => ({}), readRaw: async () => Buffer.alloc(0), log: { log() {} } }, {});
   ok(typeof BSx.route === 'function' && (await BSx.status()).bim.set === false, 'without DRAVO_BIM_DIR it is not set up, and says so', noPkg);
 }
+{
+  // a studio that runs on its own, stops and comes back while Dravo stays open
+  const http = await import('node:http');
+  const listen = (fn, port = 0) => new Promise((r) => { const h = http.createServer(fn).listen(port, '127.0.0.1', () => r(h)); });
+  const stop = (h) => new Promise((r) => { h.closeAllConnections(); h.close(r); });
+  const studio = (_, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}'); };
+  let st = await listen(studio);
+  const port = st.address().port;
+  const A = BS.serverAddon({ guardRefusal: () => '', childEnv: (x) => x, readJsonBody: async () => ({}), readRaw: async () => Buffer.alloc(0), log: { log() {} } }, { DRAVO_BIM_URL: `http://127.0.0.1:${port}` });
+  const front = await listen((q, r) => A.route(q, r, new URL(q.url, 'http://localhost')));
+  const ask = async () => { const r = await fetch(`http://127.0.0.1:${front.address().port}/api/bim/state`); return { status: r.status, ...(await r.json()) }; };
+  const one = await ask();
+  await stop(st);
+  const two = await ask();
+  st = await listen(studio, port);
+  const three = await ask();
+  ok(one.ok && two.status === 503 && two.down === true && three.ok && !('down' in three), 'the engine stopped: seen at the next request, said as "down"; back again: used again, without restarting Dravo', [one, two, three]);
+  await stop(st); await stop(front);
+}
 server.close();
 
 section('AI gateway: config');

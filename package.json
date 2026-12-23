@@ -4,6 +4,7 @@
     "description": "Dravo — 3D modeling studio (based on ModelCraft, Apache-2.0)",
     "scripts": {
         "start": "node devshell/serve.mjs",
+        "dev": "node devshell/serve.mjs",
         "test": "node devshell/test.mjs",
         "fetch-vendor": "node devshell/fetch-vendor.mjs"
     },

@@ -85,6 +85,7 @@
   ],
   "addons": [
     "dravo/addons/bim",
+    "dravo/addons/smeta",
     "dravo/addons/metal",
     "dravo/addons/sculpt",
     "dravo/addons/render",

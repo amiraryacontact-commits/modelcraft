@@ -30,7 +30,7 @@
 .sg-bim-tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--sg-border, #d6d9de); }
 .sg-bim-tabs button { flex: 1; border: 0; background: none; color: inherit; opacity: 0.7; padding: 8px 4px; font: inherit; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; }
 .sg-bim-tabs button.is-on { opacity: 1; border-bottom-color: var(--sg-accent, #d97757); color: var(--sg-accent, #d97757); }
-.sg-bim-status { min-height: 18px; padding: 6px 12px; font-size: 11px; opacity: 0.85; }
+.sg-bim-status { min-height: 18px; padding: 6px var(--dvp-pad, 16px); font-size: 11px; opacity: 0.85; }
 .sg-bim-status:empty { display: none; }
 .sg-bim-status[data-kind='err'] { color: #c0392b; opacity: 1; }
 .sg-bim-status[data-kind='ok'] { color: #2f8f5b; opacity: 1; }
@@ -61,11 +61,6 @@
 .sg-bim-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .sg-bim-table th, .sg-bim-table td { padding: 4px 5px; border-bottom: 1px solid var(--sg-border, #e3e5e8); text-align: left; vertical-align: top; }
 .sg-bim-table th { font-weight: 600; opacity: 0.75; }
-.sg-bim-cost td:nth-child(n+3), .sg-bim-cost th:nth-child(n+3) { text-align: right; white-space: nowrap; }
-.sg-bim-cost tfoot td:last-child { text-align: right; }
-.sg-bim-cost td:first-child { white-space: nowrap; }
-.sg-bim-ch td { font-weight: 600; background: rgba(127, 127, 127, 0.08); }
-.sg-bim-total td { font-weight: 700; }
 .sg-bim-card { border: 1px solid var(--sg-border, #d6d9de); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .sg-bim-card-head { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
 .sg-bim-card-head span { font-size: 11px; opacity: 0.7; }
@@ -118,6 +113,7 @@ body.sg-labels-on .sg-bim-dock .sg-dock-btn { width: auto; padding: 0 8px !impor
   font: 500 10px/1.15 var(--font); color: var(--ink-2); text-align: center;
 }
 .sg-bim-more-btn > .sg-ico { width: 18px; height: 18px; }
+.sg-bim-more-btn[hidden] { display: none; }
 .sg-bim-more-btn:hover { background: var(--sg-hover); color: var(--sg-accent); }
 
 .sg-bim-sync { margin-left: 4px; color: var(--sg-accent); background: var(--sg-accent-soft); border: 1px solid var(--sg-accent-ring); }
