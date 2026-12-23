@@ -3,13 +3,16 @@
    The Dravo page drives it only by messages (the bridge, version PROTO), never by reaching into this page, so the studio
    can be served from an origin of its own later:
      from Dravo:  { dravoCad: 1, cmd: 'show', sub } · { cmd: 'tool', sub, act, id } · { cmd: 'theme', theme } · { cmd: 'reload', sub }
-     to Dravo:    { dravoCad: 1, type: 'ready' | 'state', view, active } · { type: 'changed' } · { type: 'reply', id, ok }
-   The page's address carries the first view and the theme: /cad/#plan&theme=dark. */
+     to Dravo:    { dravoCad: 1, type: 'ready' | 'state', view, active } · { type: 'changed' } · { type: 'touched' } ·
+                  { type: 'lost', hold } · { type: 'reply', id, ok }
+   The page's address carries the hold on the open file's building (building.js), the first view and the theme:
+   /cad/?hold=…#plan&theme=dark. The hold goes with every request, so this page never shows or changes another file's building. */
 (function () {
   var PROTO = 1;
   var PARENT = location.origin;   // the Dravo page (the same origin today)
   var root = document.documentElement;
   root.classList.add('dravo-cad');
+  var HOLD = new URLSearchParams(location.search).get('hold') || '';
   var hashParts = (location.hash || '').slice(1).split('&');
   var themeArg = (hashParts.filter(function (p) { return p.indexOf('theme=') === 0; })[0] || '').slice(6);
   function setTheme(theme) {
@@ -175,17 +178,49 @@
     send({ type: 'ready', view: now.view, active: now.active });
   }
 
-  // a change the studio made (a drawing edit, the AI): the Dravo page re-imports the model
+  // file links (a plan's PDF, the IFC) carry the hold in their address, set as they are followed
+  function held(url) {
+    if (!HOLD || !url) return url;
+    try {
+      var u = new URL(url, location.href);
+      if (u.origin !== location.origin || u.pathname.indexOf('/api/') !== 0) return url;
+      u.searchParams.set('hold', HOLD);
+      return u.href;
+    } catch (e) { return url; }
+  }
+  function holdLink(a) { if (a && a.href) { var h = held(a.href); if (h !== a.href) a.href = h; } }
+  document.addEventListener('click', function (e) { holdLink(e.target && e.target.closest && e.target.closest('a[href]')); }, true);
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { holdLink(this); return click.apply(this, arguments); };
+  var openWindow = window.open;
+  window.open = function (url) { var args = [].slice.call(arguments); if (url) args[0] = held(String(url)); return openWindow.apply(window, args); };
+
+  // a change the studio made (a drawing edit, the AI): the Dravo page re-imports the model; what else may have changed in the
+  // project (sheets, the brief) it only keeps in the file
+  var ASKS = /\/api\/(ai|voice|cost|render|hatch|interior\/ai|house\/design|chat\/stop|plans\/(preview|design)$|plan\/(upload|read|json|revise)|site\/(locate|check|sun))/;
+  // the engine says no to a drawing edit in a good answer ({ ok: false, error }): then nothing changed
+  var done = function (r) {
+    if (!r.ok) return Promise.resolve(false);
+    if (!/json/.test(r.headers.get('content-type') || '')) return Promise.resolve(true);
+    return r.clone().json().then(function (j) { return !(j && j.ok === false); }, function () { return true; });
+  };
   var post = window.fetch;
   window.fetch = function (input, init) {
-    var p = post.apply(this, arguments);
-    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var url = typeof input === 'string' ? input : (input && (input.url || input.href)) || '';
     var method = (init && init.method) || (input && input.method) || 'GET';
+    var mine = HOLD && held(url) !== url;
+    if (mine) {
+      var headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+      headers.set('X-Dravo-Hold', HOLD);
+      init = Object.assign({}, init, { headers: headers });
+    }
+    var p = post.call(this, input, init);
+    var changes = method !== 'GET' && !ASKS.test(url);
+    if (mine) p.then(function (r) { if (r.status === 409) send({ type: 'lost', hold: HOLD }); }, function () {});
     if (!ready && /\/api\/state$/.test(url)) p.then(function () { setTimeout(markReady, 350); }, function () { setTimeout(markReady, 350); });
-    if (method !== 'GET' && /\/api\/(cad|element|opening|chat|plan|house|concept|interior)/.test(url)) {
-      p.then(function (r) {
-        if (r.ok) send({ type: 'changed' });
-      }, function () {});
+    if (changes) {
+      var building = /\/api\/(cad|element|opening|chat|plan|house|concept|interior|exterior|site\/(apply|neighbours))/.test(url);
+      p.then(done).then(function (yes) { if (yes && (building || mine)) send({ type: building ? 'changed' : 'touched' }); }, function () {});
     }
     return p;
   };

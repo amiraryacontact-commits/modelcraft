@@ -82,6 +82,7 @@
  * click reopens the file and hands it to the app through onOpenFiles(), like a file opened at launch — so the app needs
  * only its onOpenFiles handler. Empty list → the element stays hidden. Words: shell strings shell.recent.*.
  */
+import { whenText } from './when-text.js';
 
 export const API_VERSION = 1;
 export const RECENT_DB = 'cadcraft-host';
@@ -2921,18 +2922,6 @@ export function recentCsv(rows, L, { all = false } = {}) {
 
 const T = (k, v) => (typeof window !== 'undefined' && window.ccShellT ? window.ccShellT(k, v) : k);
 
-function whenText(t, now, locale) {
-  const diff = Math.round((t - now) / 1000), abs = Math.abs(diff);
-  try {
-    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-    if (abs < 45) return rtf.format(0, 'second');
-    if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
-    if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour');
-    if (abs < 7 * 86400) return rtf.format(Math.round(diff / 86400), 'day');
-    return new Date(t).toLocaleDateString(locale, { dateStyle: 'medium' });
-  } catch { return new Date(t).toLocaleString(); }
-}
-
 /** Fill a [data-recent-files] element with this app's reopenable recent files. Returns a re-render function. */
 export function mountRecent(host, root) {
   const d = root.ownerDocument;
@@ -3055,7 +3044,7 @@ export function mountRecent(host, root) {
         el('i', { class: isOpening ? 'bi bi-arrow-repeat shell-recent-spin' : 'bi bi-file-earmark', 'aria-hidden': 'true' }), ' ',
         el('span', { class: 'shell-recent-name' }, e.name),
         el('span', { class: 'shell-recent-when', role: isOpening ? 'status' : null }, isOpening ? openingLabel()
-          : T(e.savedAt && e.savedAt >= (e.openedAt || 0) ? 'shell.recent.saved' : 'shell.recent.opened', { when: whenText(Math.max(e.openedAt || 0, e.savedAt || 0), host.now(), locale) })),
+          : T(e.savedAt && e.savedAt >= (e.openedAt || 0) ? 'shell.recent.saved' : 'shell.recent.opened', { when: whenText(Math.max(e.openedAt || 0, e.savedAt || 0), host.now(), locale, { days: true, time: false }) })),
         where ? el('span', { class: 'shell-recent-where' }, where) : null);
       const rm = el('button', { type: 'button', class: 'shell-x shell-recent-rm', 'data-recent-remove': e.id, 'aria-label': T('shell.recent.remove', { name: e.name }), title: T('shell.recent.remove', { name: e.name }) },
         el('i', { class: 'bi bi-x', 'aria-hidden': 'true' }));

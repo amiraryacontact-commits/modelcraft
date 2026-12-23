@@ -48,6 +48,14 @@
 .sg-bim-check { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .sg-bim-hint { margin: 0; font-size: 11px; opacity: 0.7; line-height: 1.4; }
 .sg-bim-note { margin: 0; font-size: 11px; padding: 5px 8px; border-radius: 7px; background: rgba(214, 160, 58, 0.14); }
+/* a building this file could take (one that is nobody's), above the build form */
+.sg-bim-offer { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--sg-border, #d6d9de); }
+.sg-bim-offer[hidden] { display: none; }
+.sg-bim-offer p { margin: 0; line-height: 1.45; }
+.sg-bim-offer-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sg-bim-offer-row span { min-width: 0; font-size: 11px; color: var(--ink-2, #57606a); overflow: hidden; text-overflow: ellipsis; }
+.sg-bim-offer-row b { display: block; font-size: 12px; font-weight: 600; color: var(--ink, #1f2328); }
+.sg-bim-offer-row .sg-bim-btn { flex: none; }
 .sg-bim-empty { margin: 8px 0; opacity: 0.6; text-align: center; }
 .sg-bim-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .sg-bim-row[hidden] { display: none; }

@@ -318,6 +318,12 @@ section('the BIM building as editable geometry');
   ok(BE.bimSignature(m, top) !== sig, 'moving a part inside changes it');
   m.undo();
   ok(BE.bimSignature(m, m.defs.get(top.id)) === sig, 'undo brings it back');
+  {
+    const { takeIdBlock } = await imp('app/ids-mc.js'), again = new Model();
+    again.load(JSON.parse(JSON.stringify(m.toJSON())));
+    takeIdBlock(again);
+    ok(BE.bimSignature(again, again.defs.get(top.id)) === sig, "a file saved and opened again was not edited (its id counters are this session's)");
+  }
 }
 
 section('one name: Dravo');
@@ -920,7 +926,7 @@ section('Dravo BIM is one package: Dravo starts without it');
   const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
   const PKG = 'app/dravo/addons/bim';
   const man = JSON.parse(read(PKG + '/addon.json'));
-  ok(man.id === 'bim' && man.server === 'server.mjs' && man.scripts.length === 2 && man.css.join() === 'bim.css', 'its manifest: page scripts, stylesheet, server part', man);
+  ok(man.id === 'bim' && man.server === 'server.mjs' && man.scripts.map((s) => s.src).join() === 'building.js,bim.js,studio.js' && man.css.join() === 'bim.css', 'its manifest: page scripts, stylesheet, server part', man);
   ok(JSON.parse(read('app/dravo.json')).addons.includes('dravo/addons/bim') && !JSON.stringify(JSON.parse(read('app/dravo.json')).scripts).includes('bim'), "Dravo's own list names only the folder");
   // nothing outside the package imports from it: without the folder every other module still loads
   const outside = [];

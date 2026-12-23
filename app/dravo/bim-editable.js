@@ -94,7 +94,10 @@ export function makeEditable(model, def) {
   return { elements, triangles, faces };
 }
 
-/** FNV-1a over the building's definitions and placements, in a stable order. */
+/**
+ * FNV-1a over the building's definitions and placements, in a stable order. Not over a definition's id counter (`next`): a
+ * file that is opened gets new ones for this session (ids-mc.js takeIdBlock), and an opened building was not edited by that.
+ */
 export function bimSignature(model, def) {
   let h = 0x811c9dc5, n = 0;
   const eat = (s) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } };
@@ -102,12 +105,12 @@ export function bimSignature(model, def) {
   const walk = (d, depth) => {
     if (!d || seen.has(d.id) || depth > 32) return;
     seen.add(d.id); n++;
-    eat(d.id + '|' + (typeof model.defString === 'function' ? model.defString(d) : JSON.stringify([d.faces.size, d.edges.size])));
+    eat(d.id + '|' + (typeof model.defString === 'function' ? model.defString(d) : JSON.stringify([d.faces.size, d.edges.size])).replace(/"next":\d+,/, ''));
     for (const [iid, inst] of d.insts) {
       eat(`${iid}>${inst.def}@${inst.m.map((x) => Math.round(x * 1e6)).join(',')}#${inst.name || ''}${inst.hidden ? 'h' : ''}${inst.color || ''}`);
       walk(model.defs.get(inst.def), depth + 1);
     }
   };
   walk(def, 0);
-  return `${n}:${h.toString(16)}`;
+  return `2:${n}:${h.toString(16)}`;
 }

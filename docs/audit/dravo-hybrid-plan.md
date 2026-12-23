@@ -438,6 +438,30 @@ Hər studiyanın əsas funksiyası ortaq three.js 3D səhnəsində (və ortaq CA
   - `furniture`: Dravo Factory var.
 - **Çətin yer (2026-12-23-də həll olundu):** `dgen_bridge.py` (2683 sətir) memarlığı, karkası (beton və polad), damları, çertyojları və seysmik yoxlamanı bir sinifdə saxlayırdı. İndi bunlar `dgen_parts/` hissələrindədir.
 
+### H10–H16: istifadəçinin yeni istiqamətləri (2026-12-23)
+**Vəziyyət:** H10 hazırdır (2026-12-23, aşağıda). Qalanları plandır. Sıra asılılığa görədir: hər mərhələ ondan əvvəlkinə söykənir.
+
+| Mərhələ | Hazır olan | Çatmayan | Nə vaxt bitmiş sayılır |
+|---|---|---|---|
+| **H10. Layihə faylı bütövdür** (H15 və H16 üçün təməl) | Dravo faylı 3D modeli və addon parametrlərini saxlayır | BIM binası faylda deyil, mühərrikdədir, orada isə bir bina olur. Boş layihədə də Smeta mühərrikdəki binanı hesablayır | iki layihə növbə ilə açılır, hərəsində öz binası, vərəqləri və smetası olur; fayl başqa kompüterdə də açılır |
+| **H11. Dravo Ərazi** (addon) | 3DGEN: `site_tools.py`, `site_geo.py`, `siteMap.js` (sahənin ölçülməsi, ünvan, şimal, günəş, qonşu binalar) | paket, panel, ortaq səhnəyə relyef və qonşular; xəritə açarı istifadəçinindir | ünvandan sahə, relyef və qonşular Dravo səhnəsində, ev sahədə yoxlanılır |
+| **H12. Dravo Concept** (həcmdən konstruksiya) | `bim/concept.js` həcmi sabit mərtəbə hündürlüyü ilə kəsir: ən böyük kontur plan, qalanları çıxıntı olur | mərtəbə səviyyələrini, damı, terrası, konsolu, boşluğu və maili divarı həcmin özündən oxumaq; karkası bütün mərtəbələrin həcminə görə yerləşdirmək | sınaq həcmləri (pilləli, konsollu, atriumlu, maili damlı) düzgün mərtəbə, dam və karkas verir; oxunmayan yer deyilir |
+| **H13. Dravo Interior** (otaq-otaq) | Factory: parametrik mətbəx, üslublar, çəkilmiş tezgahdan mətbəx; BIM: otaqlar, qapı və pəncərələr | otağı oxuyub avtomatik yerləşdirmə: keçidlər, iş üçbucağı, pəncərə altı, su və havalandırma. Mətbəxdən başlanır, sonra hamam, yataq otağı, qonaq otağı | planda mətbəx seçilir, 2–3 variant yaranır, hər biri qaydalarla yoxlanılır və parametrik qalır |
+| **H14. Dravo Styler** | 3DGEN-də üslublar yalnız AI şəkil üçündür (`ai_images.py`) | üslub kitabxanası: dam, pəncərə nisbəti, material, bəzək və rəng qaydaları, nümunə şəkilləri; binaya və Render materiallarına tətbiq. Model özü "təlimləndirilmir": bilik qaydalar və nümunələrlə verilir | bir ev 5–6 üslubda, həndəsə və material birlikdə dəyişir; nəticə istinad şəkilləri ilə müqayisə olunur |
+| **H15. Backend, profil, giriş** | yoxdur: Dravo yalnız bu kompüterdə işləyir | hesab, bulud layihələri və versiyalar, hüquqlar, ehtiyat nüsxə, AI xərcinin limiti | iki istifadəçi bir-birinin layihəsini görmür; layihə başqa kompüterdə açılır; bərpa sınaqdan keçib |
+| **H16. Marketplace** | yoxdur | vitrin (Dravo Render şəkilləri), layihə paketi, lisenziya, moderasiya, ödəniş | bir layihə satışa qoyulur, alınır və alıcıda tam açılır |
+
+**H10 necə işləyir**
+- Dravo faylı binanı özündə saxlayır: `model.ext.building` = mühərrikin `.dgen` paketi, versiyası, vəziyyətin izi (`stamp`) və layihənin yaddaşı (tapşırıq, qeydlər). 10×8 m-lik iki mərtəbəli ev faylda təxminən 33 KB tutur, 298 polad element və 474 lövhə ilə birlikdə 1,6 MB. Faylın addon məlumatı üçün yeri 4 MB-dan 24 MB-a qalxıb; yer çatmasa, bu deyilir.
+- Mühərrikdə yenə bir bina olur, amma hər səhifə öz binasını "tutur": sorğular `X-Dravo-Hold` açarı ilə gedir. Başqa pəncərə mühərriki tutubsa, cavab 409 olur və səhifə öz binasını yenidən açır. Kod: `addons/bim/building.js`, mühərrikdə `dgen_parts/holding.py`.
+- Heç bir faylda olmayan bina itmir: son 10-u kənara qoyulur və BIM panelində "Bu layihəyə gətir" ilə qaytarılır.
+- Yoxlanılıb: iki layihə növbə ilə açıldı, hərəsində öz mərtəbələri, vərəqləri və həcmləri oldu; CAD-da çəkilən divar fayla və səhnəyə düşdü; ikinci pəncərə mühərriki tutanda birinci öz binasına qayıtdı. Başqa kompüter sınağı yoxdur: əvəzinə fayl mühərrikdən silinmiş binanı tam bərpa edir (eyni elementlər, eyni id-lər).
+- **H16 üçün qeyd:** faylın yaddaşında sifarişçinin tapşırığı (büdcə, ailə) ola bilər. Layihə paylaşılanda və ya satılanda bu hissə çıxarılmalıdır.
+
+- **AI modelləri (ayrıca kiçik iş):** `devshell/ai-gateway.mjs` indi `claude-sonnet-5-5` ilə işləyir; `DRAVO_AI_MODEL` ilə dəyişir. Yeni modelə keçid bir sınaq dəsti ilə yoxlanır (pulludur, icazə ilə). Ağır işə güclü, sadə işə sürətli model.
+- **H9-un qalan bölünmələri** (Dravo CAD, Eksteryer, Plan oxuma, Hesab) bunların arasında, lazım olduqca gedir: Eksteryer H14-dən, Plan oxuma H13-dən əvvəl.
+- **İstifadəçinin qərarları:** backend harada yerləşəcək (H15); ödəniş sistemi, komissiya və müəllif hüququ şərtləri (H16).
+
 ### H7: Qərar
 **Vəziyyət (2026-12-22):** istifadəçinin tapşırığı ilə vahid rejim Hybrid seçildi və susmaya görə açılır. Advanced və Minimal silinməyib.
 

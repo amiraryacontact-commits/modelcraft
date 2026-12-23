@@ -12,7 +12,8 @@
  *   api.busy        busy(label, { scope, delay, progress }) → { label(t), progress(p), done() }: the one Dravo loader
  *                   (dravo/loader.js) over the window or over `scope`, for every wait a feature makes the user sit through
  *   api.bus         on(type, fn) → off · emit(type, detail): 'feature.active', 'project.fresh', 'view.changed', 'ai.run.*', …
- *   api.project     get() / set(value) / update(fn): this feature's data in the open file (model.ext[id]), outside undo
+ *   api.project     get() / set(value) / update(fn): this feature's data in the open file (model.ext[id]), outside undo; set()
+ *                   is false when the file has no room for it. beforeSave(fn): fn's promise (or null) is awaited before a save
  *   api.views       register({ id, label, order, enter, leave, addon?, icon?, title? }) · set(id, opts) · current() · list()   (opts.already: only say so)
  *   api.ai.tools    register({ name, description, input_schema, label, group, safety?, ask?, addon?, run(input, ctx) })
  *                   safety: 'read' | 'edit' | 'destructive', or (input) => one of them (default: by the group). A destructive
@@ -46,6 +47,7 @@
  */
 import { t as i18nT } from './i18n.js';
 import { busy as loaderBusy } from './loader.js';
+import { extFits } from '../model.js';
 
 export const Z = Object.freeze({ hud: 30, dock: 36, panel: 40, drawer: 45, overlay: 60, modal: 80, toast: 90 });
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -71,12 +73,20 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
   const mc = () => win?.modelcraft || null;
 
   // ---- project data (model.ext, outside undo) ----
+  const savers = new Set();
+  /** Before the file is written (file-save-ui.js): what a feature still has to put into it; null = nothing to wait for. */
+  const beforeSave = () => {
+    const waits = [...savers].map((fn) => { try { return fn(); } catch (e) { log.error('dravo: before saving:', e); return null; } }).filter(Boolean);
+    return waits.length ? Promise.race([Promise.allSettled(waits), new Promise((r) => setTimeout(r, 4000))]) : null;   // a save never hangs on a feature
+  };
+  if (win) win.dravoBeforeSave = beforeSave;
   const project = (id) => ({
     get() { const m = mc()?.model; const v = m?.ext?.[id]; return v === undefined ? undefined : structuredClone(v); },
     set(value) {
       const m = mc()?.model;
       if (!m) return false;
       if (!m.ext) m.ext = Object.create(null);
+      if (value !== undefined && value !== null && !extFits(m.ext, id, value)) { log.warn?.(`dravo: ${id}'s data does not fit in the file`); return false; }
       if (value === undefined || value === null) delete m.ext[id];
       else m.ext[id] = structuredClone(value);
       m.dirty = true;
@@ -84,6 +94,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
       return true;
     },
     update(fn) { return this.set(fn(this.get())); },
+    beforeSave(fn) { savers.add(fn); return () => savers.delete(fn); },
   });
   if (win?.addEventListener) win.addEventListener('cc-model-fresh', (e) => {
     if (e.detail?.model && mc()?.model && e.detail.model !== mc().model) return;   // a model made for an import or a preview

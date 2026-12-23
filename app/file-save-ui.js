@@ -196,6 +196,7 @@ export function mountFileSave(ctx) {
       print(ctx.t('file.older.saved', { file: r.path || r.name || name }));
       return true;
     }
+    { const late = globalThis.dravoBeforeSave?.(); if (late) await late; }   // Dravo: what a feature still has to put into the file (the BIM building)
     if (c === 'modelcraft') {
       const name = base() + '.dravo';
       const r = await fileHost.save({ target: null, data: modelText(true), name, types: MODEL_TYPES });
@@ -240,6 +241,7 @@ export function mountFileSave(ctx) {
       if (c !== 'without' && c !== 'new') return false;
       asNew = c === 'new';
     }
+    { const late = globalThis.dravoBeforeSave?.(); if (late) await late; }   // Dravo: what a feature still has to put into the file (the BIM building)
     const target = asNew ? null : ST.saveTarget;
     const name = base() + (asNew ? ' (copy)' : '') + '.dravo';   // i18n-ignore: a file name
     // writing the opened file in place: the text comes from the worker pool; a save that may open the browser's dialog keeps

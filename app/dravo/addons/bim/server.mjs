@@ -117,7 +117,7 @@ export function serverAddon(host, env = process.env) {
     } else req.resume();
     try {
       const headers = {};
-      for (const k of ['content-type', 'accept', 'range']) if (req.headers[k]) headers[k] = req.headers[k];
+      for (const k of ['content-type', 'accept', 'range', 'x-dravo-hold']) if (req.headers[k]) headers[k] = req.headers[k];
       const r = await fetch(target, { method: req.method, headers, body, signal: AbortSignal.timeout(10 * 60 * 1000) });
       const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
       for (const k of ['content-type', 'content-disposition', 'content-range', 'accept-ranges']) { const v = r.headers.get(k); if (v) head[k] = v; }
@@ -163,7 +163,7 @@ export function serverAddon(host, env = process.env) {
     try {
       const r = await fetch(target, {
         method: req.method === 'POST' ? 'POST' : 'GET',
-        headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
+        headers: { ...(body ? { 'Content-Type': 'application/json; charset=utf-8' } : {}), ...(req.headers['x-dravo-hold'] ? { 'X-Dravo-Hold': req.headers['x-dravo-hold'] } : {}) },   // whose building it is about (building.js)
         body,
         signal: AbortSignal.timeout(10 * 60 * 1000),   // a house design and build can take minutes
       });

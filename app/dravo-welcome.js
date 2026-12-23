@@ -149,13 +149,8 @@ function loadRecents() {
 }
 
 function saveRecents(list) {
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT)));
-  } catch {
-    // If quota exceeded, keep fewer items
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 2)));
-    } catch {}
+  for (let n = Math.min(MAX_RECENT, list.length); n >= 0; n--) {   // no room for all of them: the oldest go
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, n))); return; } catch {}
   }
 }
 
@@ -342,15 +337,22 @@ function activateWelcome(api) {
   bodyObs.observe(document.body, { childList: true, subtree: true });
   api.onStop(() => bodyObs.disconnect());
 
+  const hasWork = () => { const def = mc.model.context([]).def; return !!(def.faces.size || def.edges.size || def.insts.size); };
+  // which of the recent projects is the open one: two unnamed projects are two entries, one project is always one
+  let openEntry = null;
+  // a file opened while the start screen is up (dropped, double-clicked): the project is what the person sees
+  api.onStop(api.bus.on('project.fresh', () => { openEntry = null; if (!backdrop.hidden && hasWork()) closeWelcome(); }));
+
   function saveCurrentSnapshot(customName) {
     const def = mc.model.context([]).def;
-    if (!def.faces.size && !def.edges.size && !def.insts.size) return false;
+    if (!hasWork()) return false;
     const thumb = captureThumbnail(mc);
     const json = typeof mc.file === 'function' ? JSON.stringify(mc.file()) : null;
     if (!json) return false;
-    const name = customName || mc.fileName || `Layihə ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const file = String(mc.fileName || '').replace(/\.(dravo|modelcraft)$/i, ''), unnamed = !customName && (!file || !!mc.untitled);
+    const name = customName || file || `Layihə ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const entry = {
-      id: `proj_${Date.now().toString(36)}`,
+      id: openEntry || `proj_${Date.now().toString(36)}`,
       name,
       units: mc.model.units || 'mm',
       faces: def.faces.size,
@@ -358,32 +360,19 @@ function activateWelcome(api) {
       thumb,
       json,
     };
-    const list = loadRecents().filter((r) => r.name !== name);
+    const list = loadRecents().filter((r) => r.id !== entry.id && (unnamed || r.name !== name));
+    openEntry = entry.id;
     list.unshift(entry);
     saveRecents(list);
     renderRecents();
     return true;
   }
 
-  function openRecentProject(entry) {
-    try {
-      const parsed = JSON.parse(entry.json);
-      if (mc.model.load) {
-        mc.model.load(parsed);
-        mc.host.path = [];
-        mc.host.setSel([]);
-        const sel = document.querySelector('[data-units]');
-        if (sel && entry.units) {
-          sel.value = entry.units;
-          sel.dispatchEvent(new Event('change'));
-        }
-        mc.host.changed();
-        if (dravo.scene) dravo.scene.fit(); else document.querySelector('[data-act="extents"]')?.click();
-        mc.print?.(`Açıldı: ${entry.name}`);
-      }
-    } catch (err) {
-      mc.print?.('Layihə açıla bilmədi: ' + err.message);
-    }
+  /** Opened as a file is (its materials, pictures and site too): asked first about unsaved work, and Save never writes it over the file open before. */
+  async function openRecentProject(entry) {
+    if (!(await mc.openText(String(entry.json || ''), String(entry.name || 'Layihə')))) return;
+    openEntry = entry.id;
+    if (dravo.scene) dravo.scene.fit(); else document.querySelector('[data-act="extents"]')?.click();
     closeWelcome();
   }
 
@@ -434,6 +423,8 @@ function activateWelcome(api) {
 
   async function applyTemplate(id) {
     const tpl = KINDS.find((t) => t.id === id) || BLANK;
+    // a new project begins empty: the open one stays among the recent ones, and unsaved work is asked about
+    if (hasWork()) { saveCurrentSnapshot(); if (!(await mc.newFile())) return; }
     const p = prefs();
     const units = p.unit !== 'auto' ? p.unit : unitFor(p.country, tpl.unit);
     const sel = document.querySelector('[data-units]');

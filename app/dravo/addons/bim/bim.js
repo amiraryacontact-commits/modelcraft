@@ -37,22 +37,6 @@ const previewSrc = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURICompo
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 2) => (Number.isFinite(+v) ? (+v).toLocaleString('az-AZ', { maximumFractionDigits: d }) : '—');
 
-async function api(path, body) {
-  const r = await fetch(API + path, body === undefined ? { cache: 'no-store' } : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  const type = r.headers.get('content-type') || '';
-  if (!type.includes('json')) {
-    if (!r.ok) throw new Error(`${path}: ${r.status}`);
-    return r;
-  }
-  const j = await r.json();
-  if (j.down) { console.warn('Dravo BIM:', j.error); throw Object.assign(new Error('Dravo BIM serveri işləmir. Bir azdan yenidən cəhd edin.'), { down: true }); }
-  if (!r.ok || j.ok === false) throw new Error(j.error || `${path}: ${r.status}`);
-  return j;
-}
-const bytesOf = async (path) => new Uint8Array(await (await api(path)).arrayBuffer());
-
 /** A Dravo BIM drawing (pens of segments in metres, texts in paper mm at its scale) as an SVG document. */
 export function drawingSvg(d, { title = '' } = {}) {
   const k = (Number(d.scale) || 50) / 1000;   // paper mm → metres
@@ -98,9 +82,11 @@ function download(data, name, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 
-/** The BIM feature (dv: the kernel's feature api; `api` below is the Dravo BIM engine's bridge). */
+/** The BIM feature (dv: the kernel's feature api; `api` below asks the Dravo BIM engine about this file's own building, building.js). */
 function activateBim(dv) {
   const mc = dv.mc;
+  const own = dv.use('building'), api = own.request;
+  const bytesOf = async (path) => new Uint8Array(await (await api(path)).arrayBuffer());
 
   const state = {
     up: null, busy: false, mode: 'auto', last: null, variants: null, built: null, storeys: [], drawings: new Map(),
@@ -134,6 +120,7 @@ function activateBim(dv) {
     </nav>
     <div class="sg-bim-status" data-bim-status></div>
     <section class="sg-bim-body" data-bim-page="build">
+      <div class="sg-bim-offer" data-bim-offer hidden></div>
       <div class="sg-bim-seg" data-bim-mode>
         <button type="button" data-mode="auto" class="is-on" title="Dravo BIM otaqları, qapı-pəncərələri, pilləkəni və karkası özü yerləşdirir">Avto-ev</button>
         <button type="button" data-mode="concept" title="Sizin çəkdiyiniz otaq zonaları, qapılar, pəncərələr və sütunlar">Konsept</button>
@@ -201,7 +188,8 @@ function activateBim(dv) {
   };
   panel.querySelector('[data-bim-mode]').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
   setMode('auto');
-  $('[data-pkg="project"]').value = (!mc.fileName || /^untitled/i.test(mc.fileName) ? 'Dravo layihəsi' : mc.fileName).replace(/\.[a-z0-9]+$/i, '');
+  const nameProject = () => { $('[data-pkg="project"]').value = (!mc.fileName || /^untitled/i.test(mc.fileName) ? 'Dravo layihəsi' : mc.fileName).replace(/\.[a-z0-9]+$/i, ''); };
+  nameProject();
   $('[data-pkg="author"]').value = 'Dravo';
 
   // ---- tabs ----
@@ -223,13 +211,33 @@ function activateBim(dv) {
       if (!state.busy && !status.textContent) say(s.up ? 'Dravo BIM hazırdır.' : s.autostart ? 'Dravo BIM ilk sorğuda avtomatik başladılacaq (təxminən 10 s).' : 'Dravo BIM işləmir: .env faylında DRAVO_BIM_DIR verin.', s.up || s.autostart ? '' : 'err');
     } catch { $('[data-bim-dot]').dataset.up = '0'; }
   }
-  async function refreshState() {
-    try {
-      const s = await api('state');
-      state.storeys = s.storeys || [];
-      if (s.has_model && !state.built) state.built = { kind: 'existing', version: s.version };
-    } catch {}
+  async function refreshState() { try { await building(); } catch {} }
+
+  // ---- a file without its building: one that is nobody's can become its own ----
+  const offerBox = $('[data-bim-offer]');
+  let offered = [];
+  const hasScene = () => [...mc.model.root.insts.values()].some((i) => isBimName(i.name));
+  async function showOffers() {
+    let list = [];
+    try { list = await own.offers(); } catch {}
+    offered = own.has() ? [] : list;
+    const old = !own.has() && hasScene();   // a file from before the building was kept in it: only its look is there
+    offerBox.hidden = !old && !offered.length;
+    if (offerBox.hidden) { offerBox.innerHTML = ''; return; }
+    const what = (o) => [(o.storeys || []).slice(0, 3).join(', '), o.elements ? `${num(o.elements, 0)} element` : ''].filter(Boolean).join(' · ');
+    offerBox.innerHTML = (old ? '<p>Bu faylda binanın yalnız 3D görünüşü var. Smeta, çertyoj və CAD üçün onu yenidən qurun' + (offered.length ? ' və ya aşağıdakılardan birini bu layihəyə bağlayın' : '') + '.</p>' : '<p>Heç bir layihədə olmayan bina var. Onu bu layihəyə gətirə bilərsiniz.</p>')
+      + offered.slice(0, 4).map((o, i) => `<div class="sg-bim-offer-row"><span><b>${o.open ? 'Studiyada açıq bina' : esc(new Date(o.at).toLocaleString('az-AZ', { dateStyle: 'medium', timeStyle: 'short' }))}</b>${esc(dravoName(what(o)))}</span><button type="button" class="sg-bim-btn" data-bim-adopt="${i}">Bu layihəyə gətir</button></div>`).join('');
   }
+  offerBox.addEventListener('click', (e) => {
+    const o = offered[Number(e.target.closest('[data-bim-adopt]')?.dataset.bimAdopt)];
+    if (o) busy('Bina bu layihəyə gətirilir…', async () => {
+      await own.adopt(o);
+      const r = await reimport();
+      if (!r.ok) throw new Error(r.error);
+      say('Bina bu layihənindir və faylda saxlanılır.', 'ok');
+      showOffers();
+    });
+  });
 
   // ---- reading the sketch ----
   /** Faces drawn straight into the model (push / pull without a group): each connected piece becomes a group "Kütlə n". */
@@ -369,6 +377,8 @@ function activateBim(dv) {
     out.closest('.sg-bim-body').scrollTop = 0;
     out.insertAdjacentHTML('afterbegin', `<div class="sg-bim-done"><b>BIM hazırdır</b>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}<div class="sg-bim-hint">${rep.faces} üz Dravo-ya gəldi · Çertyojlar, Smeta və Paket bölmələrinə baxın.</div></div>`);
     say('BIM modeli quruldu və Dravo-ya gətirildi.', 'ok');
+    await own.flush();   // the file has the building before anyone is told of it
+    offerBox.hidden = true;
     // the studio (dravo/addons/bim/studio.js): which sketch this building came from, to tell when the sketch changed (it keeps that with the file)
     dv.bus.emit('bim.built', { kind, version: res.version, read: r?.read || [] });
   }
@@ -401,7 +411,7 @@ function activateBim(dv) {
       name: BIM_NAME, tag: BIM_TAG, replace: (inst) => isBimName(inst.name), matrix: () => translation([o.x, o.y, o.z]),
       during: (m) => { if (state.opts.hideSketch) for (const id of r?.read || []) { const s = m.root.insts.get(id); if (s) s.hidden = true; } },
     });
-    dv.project.update((b) => ({ ...(b || {}), sig: bimSignature(model, model.defs.get(x.def.id)), version: r?.version ?? b?.version ?? state.built?.version ?? null, elements: x.elements || 0 }));
+    dv.project.update((b) => ({ ...(b || {}), sig: bimSignature(model, model.defs.get(x.def.id)), version: state.built?.version ?? null, elements: x.elements || 0 }));
     return { faces: x.faces, elements: x.elements };
   }
 
@@ -569,7 +579,7 @@ function activateBim(dv) {
   const open = (on = panel.hidden) => {
     panel.hidden = !on;
     btn.classList.toggle('is-active', on);
-    if (on) { checkUp(); refreshState(); }
+    if (on) { checkUp(); refreshState(); showOffers(); }
   };
   btn.addEventListener('click', () => open());
   $('[data-bim-close]').addEventListener('click', () => open(false));
@@ -619,7 +629,7 @@ function activateBim(dv) {
     /** What the AI is told with every request: is the BIM engine up, is there a building, which variants wait to be built. */
     brief: () => ({
       up: state.up, built: !!state.built, kind: state.built?.kind || null,
-      inScene: [...mc.model.root.insts.values()].some((i) => isBimName(i.name)),
+      inScene: hasScene(),
       storeys: state.storeys.map((x) => x.name),
       variants: (state.variants?.variants || []).map((v, i) => ({ id: v.id, n: i + 1, openKitchen: v.openKitchen, totalArea_m2: v.totalArea, score: v.score })),
       opts: { ...state.opts },
@@ -697,8 +707,8 @@ function activateBim(dv) {
 
   /** The building as the BIM engine has it now, brought in again where it was (after an edit in Dravo CAD). */
   async function reimport() {
-    const s = await api('state');
-    if (!s.has_model) return { ok: false, error: 'Dravo BIM-də model yoxdur' };
+    const s = await own.state();
+    if (!s.has_model) return { ok: false, error: 'Bu layihədə bina yoxdur: BIM panelində qurun.' };
     state.storeys = s.storeys || state.storeys;
     state.built = { ...(state.built || { kind: 'existing' }), version: s.version };
     state.drawings.clear();
@@ -707,14 +717,28 @@ function activateBim(dv) {
     dv.bus.emit('bim.imported', { version: s.version });
     return { ok: true, version: s.version, faces: rep.faces };
   }
-  const version = async () => { try { return (await api('state')).version; } catch { return null; } };
-  /** The building the engine has now, or null; starts the engine when it is not up, and throws when it does not answer. */
+  const version = async () => { try { return (await own.state()).version; } catch { return null; } };
+  /** This file's building, or null; opens it in the engine (starts the engine when it is not up) and throws when it does not answer. */
   async function building() {
-    const s = await api('state');
+    const s = await own.state();
     state.storeys = s.storeys || [];
-    if (s.has_model && !state.built) state.built = { kind: 'existing', version: s.version };
+    if (!s.has_model) state.built = null;
+    else if (!state.built) state.built = { kind: 'existing', version: s.version };
     return s.has_model ? { version: s.version, storeys: state.storeys } : null;
   }
+  // another file is open: what the panel knew was about the last one's building
+  dv.onStop(dv.bus.on('project.fresh', () => {
+    Object.assign(state, { last: null, variants: null, built: null, storeys: [], sheets: [] });
+    state.drawings.clear();
+    current = null;
+    out.innerHTML = ''; dlist.innerHTML = ''; sheetBox.innerHTML = '';
+    dview.innerHTML = '<p class="sg-bim-empty">Əvvəlcə BIM qurun.</p>';
+    $('[data-bim-dact]').hidden = true;
+    offerBox.hidden = true;
+    say('');
+    nameProject();
+    if (!panel.hidden) { showTab('build'); refreshState(); showOffers(); }
+  }));
 
   // ---- the shared core: Dravo BIM's files (IFC, the package) in the one export list ----
   const projectName = () => fileSafe(dv.project.get()?.name || $('[data-pkg="project"]')?.value || 'dravo');
@@ -730,7 +754,7 @@ function activateBim(dv) {
 
   // what the other features use: dv.use('bim') (the BIM studio, Dravo Smeta)
   dv.onStop(dravo.panels.register({ id: 'bim', label: 'BIM', icon: 'bim', addon: 'bim', el: panel, open: () => open(true), close: () => open(false) }));
-  dv.provide({ saved: () => dv.project.get() || null, open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, building, request: api, BIM_NAME, isBim: isBimName, showTab });
+  dv.provide({ saved: () => dv.project.get() || null, open: () => open(true), close: () => open(false), readSketch, state, drawingSvg, ai, reimport, version, building, request: api, hold: own.ensure, touched: own.touched, lose: own.lose, BIM_NAME, isBim: isBimName, showTab });
 }
 
-if (typeof document !== 'undefined') dravo.feature({ id: 'bim', requires: ['core'], activate: activateBim });
+if (typeof document !== 'undefined') dravo.feature({ id: 'bim', requires: ['core', 'building'], activate: activateBim });

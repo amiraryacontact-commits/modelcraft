@@ -3698,7 +3698,11 @@ const newUid = () => Date.now().toString(36) + '-' + Math.random().toString(36).
  * Dravo: the file's per-feature data (model.ext, feature id → plain JSON value), checked: a file is untrusted. Ids are
  * lower-case words (no "__proto__"), at most 64 of them, 4 MB in all; anything else is left out.
  */
-export const EXT_MAX = 4 * 1024 * 1024;
+export const EXT_MAX = 24 * 1024 * 1024;   // a file carries its BIM building (ext.building): about 4 MB at 15 000 elements
+const extSizes = new WeakMap();   // a value is replaced, never changed in place: its size is worked out once
+const extSize = (v) => { if (!v || typeof v !== 'object') return (JSON.stringify(v) || '').length; if (!extSizes.has(v)) extSizes.set(v, JSON.stringify(v).length); return extSizes.get(v); };
+/** Would the file still be read back whole (cleanExt) with `value` as ext[id]? */
+export const extFits = (ext, id, value) => Object.entries(ext || {}).reduce((n, [k, v]) => n + (k === id ? 0 : extSize(v)), extSize(value)) <= EXT_MAX;
 export function cleanExt(raw) {
   const out = Object.create(null);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;

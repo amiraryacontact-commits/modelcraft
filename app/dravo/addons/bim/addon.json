@@ -16,6 +16,9 @@
   ],
   "scripts": [
     {
+      "src": "building.js"
+    },
+    {
       "src": "bim.js"
     },
     {

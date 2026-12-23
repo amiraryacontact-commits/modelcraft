@@ -37,7 +37,7 @@ function activateStudio(dv) {
   const V = dv.use('viewbar');   // the shared view switch (dravo-viewbar.js): Eskiz and CAD are this add-on's views in it
   const st = {
     present: false, sketchIds: null, sketchSig: null, builtVersion: null, lastKind: null,
-    cadDirty: false, cadVersion: null, cadReady: false, busy: false, cadView: null, cadTools: [],
+    cadDirty: false, cadVersion: null, cadHold: null, cadReady: false, busy: false, cadView: null, cadTools: [],
   };
 
   // ---------------------------------------------------------------- tools
@@ -116,7 +116,7 @@ function activateStudio(dv) {
     e.stopPropagation();
     if (b.dataset.bimTool === 'more') { setMore(more.hidden); return; }
     setMore(false);
-    runTool(b.dataset.bimTool);
+    press(b.dataset.bimTool);
   });
   dv.listen(document, 'pointerdown', (e) => { if (!more.hidden && !dock.contains(e.target)) setMore(false); });
 
@@ -127,7 +127,7 @@ function activateStudio(dv) {
   const syncChip = btn({ id: 'sync', ico: 'bim-sync', label: 'Eskiz dəyişib · BIM-i yenilə', title: 'Eskiz BIM qurulandan sonra dəyişib: binanı yeni eskizdən yenidən qur', cls: 'sg-bim-sync', text: true });
   syncChip.dataset.addon = 'bim';
   syncChip.hidden = true;
-  for (const b of [bimBtn, syncChip]) b.addEventListener('click', () => runTool(b.dataset.bimTool));
+  for (const b of [bimBtn, syncChip]) b.addEventListener('click', () => press(b.dataset.bimTool));
   dv.onStop(V.add(bimBtn, { order: 90 }));
   dv.onStop(V.add(syncChip, { order: 95 }));
   const subBar = document.createElement('div');
@@ -181,14 +181,16 @@ function activateStudio(dv) {
   dv.onStop(() => cadBox.remove());
   subBar.addEventListener('click', (e) => {
     const b = e.target.closest('[data-cad-sub]');
-    if (b) cadShow(b.dataset.cadSub);
+    if (b) cadShow(b.dataset.cadSub).catch((x) => dv.notify(x?.message || String(x), { kind: 'warn' }));
   });
 
   // ---- the Dravo CAD bridge, v1 (cad-embed.js): messages only, so the studio can move to an origin of its own ----
+  //   the frame's address carries the hold on this file's building (building.js); it sends it with every request of its own
   //   to the frame:   { dravoCad: 1, cmd: 'show', sub } · { cmd: 'tool', sub, act, id } · { cmd: 'theme', theme } · { cmd: 'reload', sub }
-  //   from the frame: { dravoCad: 1, type: 'ready' | 'state', view, active: [tool ids] } · { type: 'changed' } · { type: 'reply', id, ok }
+  //   from the frame: { dravoCad: 1, type: 'ready' | 'state', view, active: [tool ids] } · { type: 'changed' } · { type: 'touched' } (what the
+  //                   file keeps may have changed) · { type: 'lost', hold } (the engine has another file's building) · { type: 'reply', id, ok }
   const themeOf = () => (document.documentElement.dataset.space === 'model' ? 'dark' : 'light');
-  const cadUrl = (sub) => `/cad/#${encodeURIComponent(sub || 'plan')}&theme=${themeOf()}`;
+  const cadUrl = (sub, hold) => `/cad/?hold=${encodeURIComponent(hold)}#${encodeURIComponent(sub || 'plan')}&theme=${themeOf()}`;
   const cadPost = (msg) => { try { frame.contentWindow?.postMessage({ dravoCad: CAD_PROTO, ...msg }, location.origin); } catch {} };
   let readyWaiters = [];
   let viewWaiters = [];
@@ -207,6 +209,12 @@ function activateStudio(dv) {
       for (const done of readyWaiters.splice(0)) done(true);
     }
     if (d.type === 'changed') st.cadDirty = true;
+    if (d.type === 'changed' || d.type === 'touched') B.touched();
+    if (d.type === 'lost' && d.hold === st.cadHold) {   // another tab's building is in the engine: this file's is opened again
+      B.lose(d.hold);
+      st.cadHold = null;
+      if (!cadBox.hidden && !document.hidden) cadOpen(st.cadView || 'plan').catch(() => {});
+    }
     if (d.type === 'reply') asks.get(d.id)?.(d);
     for (const w of viewWaiters.slice()) if (w.sub === st.cadView) w.done(true);
     paint();
@@ -249,8 +257,10 @@ function activateStudio(dv) {
     // the Dravo loader over the CAD box until the studio is ready and on the view asked for
     const wait = dv.busy(st.cadReady ? 'Dravo CAD görünüşü açır…' : 'Dravo CAD yüklənir…', { scope: cadBox });
     try {
-      const v = await B.version();
-      if (!frame.getAttribute('src')) { st.cadReady = false; frame.src = cadUrl(sub); }
+      const b = await B.building().catch((e) => { cadClose(); throw e; });
+      if (!b) { cadClose(); throw new Error('Bu faylda binanın özü yoxdur. BIM panelində onu qurun və ya layihəyə gətirin.'); }
+      const v = b.version, hold = await B.hold();
+      if (st.cadHold !== hold) { st.cadReady = false; st.cadDirty = false; st.cadHold = hold; frame.src = cadUrl(sub || st.cadView, hold); }
       else if (st.cadReady && v !== null && st.cadVersion !== null && v !== st.cadVersion && !st.cadDirty) {
         // the building changed outside (a rebuild, the AI): the studio reloads it
         st.cadReady = false;
@@ -329,8 +339,8 @@ function activateStudio(dv) {
   }
   async function pullCad() {
     const v = await B.version();
-    // the version the building in the scene came from: this session's build, else what the file kept; unknown → only on a CAD edit
-    const imported = B.state.built?.version ?? B.saved()?.version ?? null;
+    // the version the building in the scene came from (kept with the file); unknown → only on a CAD edit
+    const imported = B.saved()?.version ?? null;
     if (!st.cadDirty && (v === null || imported === null || v === imported)) return;
     say('Dravo CAD dəyişiklikləri 3D modelə gətirilir…');
     const r = await B.reimport();
@@ -339,9 +349,12 @@ function activateStudio(dv) {
     say(r.ok ? 'Model Dravo CAD-dakı son vəziyyətə yeniləndi.' : r.error);
   }
 
+  // saved while Dravo CAD is open: the scene in the file is the building in the file
+  dv.onStop(dv.project.beforeSave(() => (st.cadDirty ? pullCad().catch((e) => say(e.message)) : null)));
+
   async function rebuild() {
     const changed = st.sketchSig && sketchSig() !== st.sketchSig;
-    if (!changed) {
+    if (!changed && await B.building()) {   // a file with only the building's look: built again from its sketch
       say('Eskiz dəyişməyib: model Dravo BIM-dən yenidən gətirilir…');
       const r = await B.reimport();
       say(r.ok ? 'Model yeniləndi.' : r.error);
@@ -361,6 +374,8 @@ function activateStudio(dv) {
     }
   }
 
+  /** A tool by hand: what stops it is told (a file without its building, the engine not answering). */
+  const press = (id) => runTool(id).catch((e) => dv.notify(e?.message || String(e), { kind: 'warn' }));
   async function runTool(id) {
     const t = TOOLS[id];
     if (!t) return;
@@ -429,9 +444,10 @@ function activateStudio(dv) {
   dv.onStop(dv.bus.on('model.changed', () => refresh()));
   dv.onStop(dv.bus.on('project.fresh', () => {
     // another file: what the studio knew was about the last one
-    Object.assign(st, { sketchIds: null, sketchSig: null, builtVersion: null, lastKind: null, cadDirty: false });
+    Object.assign(st, { sketchIds: null, sketchSig: null, builtVersion: null, lastKind: null, cadDirty: false, cadHold: null, cadReady: false, cadVersion: null });
     st.present = !bimInst();   // so refresh() sees a change and sets up again
     refresh();
+    if (bimInst() && !cadBox.hidden) cadOpen(st.cadView || 'plan').catch((e) => say(e.message));   // Dravo CAD goes on with the new file's building
   }));
   /** The building came or went, the sketch changed: the dock, the switch and the views follow. */
   function refresh() {

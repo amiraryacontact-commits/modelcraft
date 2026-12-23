@@ -269,11 +269,10 @@ function activateMetal(api) {
   async function toBim() {
     const wait = api.busy(`${METAL_NAME}: Dravo BIM-ə göndərilir…`);
     try {
-      const res = await fetch('/api/bim/dravo/steel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: METAL_NAME, sdnf: sdnf(hall, { structure: METAL_NAME }),
-        members: hall.members.map((m, i) => (m.path ? 0 : i + 1)).filter(Boolean), plates: hall.plates.filter((p) => p.poly).length }) });
-      const r = await res.json().catch(() => null);
-      if (res.status === 404 && !r?.ok) throw new Error(r?.error === 'not found' ? 'Dravo BIM serveri köhnə versiyada işləyir: onu yenidən başladın' : 'Dravo BIM addonu yoxdur');
-      if (!r?.ok) throw new Error(r?.error || `Dravo BIM cavab vermədi (${res.status})`);
+      const ask = api.use('bim')?.request;   // it asks about this file's own building in the engine (building.js)
+      if (!ask) throw new Error('Dravo BIM addonu yoxdur');
+      const r = await ask('dravo/steel', { name: METAL_NAME, sdnf: sdnf(hall, { structure: METAL_NAME }),
+        members: hall.members.map((m, i) => (m.path ? 0 : i + 1)).filter(Boolean), plates: hall.plates.filter((p) => p.poly).length });
       const q = r.report || {}, members = (q.made || 0) + (q.updated || 0) + (q.remade || 0), bent = hall.members.filter((m) => m.path).length;
       api.notify(`Dravo BIM: ${members} element, ${q.plates || 0} lövhə${r.removed ? `, köhnədən ${r.removed} silindi` : ''}.${bent ? ` Əyilmiş ${bent} hissə göndərilmir.` : ''}`, { kind: 'ok' });
       return { members, plates: q.plates || 0, holes: q.holes || 0, removed: r.removed || 0, bentLeftOut: bent, unknownProfiles: q.unknownProfiles || [] };

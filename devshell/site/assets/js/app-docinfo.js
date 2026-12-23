@@ -39,12 +39,15 @@ function boot() {
   P.btn.title = T('shell.docinfo.button.title');
 
   const read = () => { try { return adapter.read ? adapter.read() : null; } catch (e) { return null; } };
-  function queuePersist() {
+  // the app is told when all there is to keep is the new drawing's own start (`begin`: created, author): nobody wrote anything yet
+  let begun = true;
+  function queuePersist(why) {
     if (!adapter.persist) return;
     clearTimeout(persistTimer);
-    persistTimer = setTimeout(() => { try { adapter.persist(info.save()); } catch (e) { /* the app's own trouble */ } }, 250);
+    if (why !== 'begin') begun = false;
+    persistTimer = setTimeout(() => { const only = begun; begun = true; try { adapter.persist(info.save(), only ? 'begin' : 'set'); } catch (e) { /* the app's own trouble */ } }, 250);
   }
-  info.on((why) => { if (why === 'set' || why === 'signoff' || why === 'begin') queuePersist(); });
+  info.on((why) => { if (why === 'set' || why === 'signoff' || why === 'begin') queuePersist(why); });
   // DI.1: the size of the file last opened or saved comes from the shared host (host.js noteFile → window 'cc-file-size'), so every app shows it
   // without counting it; an app that hands over `bytes` in read() wins. A new drawing has no file yet: the size is cleared.
   let fileNote = null, loadedAt = 0;
