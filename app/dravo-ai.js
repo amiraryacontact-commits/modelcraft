@@ -5,7 +5,10 @@ import { dravo } from './dravo/kernel.js';
 import { ripple } from './dravo/loader.js';
 import { foldSteps } from './addon-tools-mc.js';
 import { MODEL_PROMPT, MODEL_TOOLS } from './dravo/ai/model-tools.js';
+import { askedPaint, describePaint, editSelection, editWorn, findMaterials, paintSelection, paintUses, recast, namedPaint, startAt } from './dravo/materials.js';
 import { ACCEPT, ATTACH_LIMITS, toBlock, turnForSaving, userTurn } from './dravo/ai/attachments.js';
+import { sceneChange, startTurn, tellChange, withoutThinking } from './dravo/ai/history.js';
+import { PLAN_TOOL } from './dravo/ai/make-tools.js';
 import {
   addEdge,
   addPolygon,
@@ -45,12 +48,8 @@ import {
 const r4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
 const r3v = (v) => [r4(v[0]), r4(v[1]), r4(v[2])];
 
-function normalizePaint(matId) {
-  if (!matId) return null;
-  const s = String(matId).trim();
-  if (!s) return null;
-  return s.startsWith('mat:') || s.startsWith('#') ? s : `mat:${s}`;
-}
+/** What the model wears now, most used first. */
+const usedMaterials = (mc) => [...paintUses(mc.model).values()].map((u) => ({ ...describePaint(u.paint), name: mc.host.paintName?.(u.paint) || '', faces: u.faces, groups: u.placed }));
 
 function scaleMatrixXYZ(sx, sy, sz, about = [0, 0, 0]) {
   const S = [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1];
@@ -157,7 +156,7 @@ function buildSceneContext(mc, { includeAllFaces = false, limit = 40 } = {}) {
     const inst = def.insts.get(s.id);
     if (!inst) return null;
     const subDef = mc.model.defs.get(inst.def);
-    return { id: s.id, name: inst.name || subDef?.name || `Group ${s.id}`, defId: inst.def };
+    return { id: s.id, name: inst.name || subDef?.name || `Group ${s.id}`, defId: inst.def, ...(inst.color ? { color: inst.color } : {}) };
   }).filter(Boolean);
 
   const openGroup = [];
@@ -211,7 +210,7 @@ function createBoxInDef(def, x, y, z, w, d, h, matId) {
     pushPull(def, fid, nz < 0 ? -h : h);
   }
   const createdFaces = [...def.faces.keys()].filter((fid) => !beforeFaces.has(fid));
-  const paint = normalizePaint(matId);
+  const paint = namedPaint(matId);
   if (paint && createdFaces.length) {
     paintFaces(def, createdFaces, paint);
   }
@@ -235,7 +234,7 @@ function createCylinderInDef(def, x, y, z, r, h, segs = 32, matId) {
     pushPull(def, fid, nz < 0 ? -h : h);
   }
   const createdFaces = [...def.faces.keys()].filter((fid) => !beforeFaces.has(fid));
-  const paint = normalizePaint(matId);
+  const paint = namedPaint(matId);
   if (paint && createdFaces.length) {
     paintFaces(def, createdFaces, paint);
   }
@@ -481,27 +480,41 @@ async function executeTool(mc, name, input = {}) {
     }
 
     if (name === 'paint_faces') {
-      const paint = normalizePaint(input.material);
-      if (!paint) return { ok: false, error: 'Valid material ID or #rrggbb color is required.' };
-      let paintedCount = 0;
-      mc.model.change('Dravo AI: Paint', (m) => {
-        const def = m.context(mc.host.path).def;
-        let fids;
-        if (input.all) {
-          fids = [...def.faces.keys()];
-        } else if (Array.isArray(input.face_ids) && input.face_ids.length) {
-          fids = input.face_ids.map(Number).filter((id) => def.faces.has(id));
-        } else {
-          fids = (mc.host.sel || []).filter((s) => s.t === 'f').map((s) => s.id);
-        }
-        if (fids.length) {
-          paintFaces(def, fids, paint);
-          paintedCount = fids.length;
-        }
-      }, [defId]);
-      if (!paintedCount) return { ok: false, error: 'No faces found to paint.' };
+      const def = mc.model.context(mc.host.path).def, ids = (a, t, of) => a.map(Number).filter((id) => of.has(id)).map((id) => ({ t, id }));
+      const given = [...(Array.isArray(input.face_ids) ? ids(input.face_ids, 'f', def.faces) : []), ...(Array.isArray(input.instance_ids) ? ids(input.instance_ids, 'i', def.insts) : [])];
+      const target = input.all ? ids([...def.faces.keys()], 'f', def.faces) : given.length || input.face_ids?.length || input.instance_ids?.length ? given : (mc.host.sel || []).filter((s) => s.t === 'f' || s.t === 'i');
+      if (!target.length) return { ok: false, error: 'No faces or groups found to paint: select them, or give face_ids or instance_ids.' };
+      const count = (t) => target.filter((s) => s.t === t).length;
+      const kept = (n) => (n ? { facesKeepingTheirOwnPaint: n, note: 'Faces of nested groups or shared components inside keep their own paint: open the group and paint them, or use replace_material.' } : {});
+      if (!input.material) {
+        askedPaint(input, null);   // a wrong number or color is said before anything changes
+        const start = ['corner', 'centre'].includes(input.start) ? input.start : null;
+        const r = editWorn(mc.model, 'Dravo AI: Pattern', mc.host.path, target, (p) => askedPaint(input, p));
+        let moved = 0;
+        if (start) moved = editSelection(mc.model, 'Dravo AI: Pattern', mc.host.path, target, (p, { def: d, face }) => (p && face ? startAt(d, face, p, start) : undefined));
+        if (!r.n && !moved) return { ok: false, error: 'Nothing changed: these faces wear no pattern (a plain color or nothing), or it is already so. Give a material, or see list_materials with used: true.', ...kept(r.kept) };
+        mc.host.changed();
+        return { ok: true, changed: Math.max(r.n, moved), ...kept(r.kept) };
+      }
+      const paint = askedPaint(input);
+      const r = paintSelection(mc.model, 'Dravo AI: Paint', mc.host.path, target, paint, { start: input.start === 'corner' || input.start === 'centre' ? input.start : null });
       mc.host.changed();
-      return { ok: true, material: paint, paintedCount };
+      return { ok: true, ...(paint ? describePaint(paint) : { material: 'default' }), paintedCount: count('f') + count('i'), ...(r.groups ? { groups: r.groups } : {}), ...kept(r.kept) };
+    }
+
+    if (name === 'replace_material') {
+      const ask = { ...input, material: input.to };
+      if (!input.to && !['angle', 'width', 'height', 'color', 'second_color'].some((k) => input[k] !== undefined)) return { ok: false, error: 'Say what to put instead (to), or what to change (angle, width, height, color, second_color).' };
+      const r = recast(mc.model, 'Dravo AI: Replace material', input.from, ask);
+      if (!r.n) return { ok: false, error: `The model does not wear "${input.from}", or it is already so.`, used: usedMaterials(mc).slice(0, 40) };
+      mc.host.changed();
+      return { ok: true, changed: r.n, looks: r.looks.slice(0, 20).map(([a, b]) => ({ from: describePaint(a), to: b ? describePaint(b) : { material: 'default' } })) };
+    }
+
+    if (name === 'list_materials') {
+      if (input.used) return { ok: true, used: usedMaterials(mc).slice(0, 80) };
+      const all = findMaterials(input, mc.host.paintName);
+      return { ok: true, total: all.length, materials: all.slice(0, 60), ...(all.length > 60 ? { note: 'Only the first 60: narrow by query or category.' } : {}) };
     }
 
     if (name === 'select_entities') {
@@ -585,7 +598,7 @@ async function executeTool(mc, name, input = {}) {
           pushPull(def, newFaces[0], extrude);
         }
         createdFaces = [...def.faces.keys()].filter((fid) => !before.has(fid));
-        const paint = normalizePaint(input.material);
+        const paint = namedPaint(input.material);
         if (paint && createdFaces.length) paintFaces(def, createdFaces, paint);
       }, [defId]);
       mc.host.changed();
@@ -827,7 +840,7 @@ async function executeTool(mc, name, input = {}) {
 }
 
 // ---- the AI's tools, owned by the features that run them (the kernel sends the active ones; the server only checks them) ----
-const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'find_objects']);
+const READ_TOOLS = new Set(['inspect_scene', 'select_entities', 'find_objects', 'list_materials']);
 
 dravo.feature({
   id: 'ai-model',
@@ -872,6 +885,7 @@ function richText(el, text) {
 // ---- the chat ----
 const CHAT_KEEP = 200;       // messages kept with the project
 const SEND_KEEP = 12;        // earlier messages sent with a new request
+const PLAN_TURNS = 60;       // the same with a plan the user sees (work_plan)
 const MAX_TURNS = 24;        // a whole project (sketch, BIM, the architect, sheets, cost, package, render) takes many steps
 const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
 const fmtBytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
@@ -935,7 +949,8 @@ dravo.feature({
     let log = [];        // [{ role, text, meta?, files?, at }]  what the project keeps
     let wire = [];       // the API's messages for the next request (files included while this page is open)
     let pending = [];    // files waiting for the next prompt
-    let run = null;      // { ctrl } while a request runs
+    let run = null;      // { ctrl, turn, plan } while a request runs
+    const named = new WeakMap();   // a sent picture's block → its file name
 
     const bubble = (role, text, meta = '', files = []) => {
       const d = document.createElement('div');
@@ -965,6 +980,30 @@ dravo.feature({
       msgsEl.scrollTop = msgsEl.scrollHeight;
       return d;
     };
+    /** The steps of a longer task, as Dravo AI keeps them (work_plan). */
+    const PLAN_ICON = { todo: 'ti-circle', doing: 'ti-loader-2', done: 'ti-circle-check-filled', failed: 'ti-alert-circle-filled' };
+    function planList(steps) {
+      const ol = document.createElement('ol');
+      ol.className = 'sg-ai-plan';
+      for (const s of steps.slice(0, 30)) {
+        const li = document.createElement('li'), st = PLAN_ICON[s.state] ? s.state : 'todo';
+        li.className = 'is-' + st;
+        li.innerHTML = `<i class="ti ${PLAN_ICON[st]}" aria-hidden="true"></i>`;
+        li.append(String(s.text || '').slice(0, 200));
+        li.setAttribute('aria-label', `${li.textContent}: ${T('plan.' + st, {}, st)}`);
+        ol.append(li);
+      }
+      return ol;
+    }
+    api.onStop(api.ai.tools.register({ ...PLAN_TOOL, label: () => T('tool.work_plan', {}, 'Plan'), run: ({ steps } = {}) => {
+      if (!run) return { ok: false, error: 'No task is running.' };
+      if (!Array.isArray(steps) || !steps.length) return { ok: false, error: 'steps: [{ text, state }]' };
+      run.plan = steps.slice(0, 30).map((s) => ({ text: String(s?.text || '').slice(0, 200), state: PLAN_ICON[s?.state] ? s.state : 'todo' }));
+      run.showPlan?.(run.plan);
+      return { ok: true, done: run.plan.filter((s) => s.state === 'done').length, of: run.plan.length };
+    } }));
+    /** The pictures of this conversation Claude can see now, in order (place_reference, make_material). */
+    const pictures = () => (run?.turn?.() || wire).filter((m) => m.role === 'user' && Array.isArray(m.content)).flatMap((m) => m.content).filter((b) => b.type === 'image').map((b) => ({ name: named.get(b) || '', media_type: b.source.media_type, data: b.source.data }));
     const greet = () => bubble('bot', T('hello', {}, 'Hi! I am Dravo AI. I model from your words, sketches and files, and I take a project from the first sketch to BIM, drawings, estimate and render. Every request is one undo step (Ctrl+Z).'));
 
     const save = () => api.project.set(log.length ? { v: 1, messages: log.slice(-CHAT_KEEP) } : null);
@@ -975,7 +1014,7 @@ dravo.feature({
       while (wire.length && wire[0].role !== 'user') wire.shift();
       msgsEl.replaceChildren();
       greet();
-      for (const m of log) bubble(m.role, m.text, m.meta || '', m.files || []);
+      for (const m of log) { const b = bubble(m.role, m.text, m.meta || '', m.files || []); if (Array.isArray(m.plan) && m.plan.length) b.append(planList(m.plan)); }
     };
     load();
     const offFresh = api.bus.on('project.fresh', () => { if (!run) load(); });
@@ -1055,6 +1094,7 @@ dravo.feature({
       pending = []; showFiles();
       inputEl.value = '';
       const text = prompt || T('files.only', {}, 'Look at these files.');
+      for (const f of files) if (f.kind === 'image') named.set(f.block, f.name);
       bubble('user', text, '', files);
       log.push({ role: 'user', ...turnForSaving(text, files), at: Date.now() });
 
@@ -1076,26 +1116,34 @@ dravo.feature({
         return (ok) => { li.className = ok ? 'is-ok' : 'is-error'; };
       };
 
+      const showPlan = (steps) => {
+        const old = live.querySelector('.sg-ai-plan'), el = planList(steps);
+        if (old) old.replaceWith(el); else stepsEl.before(el);
+        msgsEl.scrollTop = msgsEl.scrollHeight;
+      };
+      run.showPlan = showPlan;
+
       const model = mc.model, top = model.lastStep();   // everything this request changes becomes one undo step
-      const turn = [...wire.slice(-SEND_KEEP), userTurn(text, files.map((f) => ({ block: f.block })))];
-      while (turn[0]?.role !== 'user') turn.shift();
+      const sceneNow = () => ({ ...buildSceneContext(mc), project: dravo.use('welcome')?.project?.() || null, bim: dravo.use('bim')?.ai?.brief?.() || null, view: dravo.views.current() });
+      const refs = dravo.use('references')?.wire?.() || [];   // the same all through the request: they open the conversation
+      let scene = sceneNow(), turn = startTurn(wire.slice(-SEND_KEEP), userTurn(text, files.map((f) => ({ block: f.block }))), scene), head = '';
+      run.turn = () => turn;
       const done = [];
-      let reply = '', stop = '', refusal = null, unfinished = false, error = null;
+      let reply = '', stop = '', refusal = null, unfinished = 0, error = null, plan = null;
       const tokens = { input: 0, output: 0, cached: 0 };
 
       try {
-        for (let n = 0; n < MAX_TURNS; n++) {
+        for (let n = 0; n < (run.plan ? PLAN_TURNS : MAX_TURNS); n++) {
           if (ctrl.signal.aborted) break;
+          const system = dravo.ai.prompt.text() ? [dravo.ai.prompt.text()] : [], tools = dravo.ai.tools.schemas(), now = JSON.stringify([system, tools]);
+          if (head && now !== head) turn = withoutThinking(turn);   // an add-on was turned on or off on the way: thinking holds only under the tools it was made with
+          head = now;
           const res = await fetch('/api/ai/claude', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: ctrl.signal,
             body: JSON.stringify({
-              system: dravo.ai.prompt.text() ? [dravo.ai.prompt.text()] : [],
-              tools: dravo.ai.tools.schemas(),
-              messages: turn,
-              refs: dravo.use('references')?.wire?.() || [],
-              scene: { ...buildSceneContext(mc), project: dravo.use('welcome')?.project?.() || null, bim: dravo.use('bim')?.ai?.brief?.() || null, view: dravo.views.current() },
+              system, tools, messages: turn, refs,
             }),
           });
           let data;
@@ -1107,7 +1155,7 @@ dravo.feature({
           if (stop === 'refusal') refusal = data.stop_details || {};
           const uses = Array.isArray(data.tool_uses) ? data.tool_uses : [];
           if (!uses.length || stop !== 'tool_use') break;
-          if (n === MAX_TURNS - 1) { unfinished = true; break; }
+          if (n >= (run.plan ? PLAN_TURNS : MAX_TURNS) - 1) { unfinished = n + 1; break; }
 
           turn.push({ role: 'assistant', content: data.content });
           const results = [];
@@ -1121,13 +1169,16 @@ dravo.feature({
             if (def?.group !== 'read') done.push(label + (result?.ok === false ? ' ⚠' : ''));
             results.push({ type: 'tool_result', tool_use_id: tu.id, content: toolContent(result), is_error: result?.ok === false });
           }
-          turn.push({ role: 'user', content: results });
+          const after = sceneNow();
+          turn.push({ role: 'user', content: tellChange(results, sceneChange(scene, after)) });
+          scene = after;
         }
       } catch (e) {
         if (!ctrl.signal.aborted) error = e;
       } finally {
         foldSteps(model, top, `Dravo AI: ${text.slice(0, 60)}`);
         mc.host.changed();
+        plan = run.plan || null;
         run = null;
         setBusy(false);
       }
@@ -1138,7 +1189,9 @@ dravo.feature({
       else if (error) notes.push(T('note.error', { error: error.message }, 'Error: {error}') + (done.length ? '\n' + T('note.undo', {}, 'What was done is one undo step: Ctrl+Z removes all of it.') : ''));
       if (stop === 'max_tokens') notes.push(T('note.max_tokens', {}, 'The reply was cut at its length limit; the work may be unfinished. Write "continue".'));
       if (refusal) notes.push(T('note.refusal', {}, 'Claude did not carry out this request.') + (refusal.explanation ? ' ' + refusal.explanation : ''));
-      if (unfinished) notes.push(T('note.steps', { n: MAX_TURNS }, 'The step limit ({n}) was reached and the work is unfinished. Write "continue" to go on.'));
+      if (stop === 'model_context_window_exceeded') notes.push(T('note.full', {}, 'The conversation has grown too long. Start a new one: the model and the project stay.'));
+      if (stop === 'schema_enforcement_failed') notes.push(T('note.broken', {}, 'The reply came broken and was not used. Try again.'));
+      if (unfinished) notes.push(T('note.steps', { n: unfinished }, 'The step limit ({n}) was reached and the work is unfinished. Write "continue" to go on.'));
       const ok = !notes.length;
       const answer = [ctrl.signal.aborted || error ? '' : reply || (done.length ? T('done', {}, 'Done.') : T('ready', {}, 'Ready.')), ...notes].filter(Boolean).join('\n\n');
       const meta = [
@@ -1153,7 +1206,7 @@ dravo.feature({
 
       // what the next request remembers: the words both ways (the files' bytes stay for this page's next turns only)
       wire.push(userTurn(text, files.map((f) => ({ block: f.block }))), { role: 'assistant', content: answer || '…' });
-      log.push({ role: 'assistant', text: answer, meta, at: Date.now() });
+      log.push({ role: 'assistant', text: answer, meta, ...(plan ? { plan } : {}), at: Date.now() });
       save();
       api.bus.emit('ai.run.done', { ok, stopped: ctrl.signal.aborted, steps: done.length, tokens });
       if (done.length) mc.print(`Dravo AI: ${done.join(', ')}`);
@@ -1164,7 +1217,7 @@ dravo.feature({
 
     // what the other features use: api.use('ai-chat') (the BIM studio's "Memar AI" puts a start in the box)
     api.provide({
-      send: sendPrompt, open: () => setOpen(true), stop: () => run?.ctrl.abort(), addFiles, busy: () => !!run,
+      send: sendPrompt, open: () => setOpen(true), stop: () => run?.ctrl.abort(), addFiles, busy: () => !!run, pictures,
       draft(text) {
         setOpen(true);
         inputEl.value = String(text || '');

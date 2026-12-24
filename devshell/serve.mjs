@@ -62,8 +62,12 @@ function inside(base, rel) {
 
 // Machine-specific settings come from the environment or a git-ignored .env at the repository root (see .env.example).
 try { if (fs.existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(ROOT, '.env')); } catch (e) { console.warn('serve: .env not read:', e.message); }
+// a relative folder or file in .env is counted from this project's folder, wherever the server is started from
+for (const k of Object.keys(process.env)) if (/^DRAVO_\w+_(DIR|FILE)$/.test(k) && process.env[k] && !path.isAbsolute(process.env[k])) process.env[k] = path.resolve(ROOT, process.env[k]);
 const DRAVO_PBR_DIR = process.env.DRAVO_PBR_DIR ? path.resolve(process.env.DRAVO_PBR_DIR) : null;
 const DRAVO_HDRI_DIR = process.env.DRAVO_HDRI_DIR ? path.resolve(process.env.DRAVO_HDRI_DIR) : null;
+// the photographed places of Dravo Render (devshell/places/bake.py): modules/places, or another folder
+const DRAVO_PLACES_DIR = path.resolve(process.env.DRAVO_PLACES_DIR || path.join(ROOT, 'modules', 'places'));
 const DRAVO_ICONS_PACK_DIR = path.join(ROOT, 'sketchup-inspired-svg-icon-pack', 'icons');
 
 /** The local file for a URL path (may not exist yet for vendor files). {file, vendor?: {lib, ver, rest}} | null */
@@ -81,6 +85,7 @@ export function mapUrl(pathname) {
   if ((m = pathname.match(/^\/assets\/dravo-pbr\/(.*)$/))) {
     return DRAVO_PBR_DIR ? { file: inside(DRAVO_PBR_DIR, m[1]) } : null;
   }
+  if ((m = pathname.match(/^\/assets\/dravo-places\/(.*)$/))) return { file: inside(DRAVO_PLACES_DIR, m[1]) };
   if ((m = pathname.match(/^\/assets\/dravo-hdri\/(.*)$/))) {
     return DRAVO_HDRI_DIR ? { file: inside(DRAVO_HDRI_DIR, m[1]) } : null;
   }
@@ -181,6 +186,12 @@ export function withDravo(html, tags = dravoTags()) {
       return open + JSON.stringify(map) + close;
     } catch { return tag; }
   });
+}
+
+/** The page with Dravo's loader as its first words (app/dravo/loader.js FIRST): the studio is not seen before it, nor behind it. */
+export async function withLoader(html, appDir = APP_DIR) {
+  const { FIRST } = await import(pathToFileURL(path.join(appDir, 'dravo/loader.js')).href).catch((e) => { console.warn('serve: the first loader is left out:', e.message); return {}; });
+  return FIRST ? html.replace(/<body\b[^>]*>/, (tag) => tag + FIRST) : html;
 }
 
 export const DEFAULT_LOCALE = 'az';   // Dravo's own default; ?lang= or the cc_lang cookie (i18n.js setLocale) chooses another
@@ -459,7 +470,7 @@ let serverAddonsP = null;
 export function serverAddons(layer = dravoLayer()) {
   if (serverAddonsP) return serverAddonsP;
   serverAddonsP = (async () => {
-    const host = { guardRefusal, childEnv, readJsonBody, readRaw, log: console, vendorDir: VENDOR };
+    const host = { guardRefusal, childEnv, readJsonBody, readRaw, log: console, vendorDir: VENDOR, port: hostPort };
     const out = [];
     for (const p of layer.packages || []) {
       if (!p.server || !/^[\w.-]+\.mjs$/.test(p.server)) continue;
@@ -574,7 +585,7 @@ export function start(opts = {}) {
         res.writeHead(500, { ...head, 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('render.php failed:\n' + r.error);
       }
-      const html = r ? r.html : fallbackPage(loc);
+      const html = await withLoader(r ? r.html : fallbackPage(loc));
       res.writeHead(200, { ...head, 'Content-Type': MIME['.html'] });
       return res.end(req.method === 'HEAD' ? undefined : html);
     }

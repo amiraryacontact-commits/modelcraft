@@ -6,6 +6,7 @@
  *  - prompt caching: tools + the fixed system prompt are one cached prefix; the conversation is cached up to the last turn
  *  - the live scene goes after the cache point, in the user turn, marked as data (not in the system prompt)
  *  - the project's references (price lists, norms) open the first user turn as documents, with their own cache point
+ *  - Claude's thinking is sent back as it came; when the API says it no longer fits the conversation, once more without it
  *  - a timeout per attempt, retries on 429/5xx/529 and network errors (retry-after honoured), typed errors
  */
 
@@ -15,6 +16,7 @@ export const AI_DEFAULTS = Object.freeze({
   timeoutMs: 5 * 60 * 1000,  // one attempt
   retries: 2,                // so at most 3 attempts
   fallbacks: true,           // server-side refusal fallback ("default" routing)
+  effort: 'high',            // how hard Claude works at it; said openly, because the models' own defaults differ
 });
 
 /** The gateway settings from process.env-like input; bad values fall back to the defaults. */
@@ -27,6 +29,7 @@ export function aiConfig(env = process.env) {
     timeoutMs: num(env.DRAVO_AI_TIMEOUT_MS, AI_DEFAULTS.timeoutMs, 10_000, 15 * 60 * 1000),
     retries: num(env.DRAVO_AI_RETRIES, AI_DEFAULTS.retries, 0, 5),
     fallbacks: env.DRAVO_AI_FALLBACKS !== '0',
+    effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(env.DRAVO_AI_EFFORT) ? env.DRAVO_AI_EFFORT : AI_DEFAULTS.effort,
   };
 }
 
@@ -50,6 +53,9 @@ export function sceneBlock(scene) {
       + JSON.stringify(scene).replaceAll('</dravo_scene', '<\\/dravo_scene') + '\n</dravo_scene>',
   };
 }
+
+/** The models that take an effort (the older ones refuse it). */
+const TAKES_EFFORT = /^claude-[a-z]+-(5|4-[678])(?!\d)/;
 
 /**
  * The request body. `messages` are not changed: a copy of the last user turn gets the conversation cache point on its
@@ -79,6 +85,7 @@ export function buildRequest({ system, tools, messages, scene, refs = [], cfg })
     messages: msgs,
   };
   if (cfg.fallbacks) body.fallbacks = 'default';
+  if (cfg.effort && TAKES_EFFORT.test(cfg.model)) body.output_config = { effort: cfg.effort };
   return body;
 }
 
@@ -95,6 +102,19 @@ export function echoableContent(content) {
   return content.filter((b, i) => i >= cut || !drop.has(b?.type));
 }
 
+/** The body without Claude's earlier thinking (it is only valid in the very conversation it was made in); null when it has none. */
+export function withoutThinking(body) {
+  let had = false;
+  const messages = body.messages.map((m) => {
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) return m;
+    const content = m.content.filter((b) => b?.type !== 'thinking' && b?.type !== 'redacted_thinking');
+    if (content.length === m.content.length) return m;
+    had = true;
+    return { ...m, content };
+  }).filter((m) => m.content.length);
+  return had ? { ...body, messages } : null;
+}
+
 export class AiError extends Error {
   constructor(message, { status = 502, code = 'api_error', retryable = false } = {}) {
     super(message);
@@ -108,8 +128,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function callClaude(body, { apiKey, cfg, fetchImpl = fetch, wait = sleep, log = () => {} }) {
   const headers = { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
   if (body.fallbacks) headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
-  const payload = JSON.stringify(body);
-  let lastErr;
+  let payload = JSON.stringify(body), bare = false, lastErr;
   for (let attempt = 0; attempt <= cfg.retries; attempt++) {
     if (attempt) await wait(lastErr?.delay ?? retryDelay(null, attempt));
     let res;
@@ -133,6 +152,10 @@ export async function callClaude(body, { apiKey, cfg, fetchImpl = fetch, wait = 
     lastErr = new AiError(message, { status: res.ok ? 502 : res.status, code: type, retryable: RETRYABLE.has(res.status) });
     lastErr.delay = retryDelay(res.headers, attempt + 1);
     log(`ai: attempt ${attempt + 1} failed (${res.status} ${type})`);
+    if (res.status === 400 && !bare && /thinking|different conversation/i.test(message)) {
+      const less = withoutThinking(body);
+      if (less) { bare = true; payload = JSON.stringify(less); lastErr.delay = 0; attempt--; log('ai: once more without the earlier thinking'); continue; }
+    }
     if (!lastErr.retryable) break;
   }
   throw lastErr;
@@ -159,7 +182,7 @@ export function replyFor(msg) {
 // ---- what the page may send: its features' tools and prompt parts, and the conversation (files included) ----
 
 export const AI_LIMITS = Object.freeze({
-  tools: 96, toolJson: 256 * 1024, parts: 24, partChars: 24000, messages: 80,
+  tools: 96, toolJson: 256 * 1024, parts: 24, partChars: 24000, messages: 160,
   files: 20, imageBytes: 5 * 1024 * 1024, pdfBytes: 24 * 1024 * 1024, textChars: 400000, body: 32 * 1024 * 1024,
 });
 const TOOL_NAME = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;

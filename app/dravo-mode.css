@@ -78,7 +78,16 @@ html[data-dravo-mode="minimal"].dv-ai-open .sg-rt-hud,
 html[data-dravo-mode="minimal"].dv-ai-open .sg-bottom-dock,
 html[data-dravo-mode="minimal"].dv-ai-open .sg-bvs { left: calc((100vw + var(--dv-ai-w) + 24px) / 2) !important; max-width: calc(100vw - var(--dv-ai-w) - 48px); }
 html[data-dravo-mode="minimal"] .sg-rt-hud { top: 56px !important; }
-html[data-dravo-mode="minimal"].dv-ai-open .sg-rt-hud .sg-rt-bar { flex-wrap: wrap; justify-content: center; row-gap: 4px; }
+
+/* Advanced: Realistik's bar and the view switch under it are centred over what the side panels leave of the scene (their places: sketchgen-theme.css) */
+html[data-dravo-mode="advanced"] { --rt-l: 96px; --rt-r: 0px; }
+html[data-dravo-mode="advanced"]:has(body.sg-labels-on) { --rt-l: 166px; }
+html[data-dravo-mode="advanced"]:has(body:not(.sg-hide-left) .mc-left:not(.shell-pinned):not(.shell-hidden)) { --rt-l: 308px; }
+html[data-dravo-mode="advanced"]:has(body.sg-labels-on:not(.sg-hide-left) .mc-left:not(.shell-pinned):not(.shell-hidden)) { --rt-l: 378px; }
+html[data-dravo-mode="advanced"]:has(body:not(.sg-hide-right) .mc-right:not(.shell-pinned):not(.shell-hidden)) { --rt-r: 262px; }
+html[data-dravo-mode="advanced"] .sg-rt-hud { left: calc((100vw + var(--rt-l) - var(--rt-r)) / 2); max-width: calc(100vw - var(--rt-l) - var(--rt-r) - 24px); }
+html[data-dravo-mode="advanced"].sg-realistic-on .sg-bvs { left: calc((100vw + var(--rt-l) - var(--rt-r)) / 2) !important; }
+html[data-dravo-mode="advanced"].sg-realistic-on body.app-shell .mc-stage :is(.sf.sf, .vc-wrap, .cc-vc.at-top-right, [data-viewcube]) { top: 142px !important; }   /* under that bar, as in Hybrid */
 
 /* the chip sits on the scene, right of Dravo AI */
 html[data-dravo-mode="minimal"].dv-ai-open .dv-mode-chip { left: calc(var(--dv-ai-w) + 36px); }

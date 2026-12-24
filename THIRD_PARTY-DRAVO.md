@@ -14,11 +14,22 @@ missing from the npm registry and checks every file; `--check` only checks. Each
 | three-gpu-pathtracer | 0.0.30 | MIT | https://github.com/gkjohnson/three-gpu-pathtracer | `assets/dravo-rt/three-gpu-pathtracer/` |
 | three-mesh-bvh | 0.10.0 | MIT | https://github.com/gkjohnson/three-mesh-bvh | `assets/dravo-rt/three-mesh-bvh/` |
 | oidn-webgpu | 0.6.2 | MIT | https://github.com/pissang/oidn-webgpu | `assets/dravo-rt/oidn-webgpu/` |
+| fflate (inside three.js: `examples/jsm/libs/fflate.module.js`) | 0.8.3 | MIT | https://github.com/101arrowz/fflate | `assets/dravo-rt/three/examples/jsm/libs/` |
 | Intel Open Image Denoise weights (`rt_hdr_alb_nrm.tza`) | 2.3 | Apache-2.0 | https://github.com/RenderKit/oidn-weights | `assets/dravo-rt/oidn/` |
 
 Note: the page's import map points the bare name `three` at this copy (0.187.0), so the whole app, not only Realistic,
 runs on it while `app/manifest.json` pins 0.186.1. Scoping it to the Realistic module is part of the foundation plan
 (docs/audit/dravo-foundation-audit.md).
+
+## The places of Dravo Render (`/assets/dravo-places/`, from `modules/places/`)
+
+| What | License | Source |
+|---|---|---|
+| 360° photographs of places, and the skies over Baku | CC0-1.0 | https://polyhaven.com |
+| The map the four Baku places are drawn from (houses, streets, coast) | ODbL-1.0, © OpenStreetMap contributors | https://www.openstreetmap.org/copyright |
+| The heights of Baku's ground (Terrain Tiles: SRTM, GMTED2010, ETOPO1) | public domain | https://registry.opendata.aws/terrain-tiles/ |
+
+`devshell/places/bake.py` and `devshell/places/baku/` make them.
 
 ## The page's icons and font (`/assets/dravo-ui/`, from `devshell/vendor/dravo-ui/`)
 

@@ -50,6 +50,17 @@
 .sg-ai-steps li.is-ok::after { content: ' ✓'; color: #3f9b6b; }
 .sg-ai-steps li.is-error::after { content: ' ⚠'; color: #c94a4a; }
 
+.sg-ai-plan { list-style: none; margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink, #1a1a1a) 5%, transparent); font-size: 11.5px; line-height: 1.45; color: var(--ink-2, #555); }
+.sg-ai-plan li { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; }
+.sg-ai-plan li > i { flex: none; margin-top: 1px; font-size: 14px; opacity: .55; }
+.sg-ai-plan li.is-doing { color: var(--ink, #1a1a1a); font-weight: 600; }
+.sg-ai-plan li.is-doing > i { opacity: 1; color: var(--sg-accent); }
+.is-busy .sg-ai-plan li.is-doing > i { animation: sg-ai-turn 1.4s linear infinite; }
+.sg-ai-plan li.is-done > i { opacity: 1; color: #3f9b6b; }
+.sg-ai-plan li.is-failed > i { opacity: 1; color: #c94a4a; }
+@keyframes sg-ai-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .is-busy .sg-ai-plan li.is-doing > i { animation: none; } }
+
 .sg-ai-files {
   display: flex; flex-wrap: wrap; gap: 4px;
   padding: 6px 10px 0;
@@ -160,7 +171,17 @@ body.dv-ext-on .sg-bottom-dock, body.dv-ext-on .sg-bim-dock { display: none !imp
 
 /* ---- The Dravo starter (app/dravo-welcome.js): one opening screen for Dravo and its studios. Minimal, in the app's own
    UI: the theme's tokens (light or dark), plain surfaces with a hairline, no picture, no glass, one accent. ---- */
-.sg-welcome-backdrop:has(.dv-start) { background: var(--sheet); }
+.sg-welcome-backdrop:has(.dv-start) { background: var(--sheet); transition: opacity .28s ease, display .28s allow-discrete; }
+.sg-welcome-backdrop[hidden]:has(.dv-start) { opacity: 0; pointer-events: none; }
+/* it comes in softly: over its own ground (the studio is not seen behind it), when the first loader goes, and each time it is opened */
+@keyframes dv-start-in { from { opacity: 0; } }
+@keyframes dv-start-rise { from { opacity: 0; transform: translateY(14px); } }
+html.dv-starting .dv-start > * { opacity: 0; }
+html:not(.dv-starting) .dv-start .dv-start-bar { animation: dv-start-in .5s ease .1s backwards; }
+html:not(.dv-starting) .dv-start .dv-start-main > * { animation: dv-start-rise .6s cubic-bezier(.2, .8, .2, 1) .16s backwards; }
+html:not(.dv-starting) .dv-start .dv-start-main > :nth-child(2) { animation-delay: .24s; }
+html:not(.dv-starting) .dv-start .dv-start-main > :nth-child(n + 3) { animation-delay: .32s; }
+@media (prefers-reduced-motion: reduce) { html .dv-start .dv-start-bar, html .dv-start .dv-start-main > * { animation: none !important; } }
 .sg-welcome-modal.dv-start {
   --dv-st-ink: var(--ink); --dv-st-ink-2: var(--ink-2); --dv-st-ink-3: color-mix(in srgb, var(--ink-2) 72%, transparent);
   --dv-st-line: var(--line); --dv-st-acc: var(--sg-accent); --dv-st-acc-2: var(--sg-accent-hover);
@@ -249,6 +270,13 @@ body.dv-ext-on .sg-bottom-dock, body.dv-ext-on .sg-bim-dock { display: none !imp
   .dv-start .dv-start-main { overflow: visible; padding: 24px 16px 32px; }
   .dv-start .dv-start-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dv-start-name span { display: none; }
+}
+@media (max-width: 560px) {   /* a phone: the languages take a row of their own */
+  .dv-start .dv-start-bar { flex-wrap: wrap; padding: 8px 16px !important; gap: 8px; }
+  .dv-start .dv-start-bar .sg-welcome-head-acts { display: contents; }
+  .dv-start .dv-start-brand { margin-right: auto; }
+  .dv-start .dv-start-langs { order: 9; width: 100%; justify-content: space-between; }
+  .dv-start .dv-start-langs button { flex: 1; }
 }
 
 /* ---- the kernel's other slots (dravo/kernel.js): empty, nothing on screen; the screen mode lays them out ---- */

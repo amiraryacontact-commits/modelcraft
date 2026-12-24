@@ -26,7 +26,7 @@ export const ICONS = Object.freeze({
   new: 'new-file', open: 'open', save: 'save', saveas: 'save-as', import: 'import', export: 'export', 'import-sketch': 'sketch-photo', report: 'report',
   // the app
   home: 'home', settings: 'settings', help: 'help', search: 'search', addon: 'puzzle', screen: 'screen', fullscreen: 'fullscreen', ai: 'dravo-ai',
-  light: 'sun', dark: 'moon', info: 'model-info', style: 'material', pro: 'section-cut', scenes: 'list-all', 'panel-left': 'sidebar-left', 'panel-right': 'sidebar-right',
+  light: 'sun', dark: 'moon', info: 'model-info', materials: 'material', style: 'picture-frame', pro: 'section-cut', scenes: 'list-all', 'panel-left': 'sidebar-left', 'panel-right': 'sidebar-right',
   // the views and the add-ons
   model: 'bim-view-model', sketch: 'bim-view-sketch', cad: 'bim-view-cad', realistic: 'bim-view-render', factory: 'bim-view-factory', kitchen: 'bim-view-kitchen',
   renderstudio: 'render', sculpt: 'inflate', bim: 'bim-panel', metal: 'warehouse', smeta: 'bim-cost',

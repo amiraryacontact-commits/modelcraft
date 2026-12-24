@@ -3,6 +3,11 @@
  * dravo/ai/model-tools.js — what the AI is told about Dravo's modelling tools: their schemas and the rules for using them.
  * The page registers them with the kernel (dravo-ai.js, feature "ai-model"); the server only passes them on (serve.mjs).
  */
+import { CATEGORIES, MATERIALS } from '../../render/materials.js';
+
+/** The library as the AI reads it: the ids of each category on a line. */
+const LIBRARY = CATEGORIES.map((c) => `${c}: ${MATERIALS.filter((m) => m.cat === c).map((m) => m.id).join(', ')}`).join('\n');
+
 export const MODEL_PROMPT = `MODELLING RULES:
 1. ALWAYS EXECUTE geometry operations directly using your tools (offset_face, push_pull, move_selection, rotate_selection, scale_selection, mirror_selection, delete_selection, paint_faces, create_box, create_cylinder, create_polygon, add_edge, modify_geometry, etc.).
 2. NEVER tell the user "I cannot do this" and NEVER substitute switch_tool when you have a tool that performs the operation directly. Only call switch_tool if the user explicitly asks to activate/select a UI tool.
@@ -16,7 +21,17 @@ export const MODEL_PROMPT = `MODELLING RULES:
 8. If a tool returns an error, inspect the error and adjust parameters or inspect_scene to recover automatically.
 9. GROUPS ARE EDITABLE EVERYWHERE: the sketch masses and the BIM building ("BIM — Dravo" › storey › element: walls, slabs, columns, beams, windows, doors, roof) are groups of ordinary push/pull geometry. Every tool works on them. To change a part: find_objects (by name, e.g. "divar", "Column", a storey name) → select_objects with its path: the part is selected inside its group, so move_selection, rotate_selection, scale_selection, mirror_selection, delete_selection and paint_faces act on exactly that part. To change its faces (push_pull, offset_face, add_edge, modify_geometry), select_objects with edit_inside: true, then inspect_scene for face IDs. Tool coordinates are in the open group's own space (inspect_scene reports it). close_group when done. New geometry made while a group is open goes into that group.
 
-Available material IDs: dravo-oak-parquet, dravo-walnut, dravo-pine-boards, dravo-concrete-exp, dravo-concrete-dark, dravo-brick-red, dravo-plaster-white, dravo-glass-clear, dravo-glass-blue, dravo-alu-7016, dravo-alu-9005, dravo-steel-brushed, dravo-corten, dravo-copper, dravo-marble-white, dravo-granite-grey, dravo-tile-ceramic-w (or any #rrggbb hex color).`;
+MATERIALS: every "material" argument takes an id below or any #rrggbb. A material is a texture at its real size (a brick is a brick). paint_faces also turns the pattern (angle), sets the size of one piece (width, height), its colors (color; second_color: the joints or lines) and where it starts (start); without material it changes what the faces wear now ("turn the tiles 45°", "make the tiles 60 × 60" = width 0.6, height 0.6). replace_material does the same in the whole model ("oak everywhere → walnut"). list_materials tells their names in the user's language, their sizes, what the model wears now and the file's own materials. Choose by the project and the place: floor, wall, facade, roof, paving. Ids by category:
+${LIBRARY}`;
+
+/** How a paint shows its pattern: the same words in paint_faces and replace_material. */
+const LOOK = {
+  angle: { type: 'number', description: 'Direction of the pattern, degrees counter-clockwise (0 = as made).' },
+  width: { type: 'number', description: 'Width of one piece (a tile, a board, a brick) or of the repeat, meters.' },
+  height: { type: 'number', description: 'Height of one piece or of the repeat, meters. Only one of the two keeps the shape.' },
+  color: { type: 'string', description: '#rrggbb of the pieces, the pattern stays.' },
+  second_color: { type: 'string', description: '#rrggbb of the joints or drawn lines.' },
+};
 
 export const MODEL_TOOLS = Object.freeze([
   {
@@ -129,15 +144,42 @@ export const MODEL_TOOLS = Object.freeze([
   },
   {
     name: 'paint_faces',
-    description: 'Apply a material ID or #rrggbb color to selected faces, specified face_ids, or all faces.',
+    description: 'Paint the selected faces and groups, the face_ids or instance_ids given, or all faces of the open context with a material ID or #rrggbb color; turn, size and recolor its pattern. Without material: change the pattern they wear now.',
     input_schema: {
       type: 'object',
       properties: {
-        material: { type: 'string', description: 'Material ID (e.g. "dravo-oak-parquet") or hex color (e.g. "#d97706").' },
-        face_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific face IDs. If omitted, uses selected faces.' },
+        material: { type: 'string', description: 'Material ID (e.g. "wood-herring-oak") or hex color (e.g. "#d97706"). Leave it out to change only what is worn now.' },
+        face_ids: { type: 'array', items: { type: 'number' }, description: 'Optional specific face IDs. If omitted, uses the selection.' },
+        instance_ids: { type: 'array', items: { type: 'number' }, description: 'Optional groups or components of the open context to paint whole.' },
         all: { type: 'boolean', description: 'If true, paint all faces in the active context.' },
+        ...LOOK,
+        start: { type: 'string', enum: ['corner', 'centre'], description: 'Where the pattern begins on each face: a whole piece at its lower left corner, or a piece in its middle.' },
       },
-      required: ['material'],
+    },
+  },
+  {
+    name: 'replace_material',
+    description: 'Replace a material or color by another everywhere in the model, or (without "to") turn, size or recolor its pattern everywhere.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Material ID or #rrggbb color the model wears now (list_materials with used: true tells them).' },
+        to: { type: 'string', description: 'Material ID or #rrggbb color to put instead.' },
+        ...LOOK,
+      },
+      required: ['from'],
+    },
+  },
+  {
+    name: 'list_materials',
+    description: 'The materials: id, name in the user\'s language, category, far color, size of one piece or repeat in meters. used: true lists what the model wears now and how often.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words of the id or name, in the user\'s language or English (e.g. "parket", "herring").' },
+        category: { type: 'string', enum: [...CATEGORIES, 'mine'], description: 'One category; mine = the file\'s own materials.' },
+        used: { type: 'boolean', description: 'Only what the model wears now.' },
+      },
     },
   },
   {

@@ -25,19 +25,19 @@ export const PARTS = {
   toolbar: 'the tool bar: workspace, file, export, undo, more',
   tools: 'the tool rail on the left: draw, push/pull, move, rotate, tape, paint, camera…',
   left: 'the left panel: entity info, outliner, components',
-  right: 'the right panel: Məlumat (info), Stil (styles, materials), Səhnələr (scenes), Pro',
+  right: 'the right panel: Məlumat (info), Material (materials: textures and colors), Stil (style, lights), Səhnələr (scenes), Pro',
   dock: 'the bottom dock: select, orbit, pan, zoom and the AI button',
   measure: 'the status line with the measurement box (type exact lengths there) and units',
   views: 'the view switch: Model, Realistik, Factory, Kitchen, Render Studio, Sculpt, BIM; and the studio send buttons',
   navcube: 'the view cube',
 };
-const TABS = { info: 0, style: 1, scenes: 2, pro: 3 };
+const TABS = ['info', 'materials', 'style', 'scenes', 'pro'];
 const NAME = { header: 'Başlıq', toolbar: 'Alət sətri', tools: 'Alətlər', left: 'Sol panel', right: 'Sağ panel', dock: 'Dok', measure: 'Ölçü', views: 'Görünüşlər', navcube: 'Kub' };
 
 export const MODE_PROMPT = `## Minimal mode
 Dravo is in Minimal mode: the user sees only the scene and you; none of Dravo's own tools or panels are on screen. You are the interface.
 - Most requests need nothing on screen: build, edit, select, switch views (dravo_view), render, send to a studio, all by your tools.
-- When the user wants to see or do something by hand, bring out only that with dravo_ui show, and put it away with dravo_ui hide once it is done or when they say so: "show the materials" → show right with tab style; "I want to draw" → show tools (and app_command switch_tool for the one tool); "let me type the size" → show measure; "show the outliner" → show left. Say in a few words what you opened.
+- When the user wants to see or do something by hand, bring out only that with dravo_ui show, and put it away with dravo_ui hide once it is done or when they say so: "show the materials" → show right with tab materials; "I want to draw" → show tools (and app_command switch_tool for the one tool); "let me type the size" → show measure; "show the outliner" → show left. Say in a few words what you opened.
 - A tool picked by hand or by you shows the measurement box by itself while it is in use.
 - The studios (Factory, Kitchen, Render Studio, Sculpt, Dravo CAD, Realistik) keep their own panels in Minimal.
 - dravo_mode switches to Hybrid (the usual screen) or Advanced (every tool and panel) when the user asks for it.`;
@@ -55,7 +55,7 @@ export const UI_TOOL = {
     properties: {
       show: { type: 'array', items: { type: 'string', enum: Object.keys(PARTS) } },
       hide: { type: 'array', items: { type: 'string', enum: [...Object.keys(PARTS), 'all'] } },
-      tab: { type: 'string', enum: Object.keys(TABS) },
+      tab: { type: 'string', enum: TABS },
       open: { type: 'string', enum: ['settings', 'help', 'export'] },
     },
   },
@@ -244,14 +244,14 @@ function activateMode(api) {
     run: async ({ show = [], hide = [], tab, open } = {}) => {
       const bad = [...show, ...hide].filter((p) => p !== 'all' && !PARTS[p]);
       if (bad.length) return { ok: false, error: `No part ${bad.join(', ')}. Parts: ${Object.keys(PARTS).join(', ')}` };
-      if (tab != null && TABS[tab] == null) return { ok: false, error: `tab is ${Object.keys(TABS).join(', ')}` };
+      if (tab != null && !TABS.includes(tab)) return { ok: false, error: `tab is ${TABS.join(', ')}` };
       if (tab != null && !show.includes('right')) show = [...show, 'right'];
       if (mode === 'minimal') setParts(show, hide);
       else for (const side of ['left', 'right']) { if (show.includes(side)) openPanel(side, true); if (hide.includes(side) || hide.includes('all')) openPanel(side, false); }
       if (tab != null) {
         await new Promise((r) => setTimeout(r, 60));
         const H = mode === 'hybrid' ? api.use('hybrid') : null;   // there an add-on's panel may stand in the panel's place
-        if (H) H.tab(tab); else document.querySelectorAll('aside.mc-right .sg-panel-tab')[TABS[tab]]?.click();
+        if (H) H.tab(tab); else document.querySelector(`aside.mc-right .sg-panel-tab[data-tab="${tab}"]`)?.click();
       }
       if (open === 'settings') document.querySelector('.app-bar [title^="Tənzimləmələr"], .app-bar [aria-label^="Tənzimləmələr"], .app-bar .app-bar-settings')?.click();
       else if (open === 'help') document.querySelector('.app-bar [title^="Kömək"], .app-bar [aria-label^="Kömək"], .app-bar .app-bar-help')?.click();

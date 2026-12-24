@@ -47,7 +47,7 @@ import { newGraph, outputNode } from './shading/graph.js';
 import { READY, readyGraph } from './shading/ready.js';
 import { decodeImage } from './shading/images.js';
 import { gpuBaker } from './shading/bake-gpu.js';
-import { MATERIALS, CATEGORIES as MAT_CATS, material as libMat, planarUV } from './render/materials.js';
+import { MATERIALS, CATEGORIES as MAT_CATS, material as libMat, materialUV, variantOf } from './render/materials.js';
 import { swatchPixels } from './render/three-mats.js';
 import { isMaterialPaint, toBase64, faceTris } from './model.js';
 import { startVisit, fileName, guideLines, bytesOf, sniff, WATCH_MS, LIMIT_ONE } from './shading/outside.js';   // pictures edited in another program
@@ -71,6 +71,7 @@ import { sunPosition } from './sun.js';
 import { apply, applyDir, invert, sub, cross, norm } from './vec.js';
 
 export const materials = new MaterialTable();
+const ownId = (id) => variantOf(id).id;   // the material a paint wears, without that paint's own size and direction
 let model = null, onEdit = () => {};
 export function attachShading(o) {
   model = o.model;
@@ -149,7 +150,7 @@ function enter(host) {
   const def = host.model.context(host.path)?.def;
   for (const s of host.sel) {
     const c = s.t === 'f' ? def?.faces.get(s.id)?.color : s.t === 'i' ? def?.insts.get(s.id)?.color : null;
-    if (isMaterialPaint(c) && materials.has(c.slice(4))) { pick = c.slice(4); break; }
+    if (isMaterialPaint(c) && materials.has(ownId(c.slice(4)))) { pick = ownId(c.slice(4)); break; }
   }
   open(host, pick || materials.list()[0]?.id || null);
   // MT.3: a library material dragged from the panel onto the view paints what is under the pointer
@@ -714,12 +715,12 @@ export function surfaceAt(h, ev) {
   } else {
     face = def.faces.get(hit.f.id)?.color || null;
   }
-  const p = face || paint, mid = isMaterialPaint(p) ? p.slice(4) : null;
+  const p = face || paint, look = isMaterialPaint(p) ? p.slice(4) : null, mid = look && ownId(look);   // look: with this paint's own size and direction
   const m = mid && materials.has(mid) ? libMat(mid) : null;
   let tuv = null;
   if (m) {
     if (def.mesh) tuv = uv;
-    else { const w = planarUV(pL, nL); tuv = [w[0] / m.size[0], w[1] / m.size[1]]; }
+    else { const w = materialUV(look, pL, nL); tuv = [w[0] / m.size[0], w[1] / m.size[1]]; }
   }
   return { hit, path, def, pL, nL, paint: p, material: m ? mid : null, tuv, mesh: tmesh, face: tface };
 }
@@ -857,7 +858,7 @@ const strokeBrush = (key, mode) => (mode === 'erase' ? { ...st.brush, erase: st.
 function surfaceTriangles(h, path, material) {
   const ctx = h.model.context(path);
   if (!ctx) return [];
-  const def = ctx.def, out = [], wears = (p) => isMaterialPaint(p) && p.slice(4) === material;
+  const def = ctx.def, out = [], wears = (p) => isMaterialPaint(p) && ownId(p.slice(4)) === material;
   let around = null, d = h.model.root;
   for (const iid of path) { const inst = d.insts.get(iid); if (!inst) break; if (inst.color) around = inst.color; d = h.model.def(inst.def); }
   if (def.mesh) {
@@ -873,9 +874,10 @@ function surfaceTriangles(h, path, material) {
   const size = libMat(material).size;
   for (const f of def.faces.values()) {
     if (!wears(f.color || around)) continue;
+    const look = (f.color || around).slice(4);
     for (const tri of faceTris(def, f)) {
       const q = tri.map((v) => def.verts.get(v)), n = norm(cross(sub(q[1], q[0]), sub(q[2], q[0])));
-      out.push({ p: q.map((v) => apply(ctx.m, v)), t: q.map((v) => { const uv = planarUV(v, n); return [uv[0] / size[0], uv[1] / size[1]]; }) });
+      out.push({ p: q.map((v) => apply(ctx.m, v)), t: q.map((v) => { const uv = materialUV(look, v, n); return [uv[0] / size[0], uv[1] / size[1]]; }) });
     }
   }
   return out;
@@ -1100,7 +1102,7 @@ function meshMaterials(host, tool) {
   const M = tool.mesh;
   let around = null, d = host.model.root;
   for (const iid of tool.path) { const inst = d.insts.get(iid); if (!inst) break; if (inst.color) around = inst.color; d = host.model.def(inst.def); }
-  return (f) => { const p = M.facePaint(f) || around; return isMaterialPaint(p) && materials.has(p.slice(4)) ? p.slice(4) : null; };
+  return (f) => { const p = M.facePaint(f) || around; return isMaterialPaint(p) && materials.has(ownId(p.slice(4))) ? ownId(p.slice(4)) : null; };
 }
 /** The material whose picture the UV view shows: a selected face's, else the first face's that wears one. */
 function uvMaterial(host, tool) {
@@ -1544,9 +1546,9 @@ export function pickedFace(host) {
   let material = null;
   const loops = [];
   const wears = (paint) => {
-    if (!isMaterialPaint(paint) || !materials.has(paint.slice(4))) return false;
-    material = material || paint.slice(4);
-    return paint.slice(4) === material;
+    if (!isMaterialPaint(paint) || !materials.has(ownId(paint.slice(4)))) return false;
+    material = material || ownId(paint.slice(4));
+    return ownId(paint.slice(4)) === material;
   };
   for (const s of host.sel) {
     if (loops.length > 4000) break;
@@ -1555,8 +1557,8 @@ export function pickedFace(host) {
       if (!f || !wears(f.color || around)) continue;
       const tri = faceTris(def, f)[0];
       if (!tri) continue;
-      const [a, b, c] = tri.map((v) => def.verts.get(v)), n = norm(cross(sub(b, a), sub(c, a))), size = libMat(material).size;
-      for (const loop of f.loops) loops.push(loop.map((v) => { const uv = planarUV(def.verts.get(v), n); return [uv[0] / size[0], uv[1] / size[1]]; }));
+      const [a, b, c] = tri.map((v) => def.verts.get(v)), n = norm(cross(sub(b, a), sub(c, a))), look = (f.color || around).slice(4), size = libMat(material).size;
+      for (const loop of f.loops) loops.push(loop.map((v) => { const uv = materialUV(look, def.verts.get(v), n); return [uv[0] / size[0], uv[1] / size[1]]; }));
     } else if (s.t === 'i') {
       const inst = def.insts.get(s.id), md = inst && host.model.def(inst.def);
       if (!md?.mesh) continue;

@@ -95,7 +95,7 @@ export const FACTORY_TOOLS = [
 
 /** What the one Dravo AI is told about Dravo Render (sent while it is set up). */
 export const RENDER_PROMPT = `## Dravo Render
-Dravo Render is Dravo's presentation studio: the Dravo model in a real world (environments blank, urban, forest, mountain, seaside), lit in real time with WebGPU (sun, sky, time of day, weather, lenses), with previews, final renders, camera paths and videos. Its view in the switch is "renderstudio"; the render_* tools open it on screen as they work.
+Dravo Render is Dravo's presentation studio: the Dravo model in a real world (environments blank, park (a real city park), urban, village (a beach with its pier and fishing village), seaside, forest, mountain), lit in real time with WebGPU (sun, sky, time of day, weather, lenses), with previews, final renders, camera paths and videos. Its view in the switch is "renderstudio"; the render_* tools open it on screen as they work.
 - render_send_model first: it puts the current Dravo model (in metres) into the scene, at the chosen environment's render stand (the model sent before goes). Send it again after the model changes.
 - render_state gives the settings as the studio's panel has them ("Tab / Folder / Label | kind | now"), the camera, the time of day, the environment and the models. Change settings only through those paths (render_set: [{path, value}], several at once; a time of day is hours 0..24; render_press: a button or a preset).
 - render_camera: go to front, back, right, left, drone1, drone2; keyframes; preview the paths; orbit the stand; stop. render_environment flies to an environment.
@@ -108,7 +108,7 @@ export const RENDER_TOOLS = [
     input_schema: { type: 'object', properties: {} } },
   { name: 'render_send_model', group: 'edit', label: 'Dravo Render: modeli göndər',
     description: 'Put the current Dravo model into Dravo Render (replacing the one sent before), at the render stand of an environment.',
-    input_schema: { type: 'object', properties: { environment: { type: 'string', enum: ['blank', 'urban', 'forest', 'mountain', 'seaside'] } } } },
+    input_schema: { type: 'object', properties: { environment: { type: 'string', enum: ['blank', 'park', 'urban', 'village', 'seaside', 'forest', 'mountain'] } } } },
   { name: 'render_set', group: 'edit', label: 'Dravo Render: parametrlər',
     description: 'Change Dravo Render settings by their paths from render_state. Values: a number for a slider or the time of day, true/false for a toggle, the option label for a select.',
     input_schema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, value: {} }, required: ['path', 'value'] } } }, required: ['changes'] } },
@@ -120,7 +120,7 @@ export const RENDER_TOOLS = [
     input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['go', 'add_keyframe', 'remove_last_keyframe', 'clear_keyframes', 'preview_auto_path', 'preview_keyframe_path', 'orbit_stand', 'stop'] }, position: { type: 'string', enum: ['front', 'back', 'right', 'left', 'drone1', 'drone2'] } }, required: ['action'] } },
   { name: 'render_environment', group: 'edit', label: 'Dravo Render: mühit',
     description: 'Fly to an environment of the world.',
-    input_schema: { type: 'object', properties: { id: { type: 'string', enum: ['blank', 'urban', 'forest', 'mountain', 'seaside'] } }, required: ['id'] } },
+    input_schema: { type: 'object', properties: { id: { type: 'string', enum: ['blank', 'park', 'urban', 'village', 'seaside', 'forest', 'mountain'] } }, required: ['id'] } },
   { name: 'render_picture', group: 'edit', label: 'Dravo Render: şəkil',
     description: "Render a still of the current view (preview 1280 px JPEG, or final 3840 px PNG) and save it to the user's computer.",
     input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['preview', 'final'] } } } },

@@ -11,9 +11,13 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { dravo } from './dravo/kernel.js';
 import { sunPosition } from './sun.js';
 import { material as libMaterial } from './render/materials.js';
+import { liveTextures } from './render/three-mats.js';
 
 const PBR_BASE = '/assets/dravo-pbr';
 const OIDN_WEIGHTS_URL = '/assets/dravo-rt/oidn/rt_hdr_alb_nrm.tza';
+const BVH_WORKER_URL = '/assets/dravo-rt/three-mesh-bvh/src/workers/';
+/** How long everything has to rest before the traced picture is begun (ms), and the most pixels the live one is traced with. */
+const PT_REST = 300, LIVE_PIXELS = 1.6e6;
 
 // zenith, horizon, ground: the sky that lights the traced picture (sRGB). Paler than the sky that is seen (grad): its light is on
 // every shadow, and a deep blue zenith paints white walls blue.
@@ -163,6 +167,113 @@ function makeSkyDomeTexture(preset) {
   return tex;
 }
 
+/**
+ * How a camera prints light: a little contrast round middle grey, then a soft shoulder in which the brightest go white.
+ * (Neutral, the curve of the made lights, takes a constant from every colour: a photograph's shadows and grass go dark in it.)
+ * Once for WebGL (three.js's CustomToneMapping), once for the path tracer.
+ */
+const CURVE = { contrast: 1.12, start: 0.62, white: 0.14 };
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
+  color = max( color * toneMappingExposure, vec3( 0.0 ) );
+  color *= pow( max( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-5 ) / 0.18, ${(CURVE.contrast - 1).toFixed(4)} );
+  float peak = max( color.r, max( color.g, color.b ) ), d = ${(1 - CURVE.start).toFixed(4)};
+  if ( peak < ${CURVE.start.toFixed(4)} ) return color;
+  float top = 1.0 - d * d / ( peak + d - ${CURVE.start.toFixed(4)} );
+  return mix( color * ( top / peak ), vec3( top ), 1.0 - 1.0 / ( ${CURVE.white.toFixed(4)} * ( peak - top ) + 1.0 ) );
+}`);
+// mist thins the light evenly along its way (three.js squares it): the same in the live view as over the traced picture (mistOver)
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('fogDensity * fogDensity * vFogDepth * vFogDepth', 'fogDensity * vFogDepth');
+function photoCurve({ Fn, vec3, float, max, dot, pow, mix, select }) {
+  return Fn(([color, exposure]) => {
+    const lit = max(color.mul(exposure), vec3(0)).toVar();
+    lit.mulAssign(pow(max(dot(lit, vec3(0.2126, 0.7152, 0.0722)), 1e-5).div(0.18), float(CURVE.contrast - 1)));
+    const peak = max(lit.r, max(lit.g, lit.b)).toVar(), d = 1 - CURVE.start;
+    const top = float(1).sub(float(d * d).div(peak.add(d - CURVE.start))).toVar();
+    const soft = mix(lit.mul(top.div(max(peak, 1e-5))), vec3(top), float(1).sub(float(1).div(peak.sub(top).mul(CURVE.white).add(1))));
+    return select(peak.lessThan(CURVE.start), lit, soft);
+  });
+}
+
+/**
+ * Mist for a traced picture: the path tracer has none (its own takes minutes to compile), so the mist between the camera and what is
+ * seen is drawn over it, from how far that is. It has the colour of the air over the photograph's horizon that way (light.fog: { ring,
+ * a row of it all round; density, a metre; sky: the photograph is in the mist itself, which is its colour then }): what is far goes over into it.
+ * mistOver(view, light, world, cam, canvas) draws it on a canvas (its size: the picture's), or clears it when there is none.
+ */
+let mistMat = null;
+function mistOver(view, p, world, cam, canvas) {
+  const g = canvas.getContext('2d'), { width: w, height: h } = canvas, R = view.renderer;
+  g.clearRect(0, 0, w, h);
+  if (!p.fog || !p.photo) return false;
+  mistMat ||= new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: { back: { value: null }, ring: { value: null }, sky: { value: 0 }, cap: { value: 1 }, turn: { value: 0 }, density: { value: 0 }, exposure: { value: 1 } },
+    vertexShader: `varying vec3 at; void main() { vec4 p = vec4( position, 1.0 );
+      #ifdef USE_INSTANCING
+      p = instanceMatrix * p;
+      #endif
+      p = modelMatrix * p; at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }`,
+    fragmentShader: `varying vec3 at; uniform sampler2D back, ring; uniform float sky, cap, turn, density, exposure;
+      vec3 shown( vec3 color ) { color *= exposure; color *= pow( max( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-5 ) / 0.18, ${(CURVE.contrast - 1).toFixed(4)} ); float peak = max( color.r, max( color.g, color.b ) ), d = ${(1 - CURVE.start).toFixed(4)}; if ( peak >= ${CURVE.start.toFixed(4)} ) { float top = 1.0 - d * d / ( peak + d - ${CURVE.start.toFixed(4)} ); color = mix( color * ( top / peak ), vec3( top ), 1.0 - 1.0 / ( ${CURVE.white.toFixed(4)} * ( peak - top ) + 1.0 ) ); } return color; }
+      void main() { vec3 d = at - cameraPosition; float l = length( d ), a = 1.0 - exp( - density * l ), c = cos( turn ), s = sin( turn ); d /= l;
+        vec2 q = vec2( c * d.x + s * d.y, c * d.y - s * d.x ), uv = vec2( atan( - q.y, q.x ) / 6.2831853 + 0.5, asin( clamp( max( d.z, 0.008 ), 0.0, 1.0 ) ) / 3.14159265 + 0.5 );
+        vec3 k = shown( mix( textureLod( ring, vec2( uv.x, 0.5 ), 0.0 ).rgb, textureLod( back, uv, 4.0 ).rgb * cap, sky ) ); k = mix( k * 12.92, 1.055 * pow( max( k, vec3( 0.0 ) ), vec3( 1.0 / 2.4 ) ) - 0.055, step( 0.0031308, k ) );
+        gl_FragColor = vec4( clamp( k, 0.0, 1.0 ) * a, a ); }`,
+  });
+  const u = mistMat.uniforms, ph = p.photo;
+  u.back.value = ph.back; u.ring.value = p.fog.ring; u.sky.value = p.fog.sky ? 1 : 0; u.cap.value = ph.cap; u.turn.value = ph.turn; u.density.value = p.fog.density; u.exposure.value = p.exposure;
+  const c3 = new THREE.PerspectiveCamera(cam.fov || 42, w / h, 0.05, 4000);
+  c3.position.set(...cam.eye); c3.up.set(...(cam.up || [0, 0, 1])); c3.lookAt(...cam.target); c3.updateMatrixWorld(true);
+  // what the tracer has stands there: whole trees; of the grass what the live view draws is enough
+  const were = [], swap = (o, on) => { if (o.visible !== on) { were.push([o, o.visible]); o.visible = on; } };
+  view.scene.traverse((o) => { if (o.isLine || o.isPoints || o.isSprite || (o.isMesh && o.material === undefined)) swap(o, false); });
+  for (const o of view.scene.children) if (o.isMesh && o.geometry?.type !== 'CircleGeometry') swap(o, false);   // the skies
+  world?.traverse((o) => { if (o.userData.whole) swap(o, true); else if (o.userData.coarse) swap(o, false); });
+  const to = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.UnsignedByteType }), keep = { over: view.scene.overrideMaterial, bg: view.scene.background, fog: view.scene.fog, target: R.getRenderTarget(), colour: R.getClearColor(new THREE.Color()), alpha: R.getClearAlpha(), shadows: R.shadowMap.autoUpdate }, d = new Uint8Array(w * h * 4);
+  try {
+    Object.assign(view.scene, { overrideMaterial: mistMat, background: null, fog: null });
+    R.shadowMap.autoUpdate = false;
+    R.setRenderTarget(to); R.setClearColor(0, 0); R.clear(); R.render(view.scene, c3);
+    R.readRenderTargetPixels(to, 0, 0, w, h, d);
+  } finally {
+    Object.assign(view.scene, { overrideMaterial: keep.over, background: keep.bg, fog: keep.fog });
+    R.shadowMap.autoUpdate = keep.shadows;
+    R.setRenderTarget(keep.target); R.setClearColor(keep.colour, keep.alpha);
+    for (const [o, on] of were) o.visible = on;
+    to.dispose();
+  }
+  // the live view's leaves are not the traced ones to the pixel: next to a crown the mist goes a little on over the sky (it is not seen there), so none of its leaves is left dark
+  const px = new Uint32Array(d.buffer), step = (n, m, by, along) => {
+    const line = new Uint32Array(n);
+    for (let j = 0; j < m; j++) {
+      const o = j * along;
+      for (let i = 0; i < n; i++) line[i] = px[o + i * by];
+      for (let i = 0; i < n; i++) { const own = line[i] >>> 24; let most = own, best = line[i]; for (let k = Math.max(0, i - 3), e = Math.min(n - 1, i + 3); k <= e; k++) { const a = line[k] >>> 24; if (a > most) { most = a; best = line[k]; } } if (own < most * 0.55) px[o + i * by] = best; }
+    }
+  };
+  step(w, h, 1, w);
+  step(h, w, w, 1);
+  const im = g.createImageData(w, h), out = im.data;
+  for (let y = 0; y < h; y++) for (let x = 0, s = (h - 1 - y) * w * 4, t = y * w * 4; x < w; x++, s += 4, t += 4) { const a = d[s + 3]; if (!a) continue; const k = 255 / a; out[t] = d[s] * k; out[t + 1] = d[s + 1] * k; out[t + 2] = d[s + 2] * k; out[t + 3] = a; }
+  g.putImageData(im, 0, 0);
+  return true;
+}
+
+/** A sphere an equirectangular photograph is looked at from inside: each point has the place in it that three.js reads for its direction. */
+function photoSphere(R, W = 96, H = 64) {
+  const P = [], T = [], I = [];
+  for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
+    const a = (i / W - 0.5) * 2 * Math.PI, e = (j / H - 0.5) * Math.PI, c = Math.cos(e);   // u and v of the photograph
+    P.push(Math.cos(a) * c * R, -Math.sin(a) * c * R, Math.sin(e) * R);
+    T.push(i / W, j / H);
+    if (i && j) { const d = j * (W + 1) + i, b = d - W - 1; I.push(b - 1, b, d, b - 1, d, d - 1); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2));
+  g.setIndex(I);
+  return g;
+}
+
 /** Box-projected meter UVs for meshes that lack UVs (ported from sketch-render-ai/src/lib/materials.ts). */
 function ensureUVs(mesh, tileMeters = 2.0) {
   const geo = mesh.geometry;
@@ -304,7 +415,7 @@ class DravoPathTracer {
     this.scene.add(this.sun, this.sun.target);
 
     this.targetSamples = 64;
-    this.firstCheckpoint = 16;
+    this.firstCheckpoint = 8;   // the first cleaned picture: soon after the camera rests
     this.active = false;
     this.presenting = false;
     this.sceneReady = false;
@@ -320,9 +431,9 @@ class DravoPathTracer {
     tracer.filterGlossyFactor = 0.5;
     tracer.clampIndirect = 8;
     tracer.minSamples = 1;
-    tracer.renderDelay = 40;
+    tracer.renderDelay = 0;   // the page waits itself until the camera rests (PT_REST)
     tracer.fadeDuration = 180;
-    tracer.dynamicLowRes = true;
+    tracer.dynamicLowRes = false;   // its first, coarse pictures are never shown: the live view is, until a cleaned one is ready
     tracer.adaptiveFrameBudget = true;
     tracer.targetFrameTime = 16;
     tracer.stableNoise = true;
@@ -358,6 +469,7 @@ class DravoPathTracer {
       }
     });
     tracer.addEventListener('complete', () => {
+      this.ready = true;   // a cleaned picture is on the canvas
       if (tracer.maxSamples < this.targetSamples) {
         this.emit({ stage: 'rendering', samples: tracer.maxSamples, denoised: Boolean(this.denoiser) });
         tracer.maxSamples = this.targetSamples;
@@ -368,18 +480,23 @@ class DravoPathTracer {
   }
 
   static async create() {
-    const [{ WebGPURenderer }, { WebGPUPathTracer, OIDNDenoiser }, oidnMod] = await Promise.all([
+    const [gpu, { WebGPUPathTracer, OIDNDenoiser }, oidnMod] = await Promise.all([
       import('three/webgpu'),
       import('three-gpu-pathtracer/webgpu'),
       import('oidn-webgpu').catch(() => ({})),
     ]);
-    const renderer = new WebGPURenderer({ antialias: false, alpha: false });
+    const { GenerateMeshBVHWorker } = await import(BVH_WORKER_URL + 'GenerateMeshBVHWorker.js').catch(() => ({}));
+    const renderer = new gpu.WebGPURenderer({ antialias: false, alpha: false });
+    renderer.library.addToneMapping(photoCurve(gpu.TSL), THREE.CustomToneMapping);
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.02;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(1);
     await renderer.init();
-    return new DravoPathTracer(renderer, WebGPUPathTracer, OIDNDenoiser, oidnMod.initUNetFromURL);
+    const pt = new DravoPathTracer(renderer, WebGPUPathTracer, OIDNDenoiser, oidnMod.initUNetFromURL);
+    // the scene is prepared beside the page, not in its way: the view stays free to turn
+    if (GenerateMeshBVHWorker) pt.tracer.setBVHWorker(class extends GenerateMeshBVHWorker { getWorker() { return new Worker(BVH_WORKER_URL + 'generateMeshBVH.bundled.worker.js'); } });
+    return Object.assign(pt, { gpu, panes: new Map() });
   }
 
   emit(patch) {
@@ -388,8 +505,7 @@ class DravoPathTracer {
   }
 
   setSize(w, h) {
-    const rw = Math.max(1, Math.round(w * 0.75));
-    const rh = Math.max(1, Math.round(h * 0.75));
+    const k = Math.min(1, Math.sqrt(LIVE_PIXELS / Math.max(1, w * h))), rw = Math.max(1, Math.round(w * k)), rh = Math.max(1, Math.round(h * k));   // as sharp as the live view it replaces
     this.renderer.setSize(rw, rh, false);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
@@ -410,6 +526,7 @@ class DravoPathTracer {
       this.targetSamples = samples;
       t.dynamicLowRes = false;
       t.renderDelay = 0;
+      t.renderToCanvas = true;
       this.sceneReady = false;   // syncCamera: no reset of the live kind
       this.syncCamera(cam, w, h);
       this.sceneReady = true;
@@ -455,11 +572,26 @@ class DravoPathTracer {
   }
 
   syncSunAndSky(preset, sunLight) {
-    if (this.skyEnv) this.skyEnv.dispose();
-    this.skyEnv = makeSkyEnvironment(preset);
-    this.scene.environment = this.skyEnv;
-    this.scene.background = this.skyEnv;
-    this.scene.environmentIntensity = preset.envIntensity * 1.6;   // the live picture has the hemisphere light too; here the sky is all of it
+    this.skyEnv?.dispose();
+    this.skyEnv = null;
+    const ph = preset.photo;
+    if (ph) {   // a photographed place (addons/render/photo.js): its sky with the sun in it is the light, the photograph is what is seen
+      this.scene.environment = ph.env;
+      this.scene.background = ph.back;
+      this.scene.environmentIntensity = preset.envIntensity;
+      this.scene.backgroundIntensity = ph.cap;
+      this.sun.removeFromParent();
+    } else {
+      this.skyEnv = makeSkyEnvironment(preset);
+      this.scene.environment = this.skyEnv;
+      this.scene.background = this.skyEnv;
+      this.scene.environmentIntensity = preset.envIntensity * 1.6;   // the live picture has the hemisphere light too; here the sky is all of it
+      this.scene.backgroundIntensity = 1;
+      if (!this.sun.parent) this.scene.add(this.sun);
+    }
+    this.scene.environmentRotation.set(0, ph?.turn || 0, 0);
+    this.scene.backgroundRotation.set(0, ph?.turn || 0, 0);
+    this.renderer.toneMapping = ph ? THREE.CustomToneMapping : THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = preset.exposure;
     if (sunLight) {
       const p = sunLight.position.clone().sub(sunLight.target.position);   // its direction: a model away from the origin is lit as in the live view
@@ -474,6 +606,23 @@ class DravoPathTracer {
     }
   }
 
+  /** Glass for the tracer: a face mirrors more the flatter it is looked along (Schlick), the rest goes through, the sun too. */
+  glass(src) {
+    const { front, dim, tint } = src.userData.dravoGlass, key = [front, dim, tint.getHex(), src.roughness].join();
+    let m = this.panes.get(key);
+    if (!m) {
+      const { TSL, MeshStandardNodeMaterial } = this.gpu, { float, vec3, mix, abs, normalView, positionViewDirection } = TSL;
+      m = new MeshStandardNodeMaterial({ roughness: src.roughness, metalness: 1, transparent: true, opacity: Math.min(0.9, front + dim), side: THREE.DoubleSide });
+      const mirror = float(front).add(float(1 - front).mul(float(1).sub(abs(normalView.dot(positionViewDirection))).clamp(0, 1).pow(5)));
+      const all = float(1).sub(float(1).sub(mirror).mul(1 - dim)), part = mirror.div(all);
+      m.opacityNode = all;
+      m.metalnessNode = part;
+      m.colorNode = mix(vec3(tint.r, tint.g, tint.b), vec3(0.96, 0.98, 0.98), part);
+      this.panes.set(key, m);
+    }
+    return m;
+  }
+
   async rebuildFromView(view, groundMesh, preset, world = null) {
     if (this.disposed) return;
     // Clear old mirrored meshes
@@ -484,11 +633,12 @@ class DravoPathTracer {
     view.root.updateMatrixWorld(true);
     const cloneRoot = new THREE.Group();
     const mirror = (obj) => {
-      if (!obj.isMesh || !obj.visible || !obj.geometry) return;
+      if (!obj.isMesh || (!obj.visible && !obj.userData.traceOnly) || !obj.geometry || obj.userData.liveOnly) return;   // the live view may draw other, coarser things than the tracer (photo.js)
       const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
       if (!srcMat) return;
       let mat;
-      if (srcMat.isMeshStandardMaterial || srcMat.isMeshPhysicalMaterial) {
+      if (srcMat.userData.dravoGlass) mat = this.glass(srcMat);
+      else if (srcMat.isMeshStandardMaterial || srcMat.isMeshPhysicalMaterial) {
         mat = tracerSafe(srcMat);
       } else {
         mat = new THREE.MeshStandardMaterial({
@@ -502,7 +652,13 @@ class DravoPathTracer {
           vertexColors: !!srcMat.vertexColors,
         });
       }
-      const m = new THREE.Mesh(obj.geometry, mat);
+      let m;
+      if (obj.isInstancedMesh) {   // one thing many times (grass)
+        m = new THREE.InstancedMesh(obj.geometry, mat, obj.userData.full || obj.count);
+        m.instanceMatrix = obj.userData.own ? new THREE.InstancedBufferAttribute(obj.userData.own, 16) : obj.instanceMatrix;   // those that come and go: built as they stand, then placed (placeMoved)
+        if (obj.userData.own) m.userData.src = obj;
+        m.instanceColor = obj.instanceColor;
+      } else m = new THREE.Mesh(obj.geometry, mat);
       m.applyMatrix4(obj.matrixWorld);
       cloneRoot.add(m);
     };
@@ -543,14 +699,50 @@ class DravoPathTracer {
       await this.tracer.setScene(this.scene, this.camera);
     }
     if (this.disposed) return;
+    this.movers = null;
+    this.placeMoved();
     this.sceneReady = true;
     this.presenting = true;
     this.reset();
     this.startLoop();
   }
 
+  /**
+   * Things of the world that came or went (photo.js look: instances with userData.own, their matrices at full size, and userData.size,
+   * how much of each is there): only their records are written. They stay in the boxes they were built with, so nothing is built again.
+   */
+  placeMoved() {
+    const data = this.tracer._bvhData, records = data?.storage.objects.proxyNode?.value;
+    if (!records) return;
+    if (!this.movers) {
+      this.movers = new Map();
+      data._getTransformMap(data.bvh).forEach((info) => {
+        const src = info.object.userData.src;
+        if (!src) return;
+        if (!this.movers.has(src)) this.movers.set(src, { at: [], size: new Float32Array(src.userData.size.length).fill(1) });
+        (this.movers.get(src).at[info.instanceId] ||= []).push(info);
+      });
+    }
+    const toRoot = new THREE.Matrix4().copy(data.bvh.matrixWorld).invert();
+    let some = false;
+    for (const [src, { at, size }] of this.movers) for (let i = 0; i < size.length; i++) {
+      if (size[i] === src.userData.size[i]) continue;
+      size[i] = src.userData.size[i];
+      for (const info of at[i] || []) {
+        const own = info.object.instanceMatrix;
+        info.object.instanceMatrix = src.instanceMatrix;
+        data.writeObjectRecord(info, toRoot, info.objectIndex, records.array.buffer);
+        info.object.instanceMatrix = own;
+        some = true;
+      }
+    }
+    if (some) records.needsUpdate = true;
+  }
+
   reset() {
+    this.hide();
     this.shown = false;
+    this.ready = false;
     this.resetAt = performance.now();
     this.tracer.maxSamples = Math.min(this.firstCheckpoint, this.targetSamples);
     this.tracer.reset();
@@ -565,10 +757,14 @@ class DravoPathTracer {
       }
       // The denoiser finishes between frames: the tracer is then complete, but only its next renderSample draws the
       // denoised picture and fires "complete" (which moves the render on to the full sample count). One more frame, then rest.
-      if (this.sceneReady && (!this.tracer.complete || !this.shown)) {
+      if (this.sceneReady && !this.atWork && (!this.tracer.complete || !this.shown)) {
         try {
+          this.tracer.renderToCanvas = !this.ready || this.tracer.complete;   // the first cleaned picture stays until the finer one is cleaned too: no noise between them
           this.tracer.renderSample();
           this.shown = this.tracer.complete;
+          // one sample at a time: a queue of them on the graphics card would hold up the live view when the camera is turned
+          const queue = this.renderer.backend?.device?.queue;
+          if (queue) { this.atWork = true; const done = () => { this.atWork = false; }; queue.onSubmittedWorkDone().then(done, done); }
         } catch (err) {
           console.warn('Dravo PT renderSample:', err);
         }
@@ -578,9 +774,16 @@ class DravoPathTracer {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  /** The live view again, at once. */
+  hide() { for (const c of [this.canvas, this.veil]) if (c) { c.style.transition = 'none'; c.style.opacity = '0'; } }
+  /** The traced picture comes over the live one softly. */
+  show() { if (this.canvas.style.opacity === '1') return; for (const c of [this.canvas, this.veil]) if (c) { c.style.transition = 'opacity 0.5s ease'; c.style.opacity = '1'; } }
+  /** No more samples for now (the graphics card is free for the live view); what is shown stays. */
+  pause() { this.active = false; }
+
   stop() {
     this.active = false;
-    this.canvas.style.opacity = '0';
+    this.hide();
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -594,6 +797,7 @@ class DravoPathTracer {
     try { this.skyEnv?.dispose(); } catch {}
     try { this.renderer.dispose(); } catch {}
     this.canvas.remove();
+    this.veil?.remove();
   }
 }
 
@@ -640,13 +844,19 @@ function activateRealistic(api) {
   skyDome.frustumCulled = false;
   view.scene.add(skyDome);
 
+  // A photographed place: the photograph all round, seen from inside (Z up; the photograph is Y up: a direction (x, y, z) here is (x, z, −y) in it)
+  const photoDome = new THREE.Mesh(photoSphere(SKY_R), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  photoDome.renderOrder = -101;
+  photoDome.visible = false;
+  photoDome.frustumCulled = false;
+  view.scene.add(photoDome);
+  const upright = new THREE.Matrix4().makeRotationX(Math.PI / 2);   // the photograph's light, stood up for the live view
+
+  // The model's faces are drawn a little further off, for their edges (polygonOffset 1, 1). The ground goes further still, or it
+  // covers a floor that lies on it: only 2 mm part them.
+  const asGround = (mat) => Object.assign(mat, { side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
   const groundGeo = new THREE.CircleGeometry(320, 64);
-  const groundMat = new THREE.MeshStandardMaterial({
-    color: 0xd4d0c8,
-    roughness: 0.88,
-    metalness: 0.02,
-    side: THREE.FrontSide,
-  });
+  const groundMat = asGround(new THREE.MeshStandardMaterial({ color: 0xd4d0c8, roughness: 0.88, metalness: 0.02 }));
   const realGround = new THREE.Mesh(groundGeo, groundMat);
   realGround.position.set(0, 0, -0.002);
   realGround.receiveShadow = true;
@@ -677,17 +887,10 @@ function activateRealistic(api) {
     state.noGround = false;
     const preset = GROUND_PRESETS.find((g) => g.id === id) || GROUND_PRESETS[0];
     if (id === 'studio_matte') {
-      realGround.material = new THREE.MeshStandardMaterial({
-        color: preset.color,
-        roughness: preset.roughness,
-        metalness: 0.0,
-        side: THREE.FrontSide,
-      });
+      realGround.material = asGround(new THREE.MeshStandardMaterial({ color: preset.color, roughness: preset.roughness, metalness: 0 }));
     } else {
       const repeat = Math.round(640 / (preset.size || 2.8));
-      const mat = getPbrMaterial(id, preset.size, repeat);
-      mat.side = THREE.FrontSide;
-      realGround.material = mat;
+      realGround.material = asGround(getPbrMaterial(id, preset.size, repeat));
     }
     realGround.receiveShadow = true;
     view.invalidate();
@@ -702,15 +905,26 @@ function activateRealistic(api) {
   }
   /** The light now (the preset's or the one given) on the sky, the sun and the traced scene. */
   function applyLight() {
-    const p = light();
-    if (skyMat.map) skyMat.map.dispose();
-    skyMat.map = makeSkyDomeTexture(p);
-    skyMat.needsUpdate = true;
+    const p = light(), ph = p.photo;
+    if (ph) {
+      const m = photoDome.material;
+      if (m.map !== ph.back) { m.map = ph.back; m.needsUpdate = true; }
+      m.color.setRGB(ph.cap, ph.cap, ph.cap);
+      photoDome.rotation.z = ph.turn;
+    } else {
+      photoDome.material.map = null;
+      if (skyMat.map) skyMat.map.dispose();
+      skyMat.map = makeSkyDomeTexture(p);
+      skyMat.needsUpdate = true;
+    }
 
     if (state.enabled) {
-      view.scene.environment = ensureEnv();
+      view.scene.environment = ph ? ph.soft : ensureEnv();
+      if (ph) view.scene.environmentRotation.setFromRotationMatrix(new THREE.Matrix4().makeRotationZ(ph.turn).multiply(upright));
+      else view.scene.environmentRotation.set(0, 0, 0);
       view.scene.environmentIntensity = p.envIntensity;
-      view.renderer.toneMapping = THREE.NeutralToneMapping;
+      view.scene.fog = p.fog ? new THREE.FogExp2(new THREE.Color(...p.fog.colour), p.fog.density) : null;   // mist
+      view.renderer.toneMapping = ph ? THREE.CustomToneMapping : THREE.NeutralToneMapping;
       view.renderer.toneMappingExposure = p.exposure;
       view.renderer.outputColorSpace = THREE.SRGBColorSpace;
       view.sunLight.color.setHex(p.sunColor);
@@ -745,8 +959,9 @@ function activateRealistic(api) {
 
   /** The sun turned round the model by the light's own angle (the hour gives its height; updateLights puts it back each build). */
   function turnSun(p) {
-    if (!p.turn && !p.night) return;
+    if (!p.turn && !p.night && !p.photo) return;
     const s = view.sunLight, c = s.target.position, d = s.position.clone().sub(c), R = d.length(), sp = sunPosition(view.style.sun);
+    if (p.photo) { s.position.copy(c).addScaledVector(new THREE.Vector3(...p.photo.sunDir).normalize(), R); return; }   // where it stood when the photograph was taken
     // under the horizon there is a moon, high on the other side
     const dir = new THREE.Vector3(...(sp.up ? sp.dir : [-0.45, -0.55, 0.7])).normalize().applyAxisAngle(new THREE.Vector3(0, 0, 1), -((p.turn || 0) * Math.PI) / 180);
     s.position.copy(c).addScaledVector(dir, R);
@@ -754,11 +969,14 @@ function activateRealistic(api) {
 
   /** A library glass as glass: see-through with the sky on it, in the live picture and in the path tracer (light passes in its shadows too). */
   function glassMaterial(m, lib) {
+    // front: what one face mirrors looked at straight; dim: what one face keeps of the light passing (a tinted, a frosted glass); a pane has two faces
+    const front = 0.075 + lib.metal * 0.3, dim = Math.max(0, 0.85 - lib.glass), tint = m.color.clone().multiplyScalar(lib.rough < 0.2 ? 0.25 : 1), at = Math.min(0.9, front * 1.6 + dim);
     const g = new THREE.MeshPhysicalMaterial({
-      color: m.color.clone(), roughness: lib.rough, metalness: lib.metal, transparent: true, opacity: Math.max(0.08, 1 - lib.glass), depthWrite: false, ior: 1.5,
+      color: tint.clone().lerp(new THREE.Color(0.92, 0.95, 0.96), (front * 1.6) / at), roughness: lib.rough, metalness: (front * 1.6) / at, transparent: true, opacity: at, depthWrite: false, ior: 1.5,
       side: m.side, clippingPlanes: m.clippingPlanes || [], polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits,
     });
-    g.userData.dravoUpgraded = g.userData.dravoGlass = true;
+    g.userData.dravoUpgraded = true;
+    g.userData.dravoGlass = { front, dim, tint };
     return g;
   }
 
@@ -786,8 +1004,8 @@ function activateRealistic(api) {
         const std = new THREE.MeshStandardMaterial({
           color: m.color ? m.color.clone() : new THREE.Color(0xf0ede6),
           map: m.map || null,
-          roughness: 0.72,
-          metalness: 0.04,
+          roughness: lib ? lib.rough : 0.72,
+          metalness: lib ? lib.metal : 0.04,
           side: m.side,
           transparent: m.transparent,
           opacity: m.opacity,
@@ -797,6 +1015,10 @@ function activateRealistic(api) {
           polygonOffsetFactor: m.polygonOffsetFactor,
           polygonOffsetUnits: m.polygonOffsetUnits,
         });
+        if (lib?.tex) {   // a pattern: its own joints and relief, and what of it is smooth
+          const tx = liveTextures(lib.id);
+          if (tx?.bump) Object.assign(std, { roughness: 1, roughnessMap: tx.bump, bumpMap: tx.bump, bumpScale: lib.bump * 1.5 });
+        }
         std.userData.dravoUpgraded = true;
         obj.material = std;
       }
@@ -808,6 +1030,7 @@ function activateRealistic(api) {
     // Keep sky dome centered on camera & natural lighting intact after View3D.updateLights()
     if (mc.cam?.eye) {
       skyDome.position.set(mc.cam.eye[0], mc.cam.eye[1], 0);
+      photoDome.position.set(...mc.cam.eye);
     }
     view.sunLight.color.setHex(p.sunColor);
     view.sunLight.intensity = p.sunIntensity;
@@ -823,14 +1046,57 @@ function activateRealistic(api) {
   api.onStop(view.addDrawHook({ before: beforeFrame, built: upgradeSceneMaterials, after: afterFrame }));
   function beforeFrame() {
     if (state.enabled) {
-      skyDome.visible = true;
+      const photo = !!light().photo;
+      skyDome.visible = !photo;
+      photoDome.visible = photo;
+      if (photo) photoDome.position.set(...mc.cam.eye);
       realGround.visible = !state.noGround;
       if (view.ground) view.ground.visible = false;   // the materials: once the scene is built (upgradeSceneMaterials), or its first frame and the path tracer get the plain ones
     } else {
-      skyDome.visible = false;
+      skyDome.visible = photoDome.visible = false;
       realGround.visible = false;
     }
   }
+  /**
+   * The live view and the traced picture take turns: while anything moves (the camera, the model, the place) only the live view
+   * works and is seen; once all has rested for a moment the traced picture is made behind it and comes over it when it is clean.
+   */
+  let held = false;   // a mouse button or a finger is down on the view: no tracing under the hand
+  const ptHold = () => { state.pt?.stop(); };
+  function ptRest(rebuild = false) {
+    if (rebuild) state.ptNeeds = true;
+    clearTimeout(state.ptTimer);
+    state.ptTimer = setTimeout(ptGo, PT_REST);
+  }
+  function ptGo() {
+    if (!state.enabled || !state.rayTracing || state.shooting) return;
+    if (held || state.ptBusy) return ptRest();
+    if (state.ptNeeds || !state.pt?.sceneReady) { startOrRebuildPT(); return; }
+    if (state.ptMoved) { state.ptMoved = false; state.pt.placeMoved(); }
+    state.pt.syncCamera(mc.cam, view.w, view.h);
+    state.pt.active = true;
+    state.pt.startLoop();
+  }
+  /** The traced picture, when it is clean and of what is seen now. */
+  function ptShow() {
+    if (!(state.enabled && state.rayTracing && !state.shooting && state.pt?.ready && state.pt.active && !held)) return;
+    const { pt } = state, k = JSON.stringify([mc.cam.eye, mc.cam.target, mc.cam.fov, view.w, view.h, light().fog?.density, light().exposure, light().photo?.turn, state.worldAt]);
+    if (pt.canvas.style.opacity !== '1' || pt.mistFor !== k) {   // its mist, once for a camera
+      if (!pt.veil) { pt.veil = Object.assign(document.createElement('canvas'), { className: 'sg-pt-canvas' }); pt.canvas.after(pt.veil); }
+      const { width, height } = pt.canvas;
+      if (pt.mistFor !== k) { Object.assign(pt.veil, { width, height }); mistOver(view, light(), state.world, mc.cam.toJSON(), pt.veil); pt.mistFor = k; }
+    }
+    pt.show();
+  }
+  const stage = view.gl.parentElement;
+  api.listen(stage, 'pointerdown', () => { held = true; state.pt?.pause(); }, { capture: true });
+  for (const up of ['pointerup', 'pointercancel', 'blur']) api.listen(window, up, () => {
+    if (!held) return;
+    held = false;
+    if (!state.enabled || !state.rayTracing || !state.pt || state.shooting) return;
+    if (state.pt.canvas.style.opacity === '1' && state.pt.sceneReady) { state.pt.active = true; state.pt.startLoop(); }   // only a click: it goes on
+    else ptRest();
+  }, { capture: true });
   function afterFrame() {
     // Sync camera & edits to WebGPU Path Tracer if active
     if (state.enabled && state.rayTracing && state.pt && !state.shooting) {
@@ -842,32 +1108,19 @@ function activateRealistic(api) {
         pausePtAndRebuild();
       } else if (camSig !== lastCamSig) {
         lastCamSig = camSig;
-        // Hide PT canvas immediately while orbiting for 60 FPS smoothness, then resume
-        state.pt.canvas.style.opacity = '0';
-        clearTimeout(state.ptTimer);
-        state.ptTimer = setTimeout(() => {
-          if (!state.enabled || !state.rayTracing || !state.pt || state.shooting) return;
-          state.pt.syncCamera(mc.cam, view.w, view.h);
-          state.pt.active = true;
-          state.pt.startLoop();
-          if (state.pt.presenting) state.pt.canvas.style.opacity = '1';
-        }, 160);
+        ptHold();
+        ptRest();
       }
     }
   }
 
   function pausePtAndRebuild() {
-    if (!state.pt) return;
-    state.pt.canvas.style.opacity = '0';
-    schedulePtRebuild();
+    if (state.pt) schedulePtRebuild();
   }
 
   function schedulePtRebuild() {
-    clearTimeout(state.ptTimer);
-    state.ptTimer = setTimeout(async () => {
-      if (!state.enabled || !state.rayTracing || state.shooting) return;
-      await startOrRebuildPT();
-    }, 220);
+    ptHold();
+    ptRest(true);
   }
 
   async function startOrRebuildPT() {
@@ -882,7 +1135,7 @@ function activateRealistic(api) {
       return;
     }
     state.ptBusy = true;
-    state.ptAgain = false;
+    state.ptAgain = state.ptNeeds = state.ptMoved = false;
     // the first start (libraries, BVH, shaders) is a real wait: the Dravo loader over the view until the first frame
     let wait = state.pt ? null : api.busy('Realistik render hazırlanır…', { scope: view.gl.parentElement });
     try {
@@ -902,9 +1155,7 @@ function activateRealistic(api) {
           } else if (st.stage === 'rendering') {
             setPtStatusText(`WebGPU Tracing · ${st.samples}/${st.target}${st.denoised ? ' · OIDN' : ''}`);
           }
-          if (state.enabled && state.rayTracing && pt.presenting) {
-            pt.canvas.style.opacity = '1';
-          }
+          ptShow();
         };
         state.pt = pt;
       }
@@ -916,9 +1167,7 @@ function activateRealistic(api) {
       lastModelVer = mc.model.version;
       lastCamSig = JSON.stringify(mc.cam.toJSON());
       await state.pt.rebuildFromView(view, realGround, light(), state.world);
-      if (state.enabled && state.rayTracing && state.pt.presenting) {
-        state.pt.canvas.style.opacity = '1';
-      }
+      if (JSON.stringify(mc.cam.toJSON()) !== lastCamSig || held) { ptHold(); ptRest(); }   // it was turned meanwhile
     } catch (err) {
       console.warn('Dravo WebGPU PT error:', err);
       state.rayTracing = false;
@@ -976,6 +1225,7 @@ function activateRealistic(api) {
   function setLight(p) { state.light = p || null; applyLight(); }
   /** What stands round the model: a THREE.Group in world metres (its materials kept as they are); ground: a PBR id, or null when it has its own. */
   function setWorld(group, { ground, floor = 0 } = {}) {
+    state.worldAt = (state.worldAt || 0) + 1;
     if (state.world) view.scene.remove(state.world);
     state.world = group || null;
     realGround.position.z = floor - 0.002;
@@ -986,6 +1236,13 @@ function activateRealistic(api) {
     } else state.noGround = false;
     view.invalidate();
     if (state.rayTracing) schedulePtRebuild();
+  }
+  /** Things of the world changed their places only (the same meshes): for the tracer far less than setWorld. */
+  function moveWorld() {
+    state.worldAt = (state.worldAt || 0) + 1;
+    state.ptMoved = true;
+    view.invalidate();
+    if (state.rayTracing) { ptHold(); ptRest(); }
   }
   /** A PBR material of the library for a world's own meshes (its picture in metres: uvs are laid when they are missing). */
   const pbr = (id, tile) => getPbrMaterial(id, tile);
@@ -1010,7 +1267,7 @@ function activateRealistic(api) {
       await startOrRebuildPT();   // the model and the world as they are now
       if (!state.pt?.sceneReady || !state.rayTracing) throw new Error('Səhnə render üçün qurula bilmədi.');
       state.pt.stop();
-      return await fn((o) => { if (abort.signal.aborted) throw new DOMException('stopped', 'AbortError'); return state.pt.shoot({ ...o, signal: abort.signal }); });
+      return await fn((o) => { if (abort.signal.aborted) throw new DOMException('stopped', 'AbortError'); return state.pt.shoot({ ...o, signal: abort.signal }).then((c) => { const m = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }); if (mistOver(view, light(), state.world, o.cam, m)) c.getContext('2d').drawImage(m, 0, 0); return c; }); });
     } finally {
       state.shooting = false;
       shootAbort = null;
@@ -1019,7 +1276,6 @@ function activateRealistic(api) {
         state.pt.syncCamera(mc.cam, view.w, view.h);
         state.pt.active = true;
         state.pt.startLoop();
-        state.pt.canvas.style.opacity = '1';
         lastCamSig = JSON.stringify(mc.cam.toJSON());
         view.invalidate();
       }
@@ -1037,6 +1293,7 @@ function activateRealistic(api) {
     view.noFade = false;
     state.rayTracing = false;
     state.light = null;
+    view.scene.fog = null;
     setWorld(null);
     view.reach = 0;
     state.pt?.stop();
@@ -1047,10 +1304,12 @@ function activateRealistic(api) {
       delete obj.userData.dravoCustomMat;
     });
     document.documentElement.classList.remove('sg-realistic-on');
-    skyDome.visible = false;
+    skyDome.visible = photoDome.visible = false;
+    photoDome.material.map = null;
     realGround.visible = false;
     if (view.ground) view.ground.visible = !!view.style?.shadows;
     view.scene.environment = null;
+    view.scene.environmentRotation.set(0, 0, 0);
     // the model's own sun and shadows as they were: the hour of a sky is not the model's
     if (was && savedSun && !savedSun.shadows && mc.ui?.shadows?.checked) { mc.ui.shadows.checked = false; mc.ui.shadows.dispatchEvent(new Event('change')); }
     if (was && savedSun && view.style?.sun && savedSun.hour != null) view.style.sun.hour = savedSun.hour;
@@ -1071,9 +1330,7 @@ function activateRealistic(api) {
     if (!state.enabled) enableRealistic({ rayTracing: false });
     if (state.applyTarget === 'ground') {
       const repeat = Math.round(640 / (item.size || 2.5));
-      const mat = getPbrMaterial(item.id, item.size || 2.5, repeat);
-      mat.side = THREE.FrontSide;
-      realGround.material = mat;
+      realGround.material = asGround(getPbrMaterial(item.id, item.size || 2.5, repeat));
       view.invalidate();
       if (state.rayTracing) schedulePtRebuild();
       mc.print?.(`Yer materialı: ${item.name}`);
@@ -1128,7 +1385,7 @@ function activateRealistic(api) {
         ${GROUND_PRESETS.map((g) => `<option value="${g.id}">Yer: ${g.label}</option>`).join('')}
       </select>
       <button type="button" class="sg-rt-btn" data-rt-pt-btn title="Realtime WebGPU Path Tracing (OIDN)">
-        <i class="ti ti-ray"></i><span>WebGPU Tracing</span>
+        <i class="ti ti-aperture"></i><span>WebGPU Tracing</span>
       </button>
       <button type="button" class="sg-rt-btn" data-rt-pbr-btn title="180+ Realistik PBR Material (Polyhaven)">
         <i class="ti ti-palette"></i><span>PBR Materiallar</span>
@@ -1334,7 +1591,7 @@ Realistik is the live photoreal view of the model (WebGPU path tracing, sky, gro
     disable: disableRealistic,
     setSky: applySkyPreset,
     setGround: applyGroundPreset,
-    setLight, setWorld, pbr, shoot,
+    setLight, setWorld, moveWorld, pbr, shoot,
     /** Stops the picture being made (shoot rejects with an AbortError). */
     stopShoot: () => shootAbort?.abort(),
     isShooting: () => state.shooting,
@@ -1342,14 +1599,14 @@ Realistik is the live photoreal view of the model (WebGPU path tracing, sky, gro
     isEnabled: () => state.enabled,
     isTracing: () => state.rayTracing,
     /** Where the realistic bar is on screen (null while it is hidden): what sits under it moves down. */
-    hudBox: () => (hud.hidden || !hud.getClientRects().length ? null : hud.getBoundingClientRect()),   // fixed: no offsetParent
+    hudBox: () => { const bar = hud.querySelector('.sg-rt-bar'); return hud.hidden || !bar.getClientRects().length ? null : bar.getBoundingClientRect(); },   // fixed: no offsetParent
     state,
   });
   return () => {
     if (state.enabled) disableRealistic();
     clearTimeout(state.ptTimer);
     try { state.pt?.dispose?.(); } catch {}
-    view.scene.remove(skyDome, realGround);
+    view.scene.remove(skyDome, photoDome, realGround);
     view.invalidate();
   };
 }

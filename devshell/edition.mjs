@@ -24,6 +24,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { fetchVendor } from './fetch-vendor.mjs';
+import { withLoader } from './serve.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);
@@ -280,7 +281,7 @@ try {
 } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 {
   const f = path.join(ed, 'index.html');
-  const html = renameMjs(strtr(fs.readFileSync(f, 'latin1')));
+  const html = renameMjs(strtr(await withLoader(fs.readFileSync(f, 'latin1'))));
   fs.writeFileSync(f, html, 'latin1');
   // an import map's KEYS stay absolute on purpose (the apps' adapters import '/assets/js/app-workspace-input.js'); only keys are skipped
   const abs = html.replace(/"\/assets\/[^"]*"\s*:/g, '"":').match(/(?:src|href|action)=["']\/(?!\/)[^"']*|["']\/assets\/[^"']*/g);

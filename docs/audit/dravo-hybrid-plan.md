@@ -438,6 +438,35 @@ Hər studiyanın əsas funksiyası ortaq three.js 3D səhnəsində (və ortaq CA
   - `furniture`: Dravo Factory var.
 - **Çətin yer (2026-12-23-də həll olundu):** `dgen_bridge.py` (2683 sətir) memarlığı, karkası (beton və polad), damları, çertyojları və seysmik yoxlamanı bir sinifdə saxlayırdı. İndi bunlar `dgen_parts/` hissələrindədir.
 
+### Render, Material və AI: böyük yeniləmə (2026-12-24)
+**Vəziyyət:** hazırdır. Test dəsti keçir, hamısı brauzerdə görülüb. İş qovluğu `D:\Dravo-Standalone`-dur; git, testlər və sənədlər `D:\sketchgen`-dədir.
+
+**Naxışlı materiallar (SketchUp kimi)**
+- 172 material: kərpic, plitə, taxta, daş, kirəmit, metal, parça, zəmin. Adları dörd dildədir. Kod: `app/render/patterns.js`, `pattern-materials.js`; tekstura ayrıca worker-də çəkilir (`tex-async.js`, `tex-worker.js`).
+- Hər boyanın öz bucağı, ölçüsü, rəngləri və başlanğıc nöqtəsi var (`render/materials.js`, `variantId`). Eyni material iki divarda fərqli ola bilər.
+- Material paneli: `app/dravo-materials.js`, məntiqi `app/dravo/materials.js`. Kəsikdə hər materialın öz ştrixi var. GLB naxışı şəkil kimi aparır. OBJ, FBX və USD hələ yalnız düz rəng yazır.
+
+**Dravo Render: çəkilmiş yox, real yerlər**
+- 28 yer 360° fotodur (Poly Haven, CC0; dördü Bakıdır). Siyahı: `addons/render/engine.js`, `WORLDS`. Studiya yeganə fotosuz yerdir. Fayllar `modules/places`-dədir (git-də deyil), onları `devshell/places/bake.py` hazırlayır.
+- Foto ilə model arasındakı məsafə doludur: torpağın yaxın detalı, ot, çiçək, daş, kol və iki sıra ağac (`flora.js`). Modelin altı onun öz izinə görə boşalır, boş səhnə isə tam örtülüdür.
+- Hava: açıq, qış, qar, yağış, duman və gecə. Hava seçiləndə ona uyğun yer özü gəlir (`placeAt`). Damda qar, düz yerdə su, gecə otaqlarda işıq olur (`cover.js`, `weather.js`, `fall.js`).
+- "HDRI yüklə": istifadəçinin öz `.hdr`, `.exr` və ya 360° şəkli ölçülür, düzləşdirilir və oturdulur (`own.js`, `measure.js`, `own-worker.js`).
+- Kamera 50 m-dən, 1,65 m hündürlükdən baxır. Heç bir kamera, dron da, bu dairədən çıxmır (`circleOf`, `keepIn`). Path trace fırlatmanı saxlamır: hərəkət edəndə canlı görünüş gəlir.
+- **Bakı:** bulvar, İçərişəhər, buxta və gecə. Relyef real hündürlük xəritəsindən, 5331 bina və sahil OpenStreetMap-dandır (ODbL: ad paneldə göstərilir). Məşhur binalar ayrıca qurulub (`devshell/places/baku/landmarks.js`).
+- Render Studio-nun öz səhnələri silinmədi: qüsurları düzəldi (qara zəmin, şəhər qaydalarının başqa səhnələrə keçməsi, səhnə dəyişəndə modelin yerində qalmaması).
+
+**Dravo AI: Claude-un yeni bacarıqları**
+- `build_shape`: hissəni resept üzrə bağlı bərk cisim kimi qurur (`ai/shape.js`). Ölçülər adlı ola bilər; resept saxlanılır və sonra dəyişdirilir (`shape_recipe`).
+- `check_model`: hissəni real əşya kimi yoxlayır: kütlə, ağırlıq mərkəzi, dayanıb-dayanmaması, ən nazik divar, deşik (`ai/check.js`). `settle_objects` cisimləri ağırlıq qüvvəsi ilə yerə oturdur.
+- İxrac: STL, 3MF və dəqiq üzlü STEP. STEP-də yiv sadə silindr kimi yazılır və bu deyilir.
+- Çertyojdan 3D-yə: `place_reference` şəkli real ölçüdə qoyur, `make_material` şəkildən material düzəldir, `make_lods` yüngül nüsxələr yaradır.
+- Uzun iş: `work_plan` addımları söhbətdə göstərir. Söhbət yalnız uzanır, səhnənin isə yalnız dəyişən hissəsi göndərilir (`ai/history.js`). Bu, keşi və xərci qoruyur.
+- `DRAVO_AI_EFFORT` Claude-un nə qədər dərindən işləyəcəyini seçir (susmaya görə `high`). Real Claude ilə pullu sınaq edilməyib: alətlər saxta cavablarla yoxlanılıb.
+
+**Kiçik ekran:** telefonda başlığın düymələri bir-birinin üstünə düşmür, panel açılanda səhnə alətləri çəkilir, dillər başlanğıc səhifəsində öz sətrindədir.
+
+**Testlər:** yeni `test-dravo-make.mjs`, `test-dravo-render.mjs`, `test-dravo-materials.mjs`; genişləndi: `test-dravo-kernel.mjs`, `test-dravo-server.mjs`.
+
 ### H10–H16: istifadəçinin yeni istiqamətləri (2026-12-23)
 **Vəziyyət:** H10 hazırdır (2026-12-23, aşağıda). Qalanları plandır. Sıra asılılığa görədir: hər mərhələ ondan əvvəlkinə söykənir.
 

@@ -33,7 +33,7 @@ const ACTS = new Set(['undo', 'redo', 'extents', 'group', 'component', 'explode'
 const NAMES = { section: 'Kəsik', text3d: '3D mətn', undo: 'Geri al', redo: 'İrəli al' };
 const KEYS = { undo: 'Ctrl+Z', redo: 'Ctrl+Y' };
 const MODEL_VIEWS = new Set(['model', 'sketch']);
-const RIGHT = { info: ['Məlumat', 'info'], style: ['Stil', 'style'], scenes: ['Səhnə', 'scenes'], pro: ['Pro', 'pro'] };
+const RIGHT = { info: ['Məlumat', 'info'], materials: ['Material', 'materials'], style: ['Stil', 'style'], scenes: ['Səhnə', 'scenes'], pro: ['Pro', 'pro'] };
 
 /** A core menu (<details class="mc-menu">) as items of ours: its headings, buttons, ticks and shortcuts; what it does is its own button's. */
 export function mirror(details, { icon = null } = {}) {

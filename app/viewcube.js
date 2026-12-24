@@ -992,6 +992,7 @@ export function mountAxisIcon(host, opts = {}) {
   svgEl(doc, 'circle', { class: 'ax-o', r: 2.5, cx: 0, cy: 0 }, svg);
   host.appendChild(root);
   let last = '';
+  let ordered = '';
   function draw() {
     const v = opts.getView?.();
     if (!v) return;
@@ -1008,8 +1009,9 @@ export function mountAxisIcon(host, opts = {}) {
       p.tx.setAttribute('x', f2(x * 30 + (l > 0.05 ? (x / l) * 10 : 8)));
       p.tx.setAttribute('y', f2(y * 30 + (l > 0.05 ? (y / l) * 10 : -8)));
       p.tx.setAttribute('opacity', l < 0.15 ? '0.55' : '1');
-      svg.appendChild(p.g);
     });
+    const now = order.join();   // put in order only when the order changed: a frame of an orbit adds nothing to the page
+    if (now !== ordered) { ordered = now; order.forEach((i) => svg.appendChild(parts[i].g)); }
   }
   draw();
   return {

@@ -3,7 +3,7 @@
  * gltf-write.js — ModelCraft → glTF 2.0 binary (.glb), from the Khronos glTF 2.0 specification (0.7 XF.1, session
  * `interchange`). DOM-free. Supersedes io.js's exportGLB for ModelCraft (io.js keeps it: the m3d kernel copies use it).
  *
- *   exportGltf(model, { lights = true, cameras = true, gameSet, only }) → { bytes: Uint8Array, report }
+ *   exportGltf(model, { lights = true, cameras = true, gameSet, only, patterns = !only }) → { bytes: Uint8Array, report }
  *   gameSet (0.14 MW.149): true writes levels of detail and collision shapes also on hidden tags, false leaves them out.
  *   only: { def, name } writes only that definition, in its own coordinates (Dravo Sculpt: one object sent to be sculpted).
  *
@@ -11,7 +11,10 @@
  *   Y up — components stay shared. Push/pull faces are triangulated with their soft-edge normals; **mesh definitions**
  *   (MD.1) write their own triangles with their corner normals (the `normal` layer, else smooth split at sharp edges),
  *   `uv` → TEXCOORD_0 and `uv.1` → TEXCOORD_1 (v turned back to run down, as glTF reads it), `color` → COLOR_0.
- * - Paints: a colour → baseColorFactor (linear); a library material → its colour; an imported image paint → the image
+ *   patterns: library materials with a pattern as pictures (one repeat, 512 px, shared by every size and direction of it), with UVs
+ *   from the surface and the paint's own size, angle and start; false: as their colour (a mesh with baked maps always is).
+ * - Paints: a colour → baseColorFactor (linear); a library material → its pattern, or its colour, with its roughness and
+ *   metalness; an imported image paint → the image
  *   embedded as baseColorTexture (PNG / JPEG / WebP as stored), with UVs from the face's placement (push/pull) or the
  *   mesh's `uv` layer. Metal 0, roughness 0.9, double-sided (ModelCraft shows both sides). The full material model (RN.2,
  *   OpenPBR → the KHR_materials_* extensions) is written once it exists.
@@ -26,12 +29,30 @@ import { len, norm, cross, sub } from '../vec.js';
 import { cornerColor } from '../mesh/paint.js';   // 0.14 MW.140: a corner never written is white
 import { t } from '../i18n.js';
 import { setMembers, leaveOutMember } from '../game-set-names.js';   // 0.14 MW.149
+import { material as libMaterial, materialUV, patternUV, pictureOf } from '../render/materials.js';
+import { makeTexture } from '../render/textures.js';
+import { encodePngRgb } from './tga.js';
 
 const Z2Y = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
 const isIdent = (m) => m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-12);
 const srgbToLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const hexToLinear = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => srgbToLin(v / 255)); };
 const enc = new TextEncoder();
+
+/** One repeat of a library pattern as a PNG, its first row at the top. The last pictures are kept: a second export is quick. */
+const PNGS = new Map();
+function patternPng(tex) {
+  const key = JSON.stringify(tex);
+  let png = PNGS.get(key);
+  if (!png) {
+    const t = makeTexture(tex, 512), row = t.w * 4, up = new Uint8Array(t.h * row);
+    for (let y = 0; y < t.h; y++) up.set(t.albedo.subarray(y * row, (y + 1) * row), (t.h - 1 - y) * row);
+    png = encodePngRgb(t.w, t.h, up);
+  }
+  PNGS.delete(key); PNGS.set(key, png);
+  if (PNGS.size > 48) PNGS.delete(PNGS.keys().next().value);
+  return png;
+}
 
 function unb64(s) {
   if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64'));
@@ -41,7 +62,7 @@ function unb64(s) {
   return u;
 }
 
-export function exportGltf(model, { lights = true, cameras = true, gameSet, only } = {}) {
+export function exportGltf(model, { lights = true, cameras = true, gameSet, only, patterns = !only } = {}) {
   const report = { meshes: 0, triangles: 0, materials: 0, textures: 0, lights: 0, cameras: 0, skipped: {} };
   const skip = (k, n = 1) => { report.skipped[k] = (report.skipped[k] || 0) + n; };
   const gltf = {
@@ -91,6 +112,27 @@ export function exportGltf(model, { lights = true, cameras = true, gameSet, only
     texOf.set(id, ti);
     return ti;
   };
+  /** A library paint's pattern → { id, tex, size: [w, h] metres of one repeat } | null: it has none, or colours are asked for. */
+  const patOf = new Map();
+  const patternOf = (paint) => {
+    if (!patterns || !paint || !isMaterialPaint(paint)) return null;
+    if (!patOf.has(paint)) {
+      const m = libMaterial(pictureOf(paint).slice(4));
+      patOf.set(paint, m && m.tex && !m.node ? { id: paint.slice(4), tex: m.tex, size: m.tex.size || [1, 1] } : null);
+    }
+    return patOf.get(paint);
+  };
+  const patternTexture = (pat) => {
+    const id = 'pattern|' + JSON.stringify(pat.tex);
+    if (!texOf.has(id)) {
+      if (!gltf.samplers.length) gltf.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 });
+      gltf.images.push({ name: pictureOf('mat:' + pat.id).slice(4), mimeType: 'image/png', bufferView: pushView(patternPng(pat.tex)) });
+      gltf.textures.push({ sampler: 0, source: gltf.images.length - 1 });
+      texOf.set(id, gltf.textures.length - 1);
+      report.textures++;
+    }
+    return texOf.get(id);
+  };
   const matOf = new Map();
   const material = (paint, maps = null) => {
     const k = (paint || '') + (maps ? '|' + (maps.normal || '') + '|' + (maps.occlusion || '') + '|' + (maps.set || '') : '');
@@ -102,7 +144,10 @@ export function exportGltf(model, { lights = true, cameras = true, gameSet, only
       if (ti !== null) { pbr.baseColorTexture = { index: ti }; name = 'Texture ' + (model.images.get(imageId(paint))?.name || imageId(paint)); }   // i18n-ignore: written into the file
       else { pbr.baseColorFactor = [...hexToLinear(paintHex(paint)), 1]; name = 'Colour ' + paintHex(paint); }   // i18n-ignore: written into the file
     } else if (paint) {
-      pbr.baseColorFactor = [...hexToLinear(paintHex(paint)), 1];
+      const lib = isMaterialPaint(paint) ? libMaterial(paint.slice(4)) : null, pat = maps ? null : patternOf(paint);
+      if (pat) pbr.baseColorTexture = { index: patternTexture(pat) };
+      else pbr.baseColorFactor = [...hexToLinear(paintHex(paint)), 1];
+      if (lib) { pbr.roughnessFactor = lib.rough ?? 0.9; pbr.metallicFactor = lib.metal || 0; }
       name = isMaterialPaint(paint) ? 'Material ' + paint.slice(4) : 'Colour ' + paint;   // i18n-ignore: written into the file
     }
     const mat = { name, pbrMetallicRoughness: pbr, doubleSided: true };
@@ -148,6 +193,7 @@ export function exportGltf(model, { lights = true, cameras = true, gameSet, only
     b.idx.push(i);
   };
 
+  const patUV = (pat, m) => [m[0] / pat.size[0], m[1] / pat.size[1]];   // metres → repeats of the picture
   const meshOf = new Map();
   const meshFor = (def, dflt) => {
     const key = def.id + '|' + (dflt || '');
@@ -161,19 +207,21 @@ export function exportGltf(model, { lights = true, cameras = true, gameSet, only
       const UV = M.attrArray('uv');
       const UV1 = M.attrArray('uv.1');
       const COL = M.attrArray('color');
-      const P = M.P; const hV = M.hV;
+      const P = M.P; const hV = M.hV; const fn = [0, 0, 0];
       for (let k = 0; k < tri.length; k += 3) {
         const f = face[k / 3];
         const paint = M.facePaint(f) || dflt || null;
         const b = B(paint);
         const img = paint && isImagePaint(paint);
+        const pat = def.maps ? null : patternOf(paint);
+        if (pat && !UV) M.faceNormal(f, fn);
         for (let q = 0; q < 3; q++) {
           const h = tri[k + q];
           const v = hV[h];
           const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
           const uv1 = UV1 ? [UV1[h * 2], UV1[h * 2 + 1]] : null;
           // glTF numbers its sets from 0 without gaps: a mesh with only a second set writes it as TEXCOORD_0 too (0.14 MW.141)
-          const uv = UV ? [UV[h * 2], UV[h * 2 + 1]] : img ? imageUV(paint, p) : uv1;
+          const uv = pat ? patUV(pat, UV ? patternUV(pat.id, UV[h * 2] * pat.size[0], UV[h * 2 + 1] * pat.size[1]) : materialUV(pat.id, p, fn)) : UV ? [UV[h * 2], UV[h * 2 + 1]] : img ? imageUV(paint, p) : uv1;
           corner(b, p, [N[h * 3], N[h * 3 + 1], N[h * 3 + 2]], uv, uv1, COL ? cornerColor(COL, h) : null);
         }
       }
@@ -183,12 +231,12 @@ export function exportGltf(model, { lights = true, cameras = true, gameSet, only
         const n = faceNormal(def, f);
         if (!len(n)) continue;
         const paint = f.color || dflt || null;
-        const img = paint && isImagePaint(paint);
+        const img = paint && isImagePaint(paint), pat = patternOf(paint);
         const b = B(paint);
         for (const tr of faceTris(def, f)) {
           const ps = tr.map((v) => def.verts.get(v));
           if (!(len(cross(sub(ps[1], ps[0]), sub(ps[2], ps[0]))) > 1e-18)) continue;
-          tr.forEach((v, q) => corner(b, ps[q], smooth.get(fid + '|' + v) || n, img ? imageUV(paint, ps[q]) : null, null, null));
+          tr.forEach((v, q) => corner(b, ps[q], smooth.get(fid + '|' + v) || n, pat ? patUV(pat, materialUV(pat.id, ps[q], n)) : img ? imageUV(paint, ps[q]) : null, null, null));
         }
       }
     }

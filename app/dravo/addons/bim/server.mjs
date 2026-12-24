@@ -49,6 +49,8 @@ export function serverAddon(host, env = process.env) {
   const { guardRefusal, childEnv, readJsonBody, readRaw, log = console } = host;
   // The studio binds 127.0.0.1 and refuses requests a page of another site sends, so the browser reaches it through here.
   const BIM_URL = new URL(env.DRAVO_BIM_URL || DEFAULT_URL);
+  // Dravo itself may be on the engine's port (serve.mjs --port 8080): the engine then takes the next one, or Dravo would ask itself
+  if (!env.DRAVO_BIM_URL && host.port && Number(BIM_URL.port) === Number(host.port)) BIM_URL.port = String(Number(BIM_URL.port) + 1);
   const BIM_DIR = env.DRAVO_BIM_DIR ? path.resolve(env.DRAVO_BIM_DIR) : '';
   let child = null, starting = null;
 

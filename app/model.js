@@ -185,23 +185,43 @@ export function meshGeometry(mesh) {
   meshGeo.set(mesh, { v: mesh.v, def: d });
   return d;
 }
+/**
+ * How a mesh's pictures lie on its faces, for faces that have no corner UVs of their own: (paint, the face's three corners as
+ * half-edges) → the image paint with its placement read from layer 'uv' (imagePaintFit). Faces that one placement serves get
+ * the very same paint, so the triangles of a flat side can be joined again. Without the layer, or for other paints: the paint as it is.
+ */
+function uvPaints(mesh) {
+  const UV = mesh.attrArray('uv'), seen = new Map();
+  return (paint, hs) => {
+    if (!UV || !isImagePaint(paint)) return paint;
+    const p = hs.map((h) => mesh.pos(mesh.hV[h])), uv = hs.map((h) => [UV[h * 2], UV[h * 2 + 1]]), n = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+    if (!(len(n) > 0.5)) return paint;
+    const [, , avg] = paint.split('|'), id = imageId(paint), key = id + '|' + avg;
+    if (!seen.has(key)) seen.set(key, []);
+    const list = seen.get(key), k = list.findIndex((x) => dot(x.n, n) > 0.99999 && p.every((q, i) => { const w = imageUV(x.paint, q); return Math.abs(w[0] - uv[i][0]) < 1e-3 && Math.abs(w[1] - uv[i][1]) < 1e-3; }));
+    const hit = k >= 0 ? list.splice(k, 1)[0] : { n, paint: imagePaintFit(id, p, uv, n, avg || null) || paint };
+    list.unshift(hit);   // the last used first, at most 64
+    if (list.length > 64) list.pop();
+    return hit.paint;
+  };
+}
 /** Write a mesh's faces and edges into an empty Def `d` as push/pull geometry. → {faces, split} (split: faces made of triangles). */
 export function geometryFromMesh(mesh, d) {
   const vid = new Int32Array(mesh.nv);
   for (let v = 0; v < mesh.nv; v++) if (!mesh.vertDead(v)) vid[v] = vAdd(d, mesh.pos(v));
   const T = mesh.triangulate({ hidden: true }), byFace = new Map();
   for (let i = 0; i < T.n; i++) { const f = T.face[i]; let a = byFace.get(f); if (!a) byFace.set(f, (a = [])); a.push(i); }
-  const vs = [];
+  const vs = [], placed = uvPaints(mesh), corners = (i) => [T.tri[i * 3], T.tri[i * 3 + 1], T.tri[i * 3 + 2]];
   let split = 0, faces = 0;
   for (let f = 0; f < mesh.nf; f++) {
     if (mesh.faceDead(f)) continue;
-    const paint = mesh.facePaint(f) || undefined, hid = (mesh.fFl[f] & FL_HIDE) !== 0;
+    const paint = mesh.facePaint(f) || undefined, hid = (mesh.fFl[f] & FL_HIDE) !== 0, tris = byFace.get(f) || [];
     mesh.faceVerts(f, vs);
-    if (vs.length === 3 || mesh.facePlanar(f, EPS)) { fAdd(d, [vs.map((v) => vid[v])], paint, undefined, hid); faces++; continue; }
+    if (vs.length === 3 || mesh.facePlanar(f, EPS)) { fAdd(d, [vs.map((v) => vid[v])], tris.length ? placed(paint, corners(tris[0])) : paint, undefined, hid); faces++; continue; }
     split++;
-    for (const i of byFace.get(f) || []) {
+    for (const i of tris) {
       const t = [0, 1, 2].map((k) => vid[mesh.hV[T.tri[i * 3 + k]]]);
-      if (new Set(t).size === 3) { fAdd(d, [t], paint, undefined, hid); faces++; }
+      if (new Set(t).size === 3) { fAdd(d, [t], placed(paint, corners(i)), undefined, hid); faces++; }
     }
   }
   // edges: hard where the mesh's edge is sharp or open, soft elsewhere (and inside a face made of triangles)
@@ -1932,7 +1952,7 @@ export const isColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
  * itself, a material gives its colour from afar (the app registers the library's colours with setMaterialColors; a build
  * without the library, such as another app's copy of this kernel, shows a neutral grey). The views draw the texture.
  */
-export const isMaterialPaint = (c) => typeof c === 'string' && /^mat:[a-z0-9][a-z0-9-]{0,39}$/.test(c);
+export const isMaterialPaint = (c) => typeof c === 'string' && /^mat:[a-z0-9][a-z0-9-]{0,79}$/.test(c);   // with a paint's own angle, size and colours (render/materials.js variantId)
 /**
  * An imported texture (0.5 RC.11 (b): SketchUp, glTF): 'img:<id>|ux,uy,uz,u0,vx,vy,vz,v0|#rrggbb' — the image
  * (Model.images), where it lies on the face (u = (ux, uy, uz)·p + u0, v = … in definition coordinates, metres; 1 = one copy

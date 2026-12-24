@@ -159,6 +159,7 @@ const def = G.aiConfig({});
 ok(def.model === 'claude-sonnet-5-5' && def.maxTokens === 16000 && def.retries === 2 && def.fallbacks === true, 'defaults', def);
 const cfg2 = G.aiConfig({ DRAVO_AI_MODEL: 'claude-opus-5-5', DRAVO_AI_MAX_TOKENS: '99999999', DRAVO_AI_FALLBACKS: '0', DRAVO_AI_RETRIES: 'x' });
 ok(cfg2.model === 'claude-opus-5-5' && cfg2.maxTokens === 16000 && cfg2.fallbacks === false && cfg2.retries === 2, 'bad values fall back, good ones are used', cfg2);
+ok(def.effort === 'high' && G.aiConfig({ DRAVO_AI_EFFORT: 'max' }).effort === 'max' && G.aiConfig({ DRAVO_AI_EFFORT: 'huge' }).effort === 'high', 'how hard Claude works at it');
 ok(G.aiConfig({ DRAVO_AI_MODEL: 'x; rm -rf' }).model === 'claude-sonnet-5-5', 'a strange model name is ignored');
 
 section('AI gateway: the request');
@@ -172,6 +173,7 @@ const last = body.messages[2].content;
 ok(last[0].type === 'tool_result' && last[0].cache_control?.type === 'ephemeral', 'the last turn is a cache point');
 ok(last[1].type === 'text' && last[1].text.startsWith('<dravo_scene') && !last[1].cache_control, 'the scene comes after it, as a data block');
 ok(!last[1].text.slice(12).includes('</dravo_scene>\n') || last[1].text.endsWith('</dravo_scene>') && last[1].text.indexOf('</dravo_scene') === last[1].text.lastIndexOf('</dravo_scene'), 'scene text cannot close the block early');
+ok(body.output_config?.effort === 'high' && !('output_config' in G.buildRequest({ system: 's', tools: [], messages: [{ role: 'user', content: 'hi' }], cfg: { ...def, model: 'claude-haiku-4-5' } })), 'the effort is said openly, but not to a model that refuses it', body.output_config);
 ok(body.fallbacks === 'default' && body.max_tokens === 16000 && body.model === 'claude-sonnet-5-5', 'fallbacks, max_tokens, model');
 ok(!('fallbacks' in G.buildRequest({ system: 's', tools: [], messages: [{ role: 'user', content: 'hi' }], cfg: { ...def, fallbacks: false } })), 'fallbacks can be turned off');
 const strBody = G.buildRequest({ system: 's', tools: [], messages: [{ role: 'user', content: 'hi' }], scene: null, cfg: def });
@@ -205,6 +207,14 @@ const quick = { ...def, retries: 2, timeoutMs: 10_000 };
 {
   try { await G.callClaude({}, { apiKey: 'k', cfg: { ...quick, retries: 0 }, wait: async () => {}, fetchImpl: async () => res(502, '<html>Bad gateway</html>') }); ok(false, 'HTML throws'); }
   catch (e) { ok(e.status === 502 && e.retryable, 'a reply that is not JSON is a typed error', { s: e.status }); }
+}
+{   // thinking that no longer fits the conversation: once more without it, nothing else changed
+  const talk = [{ role: 'user', content: 'a' }, { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: 'b' }] }, { role: 'user', content: 'c' }], sent = [];
+  const no = res(400, { error: { type: 'invalid_request_error', message: 'messages.1.content.0: thinking block belongs to a different conversation' } });
+  const msg = await G.callClaude({ messages: talk }, { apiKey: 'k', cfg: { ...quick, retries: 0 }, wait: async () => {}, fetchImpl: async (u, o) => { sent.push(JSON.parse(o.body)); return sent.length === 1 ? no : res(200, { stop_reason: 'end_turn', content: [] }); } });
+  ok(msg.stop_reason === 'end_turn' && sent.length === 2 && sent[1].messages[1].content.length === 1 && sent[1].messages[1].content[0].type === 'text' && talk[1].content.length === 2, 'thinking the API no longer takes: once more without it', sent.length);
+  let n = 0;
+  try { await G.callClaude({ messages: talk }, { apiKey: 'k', cfg: { ...quick, retries: 0 }, wait: async () => {}, fetchImpl: async () => { n++; return no; } }); ok(false, 'twice refused throws'); } catch (e) { ok(e.status === 400 && n === 2, 'only once', n); }
 }
 ok(G.retryDelay(new Headers({ 'retry-after': '120' }), 1) === 30000, 'a long retry-after is capped');
 const d1 = G.retryDelay(null, 1, () => 0.5), d3 = G.retryDelay(null, 3, () => 0.5);

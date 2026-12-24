@@ -47,6 +47,16 @@
      "examples/jsm/environments/RoomEnvironment.js",
      4960,
      "55f466192cc84298755a424c5e040345006b2ee1455589b3b54126c2ea4123f4"
+    ],
+    [
+     "examples/jsm/libs/fflate.module.js",
+     91108,
+     "4ab9828cf361a8009b71094ea251e076168de20f72eaa1e745da8aba88c725ac"
+    ],
+    [
+     "examples/jsm/loaders/EXRLoader.js",
+     87651,
+     "c841b55530890a8c20a8726870195c2ec1fbaff8577af2d84b7b651feaf4adb0"
     ]
    ]
   },

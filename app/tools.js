@@ -23,6 +23,7 @@
  * where solids touch (collide.js). tools.grab(ev, {copy}) / turn(ev) / resize(ev) start Move / Rotate /
  * Scale at once from the cursor, about the selection's centre (Blender-style G, R, S, Shift+D).
  */
+import { lookOf } from './render/materials.js';
 import {
   EPS, add, sub, mul, dot, cross, len, norm, dist, apply, applyDir, translation, rotation, scaling, planeFrom, rayPlane, mmul,
   newell, frame, to2, rayTri,
@@ -1475,7 +1476,7 @@ class PaintTool extends Tool {
     const s = this.T.pickAt(ev);
     if (!s || (s.t !== 'f' && s.t !== 'i')) { this.h.print(t('m3d.tool.click_a_face_a_group_or')); return; }
     const T = this.T, def = T.ctx().def, c = T.paintColor;
-    const same = (f, col) => (f.color || null) === (col || null);
+    const same = (f, col) => lookOf(f.color || null) === lookOf(col || null);   // wherever on the pattern each face begins
     if (ev.alt) {
       const picked = s.t === 'f' ? def.faces.get(s.id)?.color || this.h.model.pathColor(this.h.path) : def.insts.get(s.id)?.color || null;
       T.paintColor = picked || null;

@@ -9,7 +9,7 @@
  *
  *   const v = new View3D(glCanvas, overCanvas, {model, cam, ui});
  *   v.style = {mode: 'shaded'|'hidden'|'wire'|'xray'|'concept', edges, shadows, sun: {…}};  v.invalidate();
- *   v.textures = {material(key) → THREE.Material | null, uv(p, n) → [u, v], tile?(key) → [w, h] metres}   (tile: a mesh's UVs × it, MT.1)   textures in the shaded style (0.5 RC.7 /
+ *   v.textures = {material(key) → THREE.Material | null, uv(p, n, paint) → [u, v], tile?(key) → [w, h] metres, turn?(paint, u, v) → [u, v], key?(paint) → key}   (tile: a mesh's UVs × it, MT.1)   textures in the shaded style (0.5 RC.7 /
  *                RC.11 (b); ModelCraft sets it): key 'mat:<id>' a library material (UVs from uv()), 'img:<id>' an imported
  *                image (UVs from the face's own placement in its paint); without the hook they show their colour
  *   v.fur = (def, style) → [THREE.Object3D]      fur and hair on a mesh, as lit lines (ModelCraft sets it, grow/fur-view.js)
@@ -175,13 +175,13 @@ export class View3D {
       const n = faceNormal(def, f);
       const c = f.color ? new THREE.Color(paintHex(f.color)) : front;
       const paint = f.color || dflt;
-      const tkey = isMaterialPaint(paint) ? paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
+      const tkey = isMaterialPaint(paint) ? tex?.key?.(paint) || paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
       if (tex && tkey && tex.material(tkey)) {
         let b = byMat.get(tkey);
         if (!b) { b = { pos: [], nor: [], col: [], uv: [] }; byMat.set(tkey, b); }
         const img = tkey.startsWith('img:');
         for (const t of faceTris(def, f)) for (const v of t) {
-          const p = def.verts.get(v), q = smooth.get(fid + '|' + v) || n, w0 = img ? imageUV(paint, p) : tex.uv(p, n);
+          const p = def.verts.get(v), q = smooth.get(fid + '|' + v) || n, w0 = img ? imageUV(paint, p) : tex.uv(p, n, paint);
           const ts = !img && def.texScale ? def.texScale : 1, w = ts === 1 ? w0 : [w0[0] / ts, w0[1] / ts];   // Material scale: a larger scale draws the pattern larger
           b.pos.push(p[0], p[1], p[2]); b.nor.push(q[0], q[1], q[2]); b.col.push(c.r, c.g, c.b); b.uv.push(w[0], w[1]);
         }
@@ -280,7 +280,7 @@ export class View3D {
       if ((f & 16383) === 16383) yield;
       if (mesh.faceDead(f)) continue;
       const paint = mesh.facePaint(f) || dflt;
-      const tkey = isMaterialPaint(paint) ? paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
+      const tkey = isMaterialPaint(paint) ? tex?.key?.(paint) || paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
       if (pvKey) { let i = matKeys.indexOf(pvKey); if (i < 0) { i = matKeys.length; matKeys.push(pvKey); } faceKind[f] = i; continue; }
       if (tex && tkey && !vc?.alone && tex.material(tkey)) { let i = matKeys.indexOf(tkey); if (i < 0) { i = matKeys.length; matKeys.push(tkey); } faceKind[f] = i; }
       else if (bakeUv && !maskA) { let i = matKeys.indexOf('bake:'); if (i < 0) { i = matKeys.length; matKeys.push('bake:'); } faceKind[f] = i; }
@@ -322,10 +322,10 @@ export class View3D {
           if (vc && b.id === 'bake:') { const q4 = vc.at(h), w = vc.white(f) ? white : c; b.col[o] = w.r * q4[0]; b.col[o + 1] = w.g * q4[1]; b.col[o + 2] = w.b * q4[2]; }   // as a plain face
           else if (vc && !uvp) { const q4 = vc.at(h); b.col[o] = q4[0]; b.col[o + 1] = q4[1]; b.col[o + 2] = q4[2]; }   // the texture is the material
           else { b.col[o] = c.r; b.col[o + 1] = c.g; b.col[o + 2] = c.b; }
-          if (uvA) { if (b.ts) { b.uv[u] = uvA[h * 2] * b.ts[0]; b.uv[u + 1] = uvA[h * 2 + 1] * b.ts[1]; } else { b.uv[u] = uvA[h * 2]; b.uv[u + 1] = uvA[h * 2 + 1]; } }
+          if (uvA) { if (b.ts) { const w = tex.turn ? tex.turn(paint, uvA[h * 2] * b.ts[0], uvA[h * 2 + 1] * b.ts[1]) : [uvA[h * 2] * b.ts[0], uvA[h * 2 + 1] * b.ts[1]]; b.uv[u] = w[0]; b.uv[u + 1] = w[1]; } else { b.uv[u] = uvA[h * 2]; b.uv[u + 1] = uvA[h * 2 + 1]; } }
           else if (uvp) { b.uv[u] = 0; b.uv[u + 1] = 0; }
           else if (ik) { b.uv[u] = ik[0] * x + ik[1] * y + ik[2] * z + ik[3]; b.uv[u + 1] = ik[4] * x + ik[5] * y + ik[6] * z + ik[7]; }   // = imageUV(paint, p)
-          else { const w = tex.uv([x, y, z], fn); b.uv[u] = w[0]; b.uv[u + 1] = w[1]; }
+          else { const w = tex.uv([x, y, z], fn, paint); b.uv[u] = w[0]; b.uv[u + 1] = w[1]; }
           b.o++;
         }
         continue;
@@ -700,18 +700,20 @@ export class View3D {
       front = new THREE.MeshBasicMaterial({ color: this.c.bg, side: THREE.DoubleSide, ...common });
       back = null;
     } else {
-      // one pass for both sides (half the triangles to draw): the back of a face takes the back colour in the shader
+      // one pass for both sides (half the triangles to draw): the back of a face takes the back colour in the shader, while the face has no
+      // paint: a painted one wears it on both sides (there is no second paint for the back, and a wall drawn inside out must not stay blue)
       front = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide, ...common });
-      const backColor = new THREE.Color(this.c.back);
+      const backColor = new THREE.Color(this.c.back), plainColor = new THREE.Color(this.c.front);
+      const TWO = 'uniform vec3 backColor;\nuniform vec3 plainColor;\n', BACK = '#include <color_fragment>\n\tif (!gl_FrontFacing && distance(vColor.rgb, plainColor) < 0.003) diffuseColor.rgb = backColor;';
       front.onBeforeCompile = (sh) => {
-        sh.uniforms.backColor = { value: backColor };
-        sh.fragmentShader = 'uniform vec3 backColor;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n\tif (!gl_FrontFacing) diffuseColor.rgb = backColor;');
+        sh.uniforms.backColor = { value: backColor }; sh.uniforms.plainColor = { value: plainColor };
+        sh.fragmentShader = TWO + sh.fragmentShader.replace('#include <color_fragment>', BACK);
       };
       if (st.mode === 'concept') {   // 0.14 MW.579 Conceptual: cool-to-warm tone by how far a face turns to a light fixed to the camera, kept apart by a share of the face colour
         front.onBeforeCompile = (sh) => {
-          sh.uniforms.backColor = { value: backColor };
-          sh.fragmentShader = 'uniform vec3 backColor;\n' + sh.fragmentShader
-            .replace('#include <color_fragment>', '#include <color_fragment>\n\tif (!gl_FrontFacing) diffuseColor.rgb = backColor;')
+          sh.uniforms.backColor = { value: backColor }; sh.uniforms.plainColor = { value: plainColor };
+          sh.fragmentShader = TWO + sh.fragmentShader
+            .replace('#include <color_fragment>', BACK)
             .replace('#include <opaque_fragment>', 'float ccT = smoothstep(0.2, 0.8, dot(normalize(normal), normalize(vec3(-0.45, 0.6, 0.65))) * 0.5 + 0.5);\n\toutgoingLight = mix(vec3(0.22, 0.38, 0.85), vec3(1.0, 0.78, 0.42), ccT) * mix(vec3(1.0), diffuseColor.rgb, 0.55);\n#include <opaque_fragment>');
         };
         front.customProgramCacheKey = () => 'mc-concept';
@@ -823,7 +825,7 @@ export class View3D {
           tm.castShadow = st.shadows && !see; tm.receiveShadow = st.shadows && !see;
           parent.add(tm);
           if (closed) { tm.userData.secStyle = ss ? (resolveStyle(this.model, ss.own, ss.tag)?.id || 0) : 0; tm.userData.hatch = hatchOf(g, tm.userData.secStyle); solids.push(tm); }
-          const bm = textured ? m.texBack : m.back;
+          const bm = textured ? (textured.side === THREE.DoubleSide ? null : m.texBack) : m.back;
           if (bm) { const b = new THREE.Mesh(x.geometry, bm); b.castShadow = false; b.receiveShadow = st.shadows; parent.add(b); }
         }
         if (this.fur && def.fur && st.mode !== 'xray' && !see) for (const o of this.fur(def, st)) { parent.add(o); decorated = true; }
@@ -1014,7 +1016,7 @@ float ccInk(float kind, vec2 q) {
       neg.computeLineDistances();
       this.extras.add(neg);
     };
-    if (!u.present && !u.hideAxes) { axis([1, 0, 0], this.c.red); axis([0, 1, 0], this.c.green); axis([0, 0, 1], this.c.blue); }
+    if (!u.present && !u.hideAxes && !this.noFade) { axis([1, 0, 0], this.c.red); axis([0, 1, 0], this.c.green); axis([0, 0, 1], this.c.blue); }
     // 0.13 ORS4.33: the floor grid (a square of lines on the drawing floor; the two through the origin drawn stronger)
     if (u.floorGrid && !u.present) {
       const fg = floorGridLines(R * 1.2), segs = (from, to) => {

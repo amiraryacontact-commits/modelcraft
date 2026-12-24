@@ -350,7 +350,7 @@ section("Dravo's language files");
   const dir = path.join(REPO, 'app/dravo/lang');
   const read = (l) => JSON.parse(fs.readFileSync(path.join(dir, l + '.json'), 'utf8'));
   const en = read('en'), keys = Object.keys(en).filter((k) => !k.startsWith('@'));
-  ok(keys.length > 50 && keys.every((k) => /^(dravo|input\.cmd)\.[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(k)), 'every key is a dravo.* key, or names a core command the core has no text for');
+  ok(keys.length > 50 && keys.every((k) => /^(dravo|input\.cmd|render\.mat(?:cat)?)\.[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(k)), 'every key is a dravo.* key, names a core command the core has no text for, or a material');
   const fills = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
   for (const l of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))) {
     const j = read(l);
@@ -423,7 +423,7 @@ section('references: files the project keeps for the AI');
   const ui = fs.readFileSync(path.join(REPO, 'app/dravo-references.js'), 'utf8');
   ok(/project\.update|project\.set/.test(ui) && ui.includes("emit('references.changed'"), 'the references are project data and say when they change');
   const ai = fs.readFileSync(path.join(REPO, 'app/dravo-ai.js'), 'utf8');
-  ok(/refs: dravo\.use\('references'\)\?\.wire\?\.\(\)/.test(ai), 'the AI request carries the references');
+  ok(/const refs = dravo\.use\('references'\)\?\.wire\?\.\(\) \|\| \[\]/.test(ai) && /messages: turn, refs,/.test(ai), 'the AI request carries the references, the same ones all through it');
 }
 
 section('the shell: header, settings, small screens, a size typed wrong');
@@ -619,19 +619,14 @@ section('Dravo Render in Dravo\'s own scene: its places, its light, its cameras 
   const E = await imp(PKG + '/engine.js'), AI = await imp(PKG + '/ai.js'), W = await imp(PKG + '/words.js');
   const box = { min: [1, 2, -0.4], max: [11, 10, 6] }, site = E.siteOf(box);
   ok(site.floor === 0 && site.center.join() === '6,6' && site.clear > Math.hypot(10, 8) / 2, 'the place stands on the ground, round the model', site);
-  for (const id of Object.keys(E.WORLDS)) {
-    const w = E.buildWorld(id, site), again = E.buildWorld(id, site);
-    let bad = 0, inside = 0, tri = 0;
-    for (const p of w.parts) {
-      tri += p.index.length / 3;
-      const n = p.position.length / 3;
-      if (p.color && p.color.length !== n * 3) bad++;
-      for (const v of p.position) if (!Number.isFinite(v)) bad++;
-      for (const i of p.index) if (i >= n) bad++;
-      if (['trees', 'houses', 'mountains', 'hills', 'rocks', 'grass'].includes(p.name)) for (let v = 0; v < n; v++) if (Math.abs(p.position[v * 3] - 6) < 5 && Math.abs(p.position[v * 3 + 1] - 6) < 4) inside++;
-    }
-    ok(!bad && !inside && tri < 600000 && (id === 'blank') === (tri === 0) && w.parts.every((p, i) => p.position.length === again.parts[i].position.length && p.position[9] === again.parts[i].position[9]), `the place ${id}: sound triangles, nothing inside the model, the same each time`, [bad, inside, tri]);
-  }
+  // the places: photographs of real ones, each with its light; the studio is the only one without
+  const all = Object.keys(E.WORLDS), bake = read('devshell/places/bake.py'), photos = all.filter((k) => k !== 'blank').map((k) => E.WORLDS[k].photo);
+  ok(!E.WORLDS.blank.photo && photos.length >= 25 && photos.every(Boolean) && new Set(photos).size === photos.length && photos.every((p) => bake.includes(`'${p}'`)), 'every place but the studio is a photograph of its own, made by devshell/places/bake.py', photos.length);
+  ok(all.slice(1).every((k) => E.WORLDS[k].group && (E.WORLDS[k].weathers || []).every((w) => E.WEATHERS.includes(w)) && E.weathersOf(E.WORLDS[k]).length) && E.weathersOf(E.WORLDS.blank).join() === 'clear', 'each says of what kind it is and in which weather it is seen');
+  ok(['winter', 'snow', 'rain', 'fog', 'clear'].every((w) => [false, true].every((night) => { const k = E.placeAt('meadow', { weather: w, night }), p = E.WORLDS[k]; return E.weathersOf(p).includes(w) && E.isNight(p) === night; })), 'every weather has its place, by day and by night');
+  ok(E.placeAt('baku') === 'baku' && E.placeAt('baku', { night: true }) === 'bakunight' && E.WORLDS[E.placeAt('bakunight', { night: false })].town === 'baku' && E.placeAt('meadow', { moment: 'golden' }) === 'dawn' && E.placeAt('blank') === 'blank', 'a place asked for at another hour: one of its town, then of its kind');
+  ok(E.placeAt('meadow', { weather: 'winter' }, (k) => k === 'snowhill') === 'snowhill' && E.placeAt('meadow', { weather: 'winter' }, () => false) === 'meadow', 'only the places on this computer; none of them: it stays');
+  ok(Math.abs(E.facing(0.5, [0, -50, 0], [0, 0, 0]) + 90) < 1 && all.filter((k) => E.WORLDS[k].face != null).every((k) => Math.abs(E.facing(E.WORLDS[k].face, [30, -40, 2], [0, 0, 2])) <= 180), 'what a place is known by can be turned into the view');
   ok(E.siteFits(site, site) && !E.siteFits(site, E.siteOf({ min: [1, 2, 0], max: [31, 40, 6] })) && E.siteOf({ min: [0, 0, 3], max: [1, 1, 4] }).floor === 3, 'a model that outgrew its place gets a new one');
   // the light
   const sun = { month: 6, day: 21, lat: 40.4, lon: 49.9, tz: 4 }, { sunPosition } = await imp('app/sun.js'), alt = (h) => sunPosition({ ...sun, hour: h }).altitude;
@@ -642,25 +637,31 @@ section('Dravo Render in Dravo\'s own scene: its places, its light, its cameras 
   ok([[20, -15], [-20, -3], [2, 30]].every((eye) => { const s = turned([0, 1], E.sunBehind([0, 1, 0.5], eye, [0, 0])), l = Math.hypot(...eye); return (s[0] * eye[0] + s[1] * eye[1]) / l > 0.85; }), 'the sun can be turned behind the camera');
   // the cameras
   for (const id of Object.keys(E.SPOTS).filter((s) => s !== 'inside')) {
-    const c = E.spot(id, box, { fov: 35, aspect: 1.5 }), f = [0, 1, 2].map((k) => c.target[k] - c.eye[k]), L = Math.hypot(...f), z = f.map((v) => v / L), x = [z[1], -z[0], 0].map((v) => v / Math.hypot(z[0], z[1])), y = [x[1] * z[2], -x[0] * z[2], x[0] * z[1] - x[1] * z[0]], t = Math.tan((35 * Math.PI) / 360);
+    const c = E.spot(id, box, { fov: 35, aspect: 1.5 }), f = [0, 1, 2].map((k) => c.target[k] - c.eye[k]), L = Math.hypot(...f), z = f.map((v) => v / L), x = [z[1], -z[0], 0].map((v) => v / Math.hypot(z[0], z[1])), y = [x[1] * z[2], -x[0] * z[2], x[0] * z[1] - x[1] * z[0]], t = Math.tan((c.fov * Math.PI) / 360);
     let out = 0;
     for (const p of [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [box[i & 1 ? 'max' : 'min'][0], box[i & 2 ? 'max' : 'min'][1], box[i & 4 ? 'max' : 'min'][2]])) { const q = p.map((v, k) => v - c.eye[k]), dot = (a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2], d = dot(z); if (d <= 0 || Math.abs(dot(x)) > d * t * 1.5 || Math.abs(dot(y)) > d * t) out++; }
     ok(!out && c.eye[2] > 0, `the position ${id} sees the whole model`, [out, c]);
   }
+  // a person's look, and the circle no camera leaves
+  const c0 = E.spot('corner', box, { fov: 35, aspect: 1.5 }), away = Math.hypot(c0.eye[0] - 6, c0.eye[1] - 6), ring = E.circleOf(box, 1.5);
+  ok(Math.abs(away - 50) < 0.5 && Math.abs(c0.eye[2] - 1.65) < 0.01 && ring.r >= 50 && E.circleOf({ min: [0, 0, 0], max: [140, 40, 60] }, 1.5).r > 60, 'a building is seen from 50 m off at eye height; a very big one from further', [away, c0.eye[2], ring.r]);
+  ok([[400, 0, 3], [0, -90, 200], [6, 6, 500], [40, 40, -8], [20, 8, 2]].every((p) => { const q = E.keepIn(p, ring); return Math.hypot(q[0] - ring.center[0], q[1] - ring.center[1], q[2] - ring.center[2]) <= ring.r * 1.01 && q[2] >= ring.center[2] + 0.49; }) && E.keepIn([20, 8, 2], ring).join() === '20,8,2', 'no camera leaves the circle, a drone\'s neither, nor goes into the ground');
+  const small = E.spot('corner', { min: [0, 0, 0], max: [0.2, 0.2, 0.3] }, { fov: 35, aspect: 1.5 });
+  ok(Math.hypot(small.eye[0] - 0.1, small.eye[1] - 0.1) < 2 && small.eye[2] < 0.4, 'a small thing is seen from near', small);
   const from = E.spot('corner', box), orbit = E.travel('orbit', box, { from }), rise = E.travel('rise', box, { from }), near = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])) < 1e-6;
   ok(near(orbit(0).eye, from.eye) && near(orbit(1).eye, from.eye) && rise(1).eye[2] > rise(0).eye[2] + 3 && near(E.travel('scenes', box, { cams: [from, E.spot('front', box)] })(1).eye, E.spot('front', box).eye), 'the camera paths start and end where they should');
   ok(E.pictureSize('9:16', 1920, 1.6).w === 1080 && E.pictureSize('view', 1001, 1.6).h % 2 === 0 && E.fovFor(35, 1.6, 1) === 35 && E.fovFor(35, 1.4, 16 / 9) < 35, 'the picture\'s size and shape');
   // Dravo AI
   const S = AI.renderToolSchemas(), names = S.map((t) => t.name);
   ok(names.join() === 'render_state,render_set,render_camera,render_picture,render_video' && names.every((n) => AI.RENDER_AI_PROMPT.includes(n)), 'the AI\'s tools, each taught in the prompt', names);
-  const refused = [{ place: 'moon' }, { moment: 'noon', hour: 3 }, { eye: [0, 0] }, { eye: [1, 1, 1], target: [1, 1, 1] }, { lens: 'wide' }, { path: 'loop' }].filter((i) => { try { AI.checkRender(i); return false; } catch { return true; } });
-  ok(refused.length === 6 && AI.checkRender({ place: 'urban', moment: 'dusk' }), 'what the AI gives is checked first');
+  const refused = [{ place: 'mars' }, { weather: 'hail' }, { night: 'yes' }, { moment: 'noon', hour: 3 }, { eye: [0, 0] }, { eye: [1, 1, 1], target: [1, 1, 1] }, { lens: 'wide' }, { path: 'loop' }].filter((i) => { try { AI.checkRender(i); return false; } catch { return true; } });
+  ok(refused.length === 8 && AI.checkRender({ place: 'urban', moment: 'dusk' }) && AI.checkRender({ place: 'moon', weather: 'winter', night: true }), 'what the AI gives is checked first');
   const keys = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v, at + k + '.') : [at + k])).sort().join();
-  ok(Object.values(W.WORDS).every((o) => keys(o) === keys(W.WORDS.az)) && Object.keys(E.WORLDS).every((k) => W.WORDS.az.places[k]) && Object.keys(E.SPOTS).every((k) => W.WORDS.az.spots[k]) && Object.keys(E.MOMENTS).every((k) => W.WORDS.az.moments[k]), 'its words: the same in every language');
+  ok(Object.values(W.WORDS).every((o) => keys(o) === keys(W.WORDS.az)) && Object.keys(E.WORLDS).every((k) => W.WORDS.az.places[k]) && Object.keys(E.SPOTS).every((k) => W.WORDS.az.spots[k]) && Object.keys(E.MOMENTS).every((k) => W.WORDS.az.moments[k]) && E.WEATHERS.every((k) => W.WORDS.az.weathers[k]), 'its words: the same in every language');
   // one Render: the separate studio steps back, the scene is given back as it was
   const fac = read('app/dravo-factory.js'), rl = read('app/dravo-realistic.js'), H = await imp('app/dravo-hybrid.js');
   ok(/if \(st\.set\.render && !own\.renderstudio\)/.test(fac) && /renderstudio: here\.has\('render'\)/.test(fac), 'the separate Render Studio: only a command of the Addon menu then, without AI tools');
-  ok(/savedSun = \{ hour:/.test(rl) && /setWorld\(null\);/.test(rl) && /setLight, setWorld, pbr, shoot,/.test(rl), 'leaving the realistic view gives the model its own sun back, and the place goes');
+  ok(/savedSun = \{ hour:/.test(rl) && /setWorld\(null\);/.test(rl) && /setLight, setWorld, moveWorld, pbr, shoot,/.test(rl), 'leaving the realistic view gives the model its own sun back, and the place goes');
   ok(H.WORK_START.render.view === 'render' && H.WORK_START.render.panel === 'render', 'the work mode "render" starts in the realistic view with the panel');
 }
 
@@ -794,7 +795,7 @@ section('Advanced and Minimal: the scene and Dravo AI only, the AI brings out th
   const parts = Object.keys(M.PARTS);
   ok(['header', 'toolbar', 'tools', 'left', 'right', 'dock', 'measure', 'views', 'navcube'].every((p) => parts.includes(p)), 'the AI can bring out each part of the interface');
   ok(parts.every((p) => css.includes(`:not([data-dv-show~="${p}"])`)), 'every part is hidden in Minimal until it is shown');
-  ok(M.UI_TOOL.input_schema.properties.hide.items.enum.includes('all') && M.UI_TOOL.input_schema.properties.tab.enum.join() === 'info,style,scenes,pro', 'it puts everything away, and picks the right panel tab');
+  ok(M.UI_TOOL.input_schema.properties.hide.items.enum.includes('all') && M.UI_TOOL.input_schema.properties.tab.enum.join() === 'info,materials,style,scenes,pro', 'it puts everything away, and picks the right panel tab');
   ok(/You are the interface/.test(M.MODE_PROMPT) && /dravo_ui hide/.test(M.MODE_PROMPT) && /keep their own panels/.test(M.MODE_PROMPT), 'the AI is told: open only what a request needs, put it away, studios keep their panels');
   ok(/if \(mode === 'minimal'\) \{ offPrompt = api\.ai\.prompt\.add\(MODE_PROMPT/.test(js) && /offPrompt\?\.\(\); offPrompt = null;/.test(js), 'that prompt is sent only while Minimal is on');
   ok(!/\.remove\(\)/.test(js.replace(/(chip|aiTab|fs|sel)\.remove\(\)/g, '')), 'Minimal only hides: nothing of the page is taken away');

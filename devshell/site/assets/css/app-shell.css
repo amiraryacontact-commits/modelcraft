@@ -1287,20 +1287,21 @@ body.app-embedded .tour-toast, body.app-embedded .nh-offer { display: none !impo
    Toolbar rows (0.8 CP.1(d), session shell-08): Settings › General › Toolbar rows. body[data-shell-tb-rows] is "2" or "1" (Wrap = no
    attribute = the bar as the app draws it). 1 = one line that scrolls sideways; 2 = the groups fill two lines, column by column, and
    scroll sideways when they do not fit. Fine pointers on wide windows only: touch has its own one-row/wrap choice and phones their own bar.
-   CadCraft draws its own (.cc[data-toolbar-rows], its tab in Settings) and hides this row. */
+   CadCraft draws its own (.cc[data-toolbar-rows], its tab in Settings) and hides this row. Dravo: that toolbar is never in this page, and a
+   rule that asks :has() of the body has every element styled again on each change of the page (15 ms), so the rules below do not ask. */
 body:has(.cc[data-toolbar-rows]) [data-tb-rows-row] { display: none; }
 html.cc-phone [data-tb-rows-row], html.cc-touch [data-tb-rows-row] { display: none; }
-html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="1"]:not(:has(.cc[data-toolbar-rows])) .shell-tb {
+html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="1"] .shell-tb {
   display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; min-width: 0; max-width: 100%;
 }
-html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="1"]:not(:has(.cc[data-toolbar-rows])) .shell-tb > * { flex-shrink: 0; }
-html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="2"]:not(:has(.cc[data-toolbar-rows])) .shell-tb {
+html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="1"] .shell-tb > * { flex-shrink: 0; }
+html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="2"] .shell-tb {
   display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: max-content;
   align-items: start; overflow-x: auto; scrollbar-width: thin; min-width: 0; max-width: 100%;
 }
 /* FX.680: a menu-style ribbon (app-input.css .cc-inbar-ribbon) opens its tab panels as absolutely placed boxes inside the bar: a scrolling bar clipped them
    (ModelCraft with the ribbon pinned shut on 1 or 2 rows, or Automatic folding to one) and the left panel showed through */
-html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows]:not(:has(.cc[data-toolbar-rows])) .shell-tb:has(> .cc-inbar-ribbon) { overflow: visible; }
+html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows] .shell-tb:has(> .cc-inbar-ribbon) { overflow: visible; }
 
 /* ---- 0.8 Track ID: Settings › Global › Input devices (assets/js/app-devices-ui.js; one card per device) ---- */
 .shell-dev { border: var(--pen-1) solid var(--line); border-radius: var(--radius); margin: .4rem 0; }
@@ -1440,7 +1441,7 @@ body.shell-lab .app-bar-boot-step { min-width: 0; flex: 0 1 auto; }
 /* the line sits inside .app-bar-name, which never shrinks (FX.89: the name stays whole): while the line shows, the group may shrink and only
    the line gives way; the mark, name, area chip and version keep their size */
 body.shell-lab .app-bar-name:has(> .app-bar-boot:not([hidden]):not(.is-done)) { flex: 0 1 auto; min-width: 0; }
-body.shell-lab .app-bar-name:has(> .app-bar-boot) > :not(.app-bar-boot) { flex-shrink: 0; }
+body.shell-lab .app-bar-name > :not(.app-bar-boot, [data-cc-wl]) { flex-shrink: 0; }
 .app-bar-boot.is-done { opacity: 0; }
 .app-bar-boot-clock { flex: 0 0 auto; transform-box: view-box; transform-origin: 50% 50%; animation: app-boot-spin 1.6s linear infinite; }   /* an SVG, so it turns about its own centre */
 @keyframes app-boot-spin { to { transform: rotate(360deg); } }

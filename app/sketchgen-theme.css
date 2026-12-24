@@ -720,7 +720,7 @@ body.sg-hide-right .mc .mc-right {
   box-shadow: 0 0 0 2px var(--sg-accent-soft);
 }
 
-.mc-panel button:not(.mc-node):not(.mc-eye):not(.mc-del):not(.mc-scene-go):not(.sg-panel-tab):not(.mc-swatch):not([data-primary]) {
+.mc-panel button:not(.mc-node):not(.mc-eye):not(.mc-del):not(.mc-scene-go):not(.sg-panel-tab):not(.mc-swatch):not(.dvu-btn):not(.dvm-item):not([data-primary]) {
   font-family: var(--font) !important;
   font-size: 12px !important;
   font-weight: 450 !important;
@@ -732,7 +732,7 @@ body.sg-hide-right .mc .mc-right {
   cursor: pointer;
   transition: all 140ms ease;
 }
-.mc-panel button:not(.mc-node):not(.mc-eye):not(.mc-del):not(.mc-scene-go):not(.sg-panel-tab):not(.mc-swatch):not([data-primary]):hover {
+.mc-panel button:not(.mc-node):not(.mc-eye):not(.mc-del):not(.mc-scene-go):not(.sg-panel-tab):not(.mc-swatch):not(.dvu-btn):not(.dvm-item):not([data-primary]):hover {
   background: var(--sg-hover) !important;
 }
 
@@ -2480,14 +2480,25 @@ button[data-primary]:hover {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  pointer-events: auto;
+  /* as wide as the scene lets it be (the modes give their max-width); the empty part beside the bar lets the clicks through */
+  width: calc(100vw - 24px);
+  container: rthud / inline-size;
+  pointer-events: none;
   font-family: 'Inter', sans-serif;
+}
+.sg-rt-hud > * {
+  pointer-events: auto;
 }
 .sg-rt-hud[hidden] {
   display: none !important;
 }
 
 .sg-rt-bar {
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 4px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -2507,6 +2518,15 @@ html.sg-realistic-on .sg-param-hud {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
+/* a narrow scene: the two buttons keep their icons and titles; narrower still, two whole rows: the state and the buttons, then the sky and the ground */
+@container rthud (max-width: 800px) {
+  .sg-rt-bar .sg-rt-btn span { display: none; }
+}
+@container rthud (max-width: 660px) {
+  .sg-rt-bar { max-width: 440px; }
+  .sg-rt-bar .sg-rt-pill-status { flex: 1 1 calc(100% - 130px); }
+  .sg-rt-bar :is(.sg-rt-seg, .sg-rt-select) { order: 1; flex: 1 1 auto; justify-content: space-between; }
+}
 .sg-rt-pill-status {
   display: inline-flex;
   align-items: center;

@@ -492,7 +492,7 @@ export function createKernel({ win = typeof window !== 'undefined' ? window : nu
       if (doc.readyState !== 'complete') await new Promise((r) => win.addEventListener('load', r, { once: true }));
       await new Promise((r) => setTimeout(r, 0));
       await kernel.settled();
-    })().finally(() => boot.done());
+    })().finally(() => { boot.done(); win.document.documentElement?.classList?.remove('dv-starting'); });   // the start page comes in as the loader goes (dravo.css)
   }
 
   Promise.resolve(ready).then((ok) => {

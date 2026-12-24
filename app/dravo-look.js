@@ -209,7 +209,7 @@ globalThis.dravo?.feature({
   id: 'look',
   requires: ['core'],
   activate(api) {
-    const { mc } = api, view = mc.view, r = view.renderer, L = (k, v, fb) => api.t('look.' + k, v, fb);
+    const { mc } = api, view = mc.view, r = view.renderer, L = (k, v, fb) => api.t('dravo.look.' + k, v, fb);
     const kept = { look: 'pro', grid: true, ...(api.storage.get('look', null) || {}) };
     if (!LOOKS.includes(kept.look)) kept.look = 'pro';
     let gpu = '';

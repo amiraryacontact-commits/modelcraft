@@ -88,6 +88,8 @@ html[data-dravo-mode="hybrid"] body.app-shell .mc-stage :is(.vc-wrap, .cc-vc.at-
 html[data-dravo-mode="hybrid"] body.app-shell .mc-stage .mc-scenebar { top: var(--dvh-row2) !important; left: calc(var(--dvh-l) + var(--dvh-side)) !important; right: calc(var(--dvh-r) + var(--dvh-side)) !important; }
 html[data-dravo-mode="hybrid"] body.app-shell .mc .mc-timeline:not([hidden]) { left: calc(var(--dvh-l) + var(--dvh-side)) !important; right: calc(var(--dvh-r) + var(--dvh-side)) !important; bottom: calc(var(--dvh-foot) + 64px) !important; }
 html[data-dravo-mode="hybrid"] .sg-rt-hud { top: var(--dvh-row2) !important; left: var(--dvh-x) !important; max-width: var(--dvh-room); }
+/* Realistik's own bar takes that row: the selection filter and the view cube go under it */
+html[data-dravo-mode="hybrid"].sg-realistic-on body.app-shell .mc-stage :is(.sf.sf, .vc-wrap, .cc-vc.at-top-right, [data-viewcube]) { top: calc(var(--dvh-row2) + 46px) !important; }
 html[data-dravo-mode="hybrid"] .dv-toasts { bottom: calc(var(--dvh-foot) + 64px); left: var(--dvh-x); }
 
 /* ---- a studio or Dravo CAD over the scene: the header, its views and Dravo AI stay; the scene's own tools go ---- */
@@ -104,6 +106,14 @@ html[data-dravo-mode="hybrid"][data-dvh-over][data-dvh-left="ai"] :is(.dv-ext, .
 @media (max-width: 980px) {
   .dvh-zone > .dvu-btn:not(.dvh-project) > .dvu-label { display: none; }
   .dvh-project > .dvu-label { max-width: 110px; }
+}
+@media (max-width: 560px) {   /* a phone: every button of the header fits; an open panel has the screen, a strip of the scene beside it */
+  .dvh-head { grid-template-columns: auto auto auto; justify-content: space-between; gap: 2px; padding: 0 6px; }
+  .dvh-head .dvu-sep, .dvh-head .dvu-chev { display: none; }
+  .dvh-head .dvu-btn { padding-inline: 7px; }
+  .dvh-project > .dvu-label { max-width: 64px; }
+  html[data-dravo-mode="hybrid"] .mc-touchbar { bottom: calc(var(--dvh-foot) + var(--dvh-gap) + 48px) !important; }
+  html[data-dravo-mode="hybrid"]:is([data-dvh-left]:not([data-dvh-left=""]), [data-dvh-right]:not([data-dvh-right=""])) :is(.dvh-side, .dvh-tool, .dvh-strip, .dvh-sub, .sg-rt-hud, .mc-stage .sf, .mc-stage [data-viewcube], .mc-stage .vc-wrap, .mc-stage .cc-vc) { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) { .dvu-btn { transition: none; } }
 /* round a studio: the app's plain ground, not strips of the 3D scene above and below it */

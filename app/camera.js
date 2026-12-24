@@ -36,6 +36,7 @@ export class Camera {
     this.sceneRadius = 20;
     this.orbitSpeed = 1;      // 0.7.1: how far a drag turns / slides the view (the viewer's setting, not saved with scenes)
     this.panSpeed = 1;
+    this.bounds = null;       // where the eye may be: { turn(eye) → a pivot for orbits or null, keep(eye) → the nearest place it may be }; not saved (Dravo Render's circle)
     this.up = null;           // MW.23: optional camera up (a rolled view matched to a photo); null = blue up, as always
   }
   setSize(w, h) { this.w = Math.max(1, w); this.h = Math.max(1, h); }
@@ -102,6 +103,7 @@ export class Camera {
    */
   orbit(dx, dy, pivot = null) {
     this.up = null;   // turning the view leaves a matched (rolled) camera
+    pivot = this.bounds?.turn(this.eye) || pivot;
     const k = 0.008 * this.orbitSpeed;
     const off = sub(this.eye, this.target);
     const r = len(off);
@@ -110,7 +112,7 @@ export class Camera {
     pitch = Math.max(0.001, Math.min(Math.PI - 0.001, pitch));
     if (!pivot) {
       const yaw = Math.atan2(off[1], off[0]) - dx * k;
-      this.eye = add(this.target, [r * Math.sin(pitch) * Math.cos(yaw), r * Math.sin(pitch) * Math.sin(yaw), r * Math.cos(pitch)]);
+      this.eye = this._kept(add(this.target, [r * Math.sin(pitch) * Math.cos(yaw), r * Math.sin(pitch) * Math.sin(yaw), r * Math.cos(pitch)]));
       return;
     }
     // the same turn as a rigid rotation of eye and target about the pivot: first about the blue axis, then about the
@@ -121,13 +123,15 @@ export class Camera {
     let side = cross([0, 0, 1], sub(e, tg));
     side = len(side) < 1e-12 * r ? this.axes().x : norm(side);
     e = turnAbout(e, side, pitch - pitch0); tg = turnAbout(tg, side, pitch - pitch0);
-    this.eye = add(pivot, e);
+    this.eye = this._kept(add(pivot, e));
     this.target = add(pivot, tg);
   }
+  _kept(eye) { return this.bounds ? this.bounds.keep(eye) : eye; }
   /** Slide the view by dx, dy pixels (× panSpeed); `at` (0.7.1: the point under the cursor) moves with the cursor, else the target does. */
   pan(dx, dy, at = null) {
     const { x, y } = this.axes(), s = this.pixelSize(at || this.target) * this.panSpeed;
-    const mv = add(mul(x, -dx * s), mul(y, dy * s));
+    let mv = add(mul(x, -dx * s), mul(y, dy * s));
+    if (this.bounds) mv = sub(this._kept(add(this.eye, mv)), this.eye);
     this.eye = add(this.eye, mv);
     this.target = add(this.target, mv);
   }
@@ -143,7 +147,9 @@ export class Camera {
     const nd = d0 * factor;
     if (nd < 1e-3 || nd > 1e6) return;
     if (this.persp) {
-      this.eye = add(P, mul(sub(this.eye, P), factor));
+      const eye = add(P, mul(sub(this.eye, P), factor));
+      if (this.bounds && factor > 1 && dist(this._kept(eye), eye) > 1e-6) { this.eye = this._kept(eye); return; }   // at the edge: no further, still looking at the same
+      this.eye = this._kept(eye);
       this.target = add(P, mul(sub(this.target, P), factor));
     } else {
       // parallel: shrink the view about P, keep the eye's distance proportional
@@ -163,13 +169,13 @@ export class Camera {
     const fovMin = Math.min(this.fov, this.fov * this.aspect) * Math.PI / 360;
     const dd = (r / Math.sin(fovMin)) * 1.08;
     this.target = c;
-    this.eye = add(c, mul(d, dd));
+    this.eye = this._kept(add(c, mul(d, dd)));
     this.clip(r);
   }
   standard(name, bb) { this.up = null; this.fit(bb, VIEWS[name] || VIEWS.iso); }
   toJSON() { return { eye: this.eye.slice(), target: this.target.slice(), fov: this.fov, persp: this.persp, height: this.height, ...(this.up ? { up: this.up.slice() } : {}) }; }
   set(j) {
-    this.eye = j.eye.slice(); this.target = j.target.slice();
+    this.eye = this._kept(j.eye.slice()); this.target = j.target.slice();
     this.up = Array.isArray(j.up) && j.up.length === 3 && j.up.every(Number.isFinite) ? j.up.slice() : null;
     if (j.fov) this.fov = j.fov;
     this.persp = j.persp !== false;

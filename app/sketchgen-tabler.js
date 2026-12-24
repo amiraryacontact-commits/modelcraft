@@ -633,6 +633,7 @@
     applyTab(activeTab);
 
     return {
+      current: () => activeTab,
       openTab: (tabId, focusHeadingId, autoReveal = true) => {
         if (!tabs.some((t) => t.id === tabId)) return;
         // Reveal right panel automatically when a tool needs its right-panel palette (e.g. Paint, Section, Curve)
@@ -688,7 +689,7 @@
       },
     ]);
 
-    // Right Universal Panel: Info | Style | Scenes | Pro
+    // Right Universal Panel: Info | Material | Style | Scenes | Pro
     const rightCtrl = setupUniversalPanel('.mc-right', 'sg-right-tab', [
       {
         id: 'info',
@@ -706,18 +707,23 @@
           txt.includes('attach'),
       },
       {
-        id: 'style',
-        label: 'Style',
-        title: 'Style, Colors, Materials & Lights',
+        id: 'materials',
+        label: 'Material',
+        title: 'Materials and colors',
         icon: 'ti-palette',
         svg: 'material',
+        match: (txt, id, sec) => sec.dataset.dravoMaterials !== undefined || id === 'mc-colors-h' || id === 'mc-mats-h',   // Dravo's own (dravo-materials.js), or the core's two while it is not there
+      },
+      {
+        id: 'style',
+        label: 'Style',
+        title: 'Style & Lights',
+        icon: 'ti-brush',
+        svg: 'picture-frame',
         match: (txt, id) =>
-          id === 'mc-colors-h' ||
-          id === 'mc-mats-h' ||
           id === 'mc-lights-h' ||
           txt.includes('style') ||
           txt.includes('color') ||
-          txt.includes('material') ||
           txt.includes('light'),
       },
       {
@@ -753,7 +759,7 @@
   /* Auto-open the matching Right Panel tab & section whenever a sidebar tool is activated */
   function wireToolToRightPanel(rightCtrl) {
     const TOOL_TO_TAB = {
-      paint: ['style', 'mc-colors-h', true],
+      paint: ['materials', null, true],
       section: ['pro', null, true],
       sbox: ['pro', null, true],
       curve: ['pro', 'mc-nurbs-h', true],
@@ -780,14 +786,8 @@
       mc.tools.set = function (name, ...rest) {
         const res = origSet(name, ...rest);
         const mapping = TOOL_TO_TAB[name];
-        if (mapping) {
+        if (mapping && !(name === 'select' && rightCtrl.current() === 'materials')) {   // choosing what to paint next keeps the materials open
           rightCtrl.openTab(mapping[0], mapping[1], mapping[2]);
-          if (name === 'paint') {
-            // Also expand Materials right below Colors if collapsed
-            const mh = document.getElementById('mc-mats-h');
-            const mBtn = mh?.closest('section.mc-sec')?.querySelector('.mc-sec-head[aria-expanded="false"], .mc-sec-head button[aria-expanded="false"]');
-            if (mBtn) mBtn.click();
-          }
         }
         return res;
       };

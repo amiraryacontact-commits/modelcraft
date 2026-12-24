@@ -168,7 +168,7 @@ function activateCore(api) {
     /** The model (or some instances of it) as GLB bytes. */
     async exportGlb({ only, lights = false, cameras = false } = {}) {
       const { exportGltf } = await import('./io/gltf-write.js');
-      return exportGltf(mc().model, { only, lights, cameras });
+      return exportGltf(mc().model, { only, lights, cameras, patterns: true });
     },
   });
 
@@ -241,10 +241,10 @@ function activateCore(api) {
   const exps = new Map(), imps = new Map();
   const loaderList = (kind) => { try { return [...(window.ccAddons?.[kind]?.() || [])]; } catch { return []; } };
   const io = Object.freeze({
-    /** { id, label, ext ('ifc'), addon, icon, run(input) → { data, name, type } or nothing (it saved itself) } */
+    /** { id, label, ext ('ifc'), addon, icon, menu (false: not in the page's Export menu), run(input) → { data, name, type, info? } or nothing (it saved itself) } */
     exporter(e) {
       if (!e?.id || typeof e.run !== 'function') throw new Error('dravo: an exporter needs an id and run()');
-      const x = { id: e.id, label: String(e.label || e.id), ext: String(e.ext || ''), addon: e.addon || null, icon: e.icon || 'ti-file-export', run: e.run };
+      const x = { id: e.id, label: String(e.label || e.id), ext: String(e.ext || ''), addon: e.addon || null, icon: e.icon || 'ti-file-export', menu: e.menu !== false, run: e.run };
       exps.set(e.id, x);
       K.bus.emit('io.changed', { id: e.id });
       return () => { if (exps.get(e.id) === x) { exps.delete(e.id); K.bus.emit('io.changed', { id: e.id }); } };
@@ -256,7 +256,7 @@ function activateCore(api) {
       return () => { if (imps.get(e.id) === x) imps.delete(e.id); };
     },
     exporters: () => [
-      ...[...exps.values()].filter((e) => K.addons.usable(e.addon)).map(({ id, label, ext, addon, icon }) => ({ id, label, ext, addon, icon, from: 'dravo' })),
+      ...[...exps.values()].filter((e) => K.addons.usable(e.addon)).map(({ id, label, ext, addon, icon, menu }) => ({ id, label, ext, addon, icon, menu, from: 'dravo' })),
       ...loaderList('exporters').map((e) => ({ id: 'addon:' + e.id, label: e.label || e.id, ext: [].concat(e.extensions || e.extension || [])[0] || '', from: 'add-on' })),
     ],
     importers: () => [
@@ -268,12 +268,18 @@ function activateCore(api) {
       if (!e || !K.addons.usable(e.addon)) throw new Error(`dravo: no export "${id}"${e ? ' (its add-on is off)' : ''}`);
       const r = await e.run(input);
       if (r?.data != null) await download(r.data, r.name || `dravo.${e.ext || 'bin'}`, r.type);
-      return { ok: true, name: r?.name || null };
+      return { ok: true, name: r?.name || null, ...(r?.info ? { info: r.info } : {}) };
     },
   });
 
   // the core's own: the model as GLB, the base app's model report
   api.onStop(io.exporter({ id: 'glb', label: 'Model (GLB)', ext: 'glb', icon: 'ti-cube', run: async ({ only } = {}) => {
+    if (Array.isArray(only)) {   // instance ids of the open group: one object by itself
+      const inst = only.length === 1 && mc().model.context(mc().host.path || []).def.insts.get(Number(only[0]));
+      if (!inst) throw new Error('GLB writes the whole model, or one object: give one instance id.');
+      const def = mc().model.defs.get(inst.def);
+      only = { def, name: inst.name || def.name };
+    }
     const { bytes, report: r } = await scene.exportGlb({ only });
     if (!r?.triangles) throw new Error('Modeldə ixrac ediləcək səth yoxdur.');
     return { data: bytes, name: 'dravo-model.glb', type: 'model/gltf-binary' };
@@ -295,7 +301,7 @@ function activateCore(api) {
       list.querySelectorAll('[data-dv-io]').forEach((x) => x.remove());
       const items = [];
       // the core's GLB is the menu's own glTF binary: not twice
-      for (const e of io.exporters().filter((x) => x.from === 'dravo' && x.id !== 'glb')) items.push(['export', e.id, e.icon, e.label]);
+      for (const e of io.exporters().filter((x) => x.from === 'dravo' && x.id !== 'glb' && x.menu)) items.push(['export', e.id, e.icon, e.label]);
       for (const r of report.list()) items.push(['report', r.id, r.icon, `${r.title} (PDF)`]);
       if (!items.length) continue;
       const hr = document.createElement('hr');
@@ -364,7 +370,7 @@ function activateCore(api) {
       catch (e) { return { ok: false, error: String(e?.message || e) }; }
     },
     export_list: async () => ({ ok: true, exporters: io.exporters(), importers: io.importers() }),
-    export_file: async ({ id } = {}) => { try { return await io.export(String(id || '')); } catch (e) { return { ok: false, error: String(e?.message || e) }; } },
+    export_file: async ({ id, instance_ids: only } = {}) => { try { return await io.export(String(id || ''), only?.length ? { only } : {}); } catch (e) { return { ok: false, error: String(e?.message || e) }; } },
   };
   for (const t of CORE_TOOLS) api.ai.tools.register({ ...t, run: RUN[t.name] });
 }
@@ -373,7 +379,7 @@ export const CORE_TOOLS = [
   { name: 'report_list', group: 'read', label: 'Hesabatlar', description: 'List the reports Dravo can make now (the model report and each add-on\'s: cost estimate, cut list, production…): id, title, add-on.', input_schema: { type: 'object', properties: {} } },
   { name: 'report_make', group: 'edit', label: 'Hesabat', description: 'Make a report by its id (report_list) and save it as a file: pdf (default), csv (its tables) or md.', input_schema: { type: 'object', properties: { id: { type: 'string', description: 'The report id.' }, as: { type: 'string', enum: ['pdf', 'csv', 'md'] } }, required: ['id'] } },
   { name: 'export_list', group: 'read', label: 'İxrac formatları', description: 'List the file formats Dravo can export and import now (the core\'s, the add-ons\' and the old add-on loader\'s): id, label, extension.', input_schema: { type: 'object', properties: {} } },
-  { name: 'export_file', group: 'edit', label: 'İxrac', description: 'Export the model (or an add-on\'s result) as a file by the exporter id from export_list (for example "glb", "bim-ifc").', input_schema: { type: 'object', properties: { id: { type: 'string', description: 'The exporter id.' } }, required: ['id'] } },
+  { name: 'export_file', group: 'edit', label: 'İxrac', description: 'Export the model (or an add-on\'s result) as a file by the exporter id from export_list (for example "glb", "stl", "3mf", "step", "bim-ifc"). Says what the file holds.', input_schema: { type: 'object', properties: { id: { type: 'string', description: 'The exporter id.' }, instance_ids: { type: 'array', items: { type: 'integer' }, description: 'Only these objects (glb: one; stl, 3mf, step: any). Default: the whole model.' } }, required: ['id'] } },
 ];
 
 if (typeof document !== 'undefined') dravo.feature({ id: 'core', activate: activateCore });

@@ -11,6 +11,7 @@
     "dravo/dravo.css",
     "dravo-mode.css",
     "dravo/panels.css",
+    "dravo/materials.css",
     "dravo-hybrid.css"
   ],
   "imports": {
@@ -62,7 +63,13 @@
       "src": "dravo-look.js"
     },
     {
+      "src": "dravo-materials.js"
+    },
+    {
       "src": "dravo-assist.js"
+    },
+    {
+      "src": "dravo-make.js"
     },
     {
       "src": "dravo-addons.js"
