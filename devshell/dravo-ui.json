@@ -1,0 +1,122 @@
+{
+ "note": "The page's icon fonts and its Inter font, served from /assets/dravo-ui/<dir>/ out of devshell/vendor/dravo-ui/ (git-ignored), so the app needs no CDN and works offline. Each is an unmodified copy of the named npm package (\"from\": its folder in the tarball). Check or fetch: node devshell/fetch-dravo-rt.mjs [--check]. Licenses: THIRD_PARTY-DRAVO.md.",
+ "packages": {
+  "tabler-icons": {
+   "npm": "@tabler/icons-webfont",
+   "version": "3.31.0",
+   "license": "MIT",
+   "source": "https://github.com/tabler/tabler-icons",
+   "from": "dist/",
+   "files": [
+    [
+     "LICENSE",
+     1073,
+     "d5a3f948ae5cb95bfc4d2f767ef2bf6a778815b0ddb2d1c48037744cf636518e"
+    ],
+    [
+     "fonts/tabler-icons.ttf",
+     2382348,
+     "c63cae0ba30b9b7309a8df66684bee1daf4862b4ce4387dee9a2b22a28ded29c"
+    ],
+    [
+     "fonts/tabler-icons.woff",
+     1203840,
+     "423d83d62aa35e5ea90005f995919f6d321cdaebbf804cf9fc19d28a89c3bd0f"
+    ],
+    [
+     "fonts/tabler-icons.woff2",
+     820316,
+     "fe36b79a78fef8d71906ae82c63367c6b72f83ba8b53ef2c495e30aba67e59b2"
+    ],
+    [
+     "tabler-icons.min.css",
+     247726,
+     "d63a2fcaa449a9a70499e612e5ee8a14fb4073f11872edcc68e7d477cd9b8b07"
+    ]
+   ]
+  },
+  "bootstrap-icons": {
+   "npm": "bootstrap-icons",
+   "version": "1.11.3",
+   "license": "MIT",
+   "source": "https://github.com/twbs/icons",
+   "from": "font/",
+   "files": [
+    [
+     "LICENSE",
+     1093,
+     "0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969"
+    ],
+    [
+     "bootstrap-icons.min.css",
+     85875,
+     "f643d6fe7e679f9de3e16311600c5ef5cd6b098f7a3a8828fcc29255d2b33e62"
+    ],
+    [
+     "fonts/bootstrap-icons.woff",
+     176032,
+     "bb1de989b83970f6f4e54de1cd974c5cba55b73582da5e1b225a6d0edf029483"
+    ],
+    [
+     "fonts/bootstrap-icons.woff2",
+     130396,
+     "476adf42b40325098fcfa8b36ab3e769186bb4f6ce6a249753e2e1a9c22bf99e"
+    ]
+   ]
+  },
+  "inter": {
+   "npm": "@fontsource-variable/inter",
+   "version": "5.3.2",
+   "license": "OFL-1.1",
+   "source": "https://github.com/rsms/inter",
+   "from": "",
+   "files": [
+    [
+     "LICENSE",
+     4477,
+     "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345"
+    ],
+    [
+     "files/inter-cyrillic-ext-wght-normal.woff2",
+     25988,
+     "3dbdfc81234bd786067d769931f1d0906c68d28680f642b5a3f2de7b46abb0fe"
+    ],
+    [
+     "files/inter-cyrillic-wght-normal.woff2",
+     18780,
+     "1edcfd00add24ab7d3d5615c581ebcfcb05f18490679092d25ed39551dba086c"
+    ],
+    [
+     "files/inter-greek-ext-wght-normal.woff2",
+     11332,
+     "9f4d457df581f97116a801ebbb317f42fd18c15362ac63622dcd783d757de798"
+    ],
+    [
+     "files/inter-greek-wght-normal.woff2",
+     18908,
+     "3200c2fa36ae1ea9bf3090889e9c3fb97cab4422df551400eb46c2dca3c93ae3"
+    ],
+    [
+     "files/inter-latin-ext-wght-normal.woff2",
+     85164,
+     "8bfb02595f5ea5b0869793008207c2b3cd9f8bebb4760c53f761c23c5d80b110"
+    ],
+    [
+     "files/inter-latin-wght-normal.woff2",
+     48368,
+     "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90"
+    ],
+    [
+     "files/inter-vietnamese-wght-normal.woff2",
+     10300,
+     "b3d4ae8f6a279afbc6693def1554dfdd725aa35e3fef0ded09e227c644a858be"
+    ],
+    [
+     "index.css",
+     2414,
+     "85daf1376862aed7ef45155866b3f6fa42c17a9f4ab6d9d7c68c2f66e5c3b8e3"
+    ]
+   ]
+  }
+ }
+}

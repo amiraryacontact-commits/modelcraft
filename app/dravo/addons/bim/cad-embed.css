@@ -1,0 +1,33 @@
+/* Dravo CAD: the Dravo BIM drawing studio in Dravo's look (inlined into its page by devshell/serve.mjs). */
+:root.dravo-cad, :root.dravo-cad[data-accent="orange"] {
+  --accent: #D97757; --accent-rgb: 217,119,87; --accent-ink: #1a0f0a; --accent-hover: #c4664a;
+  --accent-on-light: #b65a3c; --accent-on-dark: #DF7F5F;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+:root.dravo-cad[data-theme="light"] { --bg: #F7F6F3; --paper: #ffffff; }
+:root.dravo-cad[data-theme="dark"] { --bg: #171717; --paper: #1d1d1d; --glass: rgba(33,33,33,.92); }
+
+/* Dravo's own header and switcher drive the page: the studio's header and wizard steps are not shown */
+.dravo-cad .app { grid-template-rows: minmax(0,1fr); background: var(--bg); }
+.dravo-cad header.top { display: none !important; }
+.dravo-cad .ai-hero { display: none !important; }
+
+/* Dravo's switch and CAD bar sit at the top: the studio's own sub-view bar is theirs, its storey bar goes under them */
+.dravo-cad #model-subbar, .dravo-cad #docs-subbar { display: none !important; }
+.dravo-cad .dock-top { top: 96px; }
+.dravo-cad .sub-nav {
+  border-radius: 12px; padding: 3px; gap: 2px;
+  background: var(--glass); border: 1px solid var(--line);
+  box-shadow: 0 6px 24px -4px rgba(15,15,15,.10), 0 1px 3px rgba(15,15,15,.05);
+}
+.dravo-cad .sub-nav button { border-radius: 9px; font-size: 11.5px; }
+.dravo-cad .sub-nav button.is-on { background: var(--accent); color: #fff; }
+
+/* the tool dock: Dravo's rounded glass */
+.dravo-cad .tool-rows .toolbar { border-radius: 14px; }
+.dravo-cad .tool.is-on { background: rgba(var(--accent-rgb), .14); color: var(--accent-text); }
+/* the studio's loader in Dravo's colour (its own script sets the olive/orange accent inline: these win) */
+.tdg-loader, .tdg-preloader-overlay { --tdg-accent: #d97757 !important; --tdg-accent-rgb: 217, 119, 87 !important; }
+.tdg-loader { --tdg-hex-clip: polygon(22% 12%, 78% 12%, 100% 38%, 50% 88%, 0% 38%) !important; }   /* the Dravo mark's gem outline, not a hexagon */
+.tdg-loader .logo { padding: 18% !important; }
+.tdg-loader .logo .dv-mark { overflow: visible; }

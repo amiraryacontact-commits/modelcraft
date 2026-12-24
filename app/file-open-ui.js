@@ -21,7 +21,7 @@ export function mountFileOpen(mnt) {
   // the hidden inputs stay for browsers without the host picker's handles (and for tests: setInputFiles)
   ui.fileOpen.addEventListener('change', () => { const f = ui.fileOpen.files[0]; ui.fileOpen.value = ''; if (f) openFile(f); });
   ui.fileImport.addEventListener('change', () => { const f = ui.fileImport.files[0]; ui.fileImport.value = ''; if (f) mnt.importFile(f); });
-  const isModelFile = (f) => /\.(modelcraft|json|usd|usda|usdc|usdz)$/i.test(f.name);
+  const isModelFile = (f) => /\.(dravo|modelcraft|json|usd|usda|usdc|usdz)$/i.test(f.name);
   const isUsdFile = (f) => /\.(usd|usda|usdc|usdz)$/i.test(f.name);
   const bytesOf = async (f) => (typeof f.bytes === 'function' ? new Uint8Array(await f.bytes()) : new Uint8Array(await f.arrayBuffer()));
   /** A file from the host (picker, double-click, recent list, drop): a model opens, anything else is imported. */
@@ -42,7 +42,15 @@ export function mountFileOpen(mnt) {
   const firstOf = (files) => files.find((f) => /\.(gltf|obj|fbx)$/i.test(f?.name || '')) || files[0];
   fileHost.onOpenFiles(async (files) => { const f = firstOf(files); if (f) await openFromHost(f, { others: files }); });
 
-  async function openFile(file, { recovered = false, noPoints = false } = {}) {
+
+  // Dravo: a file being read is a wait the page shows (the 'cc-busy' event; dravo/kernel.js puts its loader up)
+  const busyEvent = (on, file) => { try { window.dispatchEvent(new CustomEvent('cc-busy', { detail: { key: 'open', on, label: file?.name ? `${file.name} açılır…` : 'Fayl açılır…' } })); } catch { /* no window */ } };
+  async function openFile(file, opts) {
+    if (!isModelFile(file)) return openFileNow(file, opts);
+    busyEvent(true, file);
+    try { return await openFileNow(file, opts); } finally { busyEvent(false, file); }
+  }
+  async function openFileNow(file, { recovered = false, noPoints = false } = {}) {
     if (!isModelFile(file)) { mnt.importFile(file); return false; }
     try {
       if ((file.size || 0) > 200 * 1048576) throw new Error(mnt.t('app.open.toobig'));
@@ -110,9 +118,9 @@ export function mountFileOpen(mnt) {
   /** 0.15 MW.731: File > Open without restore points (a ModelCraft model only). The file on disk is only read; the first Save asks. */
   async function openWithoutPoints() {
     if (!(await confirmDiscard())) return;
-    const [f] = await fileHost.openFile({ types: [{ description: mnt.t('app.file.type.model'), extensions: ['.modelcraft'] }] }).catch((err) => { print(mnt.t('app.open.failed', { error: err.message })); return []; });
+    const [f] = await fileHost.openFile({ types: [{ description: mnt.t('app.file.type.model'), extensions: ['.dravo', '.modelcraft'] }] }).catch((err) => { print(mnt.t('app.open.failed', { error: err.message })); return []; });
     if (!f) return;
-    if (!/\.(modelcraft|json)$/i.test(f.name)) { print(mnt.t('restore.open.only', { name: f.name })); return; }
+    if (!/\.(dravo|modelcraft|json)$/i.test(f.name)) { print(mnt.t('restore.open.only', { name: f.name })); return; }
     if (await openFile(f, { noPoints: true })) ST.saveTarget = f.writable ? f : null;
   }
 

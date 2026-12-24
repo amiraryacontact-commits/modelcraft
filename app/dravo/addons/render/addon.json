@@ -1,0 +1,10 @@
+{
+  "note": "Dravo Render as one add-on package: the model in a real place, seen by a camera, as finished pictures and videos, all in Dravo's own scene (H8 of docs/audit/dravo-hybrid-plan.md). A place is a 360° photograph with its measured light (photo.js; made by devshell/places/bake.py, Baku drawn from its map by devshell/places/baku) and what grows between it and the model (flora.js); weather.js and fall.js bring snow, rain and fog, own.js a person's own HDRI; engine.js holds the list of places, the studio's light and the camera paths. The live picture and the path tracer are Realistik's (dravo-realistic.js). With this folder here the separate Render Studio (dravo-factory.js) stays only as a command of the Addon menu; without it that studio is Dravo Render, as before.",
+  "id": "render",
+  "title": "Dravo Render",
+  "version": "2.0.0",
+  "provides": ["render"],
+  "requires": ["core", "viewbar", "realistic"],
+  "css": ["render.css"],
+  "scripts": [{ "src": "render.js" }]
+}

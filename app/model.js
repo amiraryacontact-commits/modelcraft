@@ -185,23 +185,43 @@ export function meshGeometry(mesh) {
   meshGeo.set(mesh, { v: mesh.v, def: d });
   return d;
 }
+/**
+ * How a mesh's pictures lie on its faces, for faces that have no corner UVs of their own: (paint, the face's three corners as
+ * half-edges) → the image paint with its placement read from layer 'uv' (imagePaintFit). Faces that one placement serves get
+ * the very same paint, so the triangles of a flat side can be joined again. Without the layer, or for other paints: the paint as it is.
+ */
+function uvPaints(mesh) {
+  const UV = mesh.attrArray('uv'), seen = new Map();
+  return (paint, hs) => {
+    if (!UV || !isImagePaint(paint)) return paint;
+    const p = hs.map((h) => mesh.pos(mesh.hV[h])), uv = hs.map((h) => [UV[h * 2], UV[h * 2 + 1]]), n = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+    if (!(len(n) > 0.5)) return paint;
+    const [, , avg] = paint.split('|'), id = imageId(paint), key = id + '|' + avg;
+    if (!seen.has(key)) seen.set(key, []);
+    const list = seen.get(key), k = list.findIndex((x) => dot(x.n, n) > 0.99999 && p.every((q, i) => { const w = imageUV(x.paint, q); return Math.abs(w[0] - uv[i][0]) < 1e-3 && Math.abs(w[1] - uv[i][1]) < 1e-3; }));
+    const hit = k >= 0 ? list.splice(k, 1)[0] : { n, paint: imagePaintFit(id, p, uv, n, avg || null) || paint };
+    list.unshift(hit);   // the last used first, at most 64
+    if (list.length > 64) list.pop();
+    return hit.paint;
+  };
+}
 /** Write a mesh's faces and edges into an empty Def `d` as push/pull geometry. → {faces, split} (split: faces made of triangles). */
 export function geometryFromMesh(mesh, d) {
   const vid = new Int32Array(mesh.nv);
   for (let v = 0; v < mesh.nv; v++) if (!mesh.vertDead(v)) vid[v] = vAdd(d, mesh.pos(v));
   const T = mesh.triangulate({ hidden: true }), byFace = new Map();
   for (let i = 0; i < T.n; i++) { const f = T.face[i]; let a = byFace.get(f); if (!a) byFace.set(f, (a = [])); a.push(i); }
-  const vs = [];
+  const vs = [], placed = uvPaints(mesh), corners = (i) => [T.tri[i * 3], T.tri[i * 3 + 1], T.tri[i * 3 + 2]];
   let split = 0, faces = 0;
   for (let f = 0; f < mesh.nf; f++) {
     if (mesh.faceDead(f)) continue;
-    const paint = mesh.facePaint(f) || undefined, hid = (mesh.fFl[f] & FL_HIDE) !== 0;
+    const paint = mesh.facePaint(f) || undefined, hid = (mesh.fFl[f] & FL_HIDE) !== 0, tris = byFace.get(f) || [];
     mesh.faceVerts(f, vs);
-    if (vs.length === 3 || mesh.facePlanar(f, EPS)) { fAdd(d, [vs.map((v) => vid[v])], paint, undefined, hid); faces++; continue; }
+    if (vs.length === 3 || mesh.facePlanar(f, EPS)) { fAdd(d, [vs.map((v) => vid[v])], tris.length ? placed(paint, corners(tris[0])) : paint, undefined, hid); faces++; continue; }
     split++;
-    for (const i of byFace.get(f) || []) {
+    for (const i of tris) {
       const t = [0, 1, 2].map((k) => vid[mesh.hV[T.tri[i * 3 + k]]]);
-      if (new Set(t).size === 3) { fAdd(d, [t], paint, undefined, hid); faces++; }
+      if (new Set(t).size === 3) { fAdd(d, [t], placed(paint, corners(i)), undefined, hid); faces++; }
     }
   }
   // edges: hard where the mesh's edge is sharp or open, soft elsewhere (and inside a face made of triangles)
@@ -1063,7 +1083,7 @@ export function pushPull(def, fid, distance) {
     if (-distance > t - EPS) distance = -t;
   }
   const map = new Map();
-  for (const v of vids) map.set(v, vAdd(def, add(def.verts.get(v), mul(n, distance))));
+  for (const v of vids) map.set(v, vertexAt(def, add(def.verts.get(v), mul(n, distance))));
   const orig = f.loops.map((l) => l.slice());
   const top = orig.map((l) => l.map((v) => map.get(v)));
   const lone = !solid;
@@ -1072,19 +1092,53 @@ export function pushPull(def, fid, distance) {
   else if (!lone) def.faces.delete(fid);
   const topId = fAdd(def, flip ? top.map((l) => l.slice().reverse()) : top, f.color);
   const sideEdges = [];
+  const sidePlanes = [];
+  const pushPairs = [];
   for (const l of orig) {
     for (let i = 0; i < l.length; i++) {
       const a = l[i], b = l[(i + 1) % l.length], a2 = map.get(a), b2 = map.get(b);
       const quad = [a, b, b2, a2];
-      fAdd(def, [flip ? quad.reverse() : quad], f.color);
+      const qid = fAdd(def, [flip ? quad.reverse() : quad], f.color);
       sideEdges.push(edgeBetween(def, a, a2), edgeBetween(def, a, b));
+      pushPairs.push([a, b], [a2, b2], [a, a2], [b, b2]);
+      const qf = def.faces.get(qid);
+      if (qf) {
+        const qn = faceNormal(def, qf);
+        if (len(qn) > EPS) {
+          const sp = planeFrom(qn, def.verts.get(a));
+          if (!sidePlanes.some((p) => samePlane(p, sp))) sidePlanes.push(sp);
+        }
+      }
     }
   }
   cleanup(def);
   const topFace = def.faces.get(topId);
   if (topFace) reface(def, planeFrom(n, def.verts.get(topFace.loops[0][0])));
+  if (!lone) {
+    for (const sp of sidePlanes) {
+      let coplanarCount = 0;
+      for (const g of def.faces.values()) {
+        if (g.loops.every((l) => l.every((v) => onPlane(sp, def.verts.get(v))))) {
+          if (++coplanarCount >= 2) break;
+        }
+      }
+      if (coplanarCount >= 2) reface(def, sp);
+    }
+  }
   cleanup(def);
-  mergeCoplanar(def, sideEdges.filter((x) => x !== null));
+  if (!lone) {
+    const efClean = edgeFaces(def);
+    let removedAny = false;
+    for (const [u, v] of pushPairs) {
+      const eid = edgeBetween(def, u, v);
+      if (eid !== null && !(efClean.get(key(u, v))?.length)) {
+        eRemove(def, eid);
+        removedAny = true;
+      }
+    }
+    if (removedAny) removeLooseVerts(def);
+  }
+  mergeCoplanar(def, sideEdges.filter((x) => x !== null && def.edges.has(x)));
   // the sides of a pulled circle read as one smooth surface: soften edges between side faces < 25° apart
   const ef2 = edgeFaces(def);
   for (const l of orig) for (const a of l) {
@@ -1430,7 +1484,7 @@ export function dividePlan(def, what, n) {
   const run = curveRun(def, what.curve, what.edge ?? ci.edges[0]);
   if (run.edges.length !== ci.edges.length) ci = { ...ci, ...run, round: false };
   // an arc or circle whose own corners nothing else uses, lying flat in its faces' planes: re-drawn with n segments
-  if (ci.round && ci.flat && (ci.kind === 'arc' || ci.kind === 'circle') && ci.verts.length === ci.segs + (ci.closed ? 0 : 1)) {
+  if (ci.round && ci.flat && (ci.kind === 'arc' || ci.kind === 'circle' || ci.kind === 'polygon') && ci.verts.length === ci.segs + (ci.closed ? 0 : 1)) {
     const ve = vertEdges(def), inner = ci.closed ? ci.verts : ci.verts.slice(1, -1);
     if (inner.every((v) => (ve.get(v) || []).length === 2)) {
       const p0 = def.verts.get(ci.verts[0]), p1 = def.verts.get(ci.verts[1]), u = norm(sub(p0, ci.center));
@@ -1898,7 +1952,7 @@ export const isColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
  * itself, a material gives its colour from afar (the app registers the library's colours with setMaterialColors; a build
  * without the library, such as another app's copy of this kernel, shows a neutral grey). The views draw the texture.
  */
-export const isMaterialPaint = (c) => typeof c === 'string' && /^mat:[a-z0-9][a-z0-9-]{0,39}$/.test(c);
+export const isMaterialPaint = (c) => typeof c === 'string' && /^mat:[a-z0-9][a-z0-9-]{0,79}$/.test(c);   // with a paint's own angle, size and colours (render/materials.js variantId)
 /**
  * An imported texture (0.5 RC.11 (b): SketchUp, glTF): 'img:<id>|ux,uy,uz,u0,vx,vy,vz,v0|#rrggbb' — the image
  * (Model.images), where it lies on the face (u = (ux, uy, uz)·p + u0, v = … in definition coordinates, metres; 1 = one copy
@@ -2289,7 +2343,7 @@ export class Model {
     this.tags = [];               // 0.4 M6: [{name, hidden, color?}] (color: 0.15 VX.9) — a placement's `tag` names one; hidden tags are not drawn
     this.objectSets = [];         // 0.14 MW.379: [{id, name, items: [path]}] (object-sets.js) — objects kept under a name
     this.folders = [];            // 0.14 MW.470: [{id, name, parent (id|null), open, locked}] — Outliner folders that only order the list; a placement's `folder` names one
-    this.units = 'ft-in';
+    this.units = 'mm';
     this.variables = [];          // 0.14 MW.274: [{name, text}] sizes with a name (variables.js); replaced, never edited in place
     this.nextId = 1;
     this.version = 0;
@@ -2301,6 +2355,8 @@ export class Model {
     this.meshes = new Map();   // 0.7 MD.1: every Mesh a definition or an undo step may refer to, uid → Mesh (gcMeshes trims it)
     this._gcAt = 0;
     this.uid = newUid();
+    this.ext = Object.create(null);   // Dravo: per-feature data saved with the file, outside undo (cleanExt)
+    modelFresh(this);
   }
   get root() { return this.defs.get('root'); }
   def(id) { return this.defs.get(id); }
@@ -2464,6 +2520,7 @@ export class Model {
       this.redoStack = [];
       this.dirty = true;
       this.gcSoon();
+      modelChanged(this);
     }
     return r;
   }
@@ -2478,6 +2535,7 @@ export class Model {
     if (s.side) s.side.undo(); else this.restore(s.b);
     this.redoStack.push(s);
     this.bumpSafe(); this.dirty = true;
+    modelChanged(this);
     return s.label;
   }
   /**
@@ -2501,6 +2559,7 @@ export class Model {
     if (s.side) s.side.redo(); else this.restore(s.a);
     this.undoStack.push(s);
     this.bumpSafe(); this.dirty = true;
+    modelChanged(this);
     return s.label;
   }
   /** FX.1192: take back `step` when it is still the newest, as if it never happened (no redo step; `wasDirty` is the unsaved mark from before it). */
@@ -3515,6 +3574,7 @@ export class Model {
         return { id, a: end(dm.a), b: end(dm.b), off: dm.off.slice(), move: dm.move };
       }),
       scenes: this.scenes,
+      ...(!noDefs && this.ext && Object.keys(this.ext).length ? { ext: this.ext } : {}),   // Dravo: in the file, never in an undo copy
       ...(writeSheets(this.sheets) ? { sheets: writeSheets(this.sheets) } : {}),   // 0.16: only when there are sheets
       ...(writeSectionHatch(this.sectionHatch) ? { sectionHatch: writeSectionHatch(this.sectionHatch) } : {}),   // 0.15 MW.417: absent = One color (an older file)
       ...(writePens(this.drawingPens) ? { drawingPens: writePens(this.drawingPens) } : {}),   // 0.16: the pens of a line drawing; only when changed
@@ -3642,10 +3702,10 @@ export class Model {
     dropDangling(this);
     this.folders = cleanFolders(j.folders, defs);   // 0.14 MW.470
     this.objectSets = readObjectSets(j.objectSets);   // 0.14 MW.379: a damaged set is left out
-    this.units = UNIT_KEYS.includes(j.units) ? j.units : 'ft-in';
+    this.units = UNIT_KEYS.includes(j.units) ? j.units : 'mm';
     this.variables = cleanVariables(j.variables);
     this.nextId = Math.max(Number.isInteger(j.nextId) ? j.nextId : 1, maxId + 1);
-    if (!keepHistory) { this.undoStack = []; this.redoStack = []; this.dirty = false; this._base = null; this.uid = newUid(); }
+    if (!keepHistory) { this.undoStack = []; this.redoStack = []; this.dirty = false; this._base = null; this.uid = newUid(); this.ext = cleanExt(j.ext); modelFresh(this); }   // Dravo: an undo restore keeps ext as it is
     if (made) this.bumpSafe(); else this.version++;   // given definitions are new objects or untouched ones
   }
 }
@@ -3653,6 +3713,42 @@ export class Model {
 export const UNIT_KEYS = ['ft-in', 'in', 'ft', 'yd', 'mi', 'mil', 'm', 'cm', 'mm', 'um', 'km'];
 let uidN = 0;
 const newUid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + (uidN++);
+
+/**
+ * Dravo: the file's per-feature data (model.ext, feature id → plain JSON value), checked: a file is untrusted. Ids are
+ * lower-case words (no "__proto__"), at most 64 of them, 4 MB in all; anything else is left out.
+ */
+export const EXT_MAX = 24 * 1024 * 1024;   // a file carries its BIM building (ext.building): about 4 MB at 15 000 elements
+const extSizes = new WeakMap();   // a value is replaced, never changed in place: its size is worked out once
+const extSize = (v) => { if (!v || typeof v !== 'object') return (JSON.stringify(v) || '').length; if (!extSizes.has(v)) extSizes.set(v, JSON.stringify(v).length); return extSizes.get(v); };
+/** Would the file still be read back whole (cleanExt) with `value` as ext[id]? */
+export const extFits = (ext, id, value) => Object.entries(ext || {}).reduce((n, [k, v]) => n + (k === id ? 0 : extSize(v)), extSize(value)) <= EXT_MAX;
+export function cleanExt(raw) {
+  const out = Object.create(null);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let size = 0, n = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (n >= 64 || !/^[a-z][a-z0-9-]{0,39}$/.test(k) || v === undefined) continue;
+    let s;
+    try { s = JSON.stringify(v); } catch { continue; }
+    if (s === undefined || size + s.length > EXT_MAX) continue;
+    size += s.length; n++;
+    out[k] = JSON.parse(s);
+  }
+  return out;
+}
+/** Dravo: tell the page a model changed (a step made, undone or redone), once per task however many steps it made. */
+const changedSoon = new Set();
+function modelChanged(model) {
+  if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent !== 'function' || changedSoon.has(model)) return;
+  changedSoon.add(model);
+  queueMicrotask(() => { changedSoon.delete(model); globalThis.dispatchEvent(new CustomEvent('cc-model-changed', { detail: { model } })); });
+}
+/** Dravo: tell the page a model is new or freshly opened (after the call that made it has finished). */
+function modelFresh(model) {
+  if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+  queueMicrotask(() => globalThis.dispatchEvent(new CustomEvent('cc-model-fresh', { detail: { model, uid: model.uid } })));
+}
 export const STYLE_MODES = ['shaded', 'hidden', 'wire', 'xray'];
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e7;
 const isPt = (p) => Array.isArray(p) && p.length === 3 && p.every(isNum);

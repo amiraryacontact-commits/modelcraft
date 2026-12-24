@@ -9,7 +9,7 @@
  *
  *   const v = new View3D(glCanvas, overCanvas, {model, cam, ui});
  *   v.style = {mode: 'shaded'|'hidden'|'wire'|'xray'|'concept', edges, shadows, sun: {…}};  v.invalidate();
- *   v.textures = {material(key) → THREE.Material | null, uv(p, n) → [u, v], tile?(key) → [w, h] metres}   (tile: a mesh's UVs × it, MT.1)   textures in the shaded style (0.5 RC.7 /
+ *   v.textures = {material(key) → THREE.Material | null, uv(p, n, paint) → [u, v], tile?(key) → [w, h] metres, turn?(paint, u, v) → [u, v], key?(paint) → key}   (tile: a mesh's UVs × it, MT.1)   textures in the shaded style (0.5 RC.7 /
  *                RC.11 (b); ModelCraft sets it): key 'mat:<id>' a library material (UVs from uv()), 'img:<id>' an imported
  *                image (UVs from the face's own placement in its paint); without the hook they show their colour
  *   v.fur = (def, style) → [THREE.Object3D]      fur and hair on a mesh, as lit lines (ModelCraft sets it, grow/fur-view.js)
@@ -102,7 +102,7 @@ export class View3D {
     this.c = {
       bg: t('--sheet', '#f3f6f8'), ink: t('--ink', '#17202b'), ink2: t('--ink-2', '#34404e'), sel: t('--layer-blue', '#1e48c8'),
       red: t('--layer-red', '#b3122e'), magenta: t('--layer-magenta', '#a3237a'), green: t('--layer-green', '#17703a'), blue: t('--layer-blue', '#1e48c8'), grid: t('--grid', '#d5dde5'),
-      front: dark ? '#c9c3b5' : '#f2efe7', back: dark ? '#5d7186' : '#a9bacb',
+      front: dark ? '#c6c5c2' : '#f4f3f1', back: dark ? '#66707a' : '#b9c2ca', edge: dark ? '#85837f' : '#33312f',
       cap: dark ? '#8d96a0' : '#4b5866', section: t('--layer-ochre', '#a8641a'),
     };
     this.scene.background = new THREE.Color(this.c.bg);
@@ -175,13 +175,13 @@ export class View3D {
       const n = faceNormal(def, f);
       const c = f.color ? new THREE.Color(paintHex(f.color)) : front;
       const paint = f.color || dflt;
-      const tkey = isMaterialPaint(paint) ? paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
+      const tkey = isMaterialPaint(paint) ? tex?.key?.(paint) || paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
       if (tex && tkey && tex.material(tkey)) {
         let b = byMat.get(tkey);
         if (!b) { b = { pos: [], nor: [], col: [], uv: [] }; byMat.set(tkey, b); }
         const img = tkey.startsWith('img:');
         for (const t of faceTris(def, f)) for (const v of t) {
-          const p = def.verts.get(v), q = smooth.get(fid + '|' + v) || n, w0 = img ? imageUV(paint, p) : tex.uv(p, n);
+          const p = def.verts.get(v), q = smooth.get(fid + '|' + v) || n, w0 = img ? imageUV(paint, p) : tex.uv(p, n, paint);
           const ts = !img && def.texScale ? def.texScale : 1, w = ts === 1 ? w0 : [w0[0] / ts, w0[1] / ts];   // Material scale: a larger scale draws the pattern larger
           b.pos.push(p[0], p[1], p[2]); b.nor.push(q[0], q[1], q[2]); b.col.push(c.r, c.g, c.b); b.uv.push(w[0], w[1]);
         }
@@ -280,7 +280,7 @@ export class View3D {
       if ((f & 16383) === 16383) yield;
       if (mesh.faceDead(f)) continue;
       const paint = mesh.facePaint(f) || dflt;
-      const tkey = isMaterialPaint(paint) ? paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
+      const tkey = isMaterialPaint(paint) ? tex?.key?.(paint) || paint : isImagePaint(paint) ? 'img:' + imageId(paint) : null;
       if (pvKey) { let i = matKeys.indexOf(pvKey); if (i < 0) { i = matKeys.length; matKeys.push(pvKey); } faceKind[f] = i; continue; }
       if (tex && tkey && !vc?.alone && tex.material(tkey)) { let i = matKeys.indexOf(tkey); if (i < 0) { i = matKeys.length; matKeys.push(tkey); } faceKind[f] = i; }
       else if (bakeUv && !maskA) { let i = matKeys.indexOf('bake:'); if (i < 0) { i = matKeys.length; matKeys.push('bake:'); } faceKind[f] = i; }
@@ -322,10 +322,10 @@ export class View3D {
           if (vc && b.id === 'bake:') { const q4 = vc.at(h), w = vc.white(f) ? white : c; b.col[o] = w.r * q4[0]; b.col[o + 1] = w.g * q4[1]; b.col[o + 2] = w.b * q4[2]; }   // as a plain face
           else if (vc && !uvp) { const q4 = vc.at(h); b.col[o] = q4[0]; b.col[o + 1] = q4[1]; b.col[o + 2] = q4[2]; }   // the texture is the material
           else { b.col[o] = c.r; b.col[o + 1] = c.g; b.col[o + 2] = c.b; }
-          if (uvA) { if (b.ts) { b.uv[u] = uvA[h * 2] * b.ts[0]; b.uv[u + 1] = uvA[h * 2 + 1] * b.ts[1]; } else { b.uv[u] = uvA[h * 2]; b.uv[u + 1] = uvA[h * 2 + 1]; } }
+          if (uvA) { if (b.ts) { const w = tex.turn ? tex.turn(paint, uvA[h * 2] * b.ts[0], uvA[h * 2 + 1] * b.ts[1]) : [uvA[h * 2] * b.ts[0], uvA[h * 2 + 1] * b.ts[1]]; b.uv[u] = w[0]; b.uv[u + 1] = w[1]; } else { b.uv[u] = uvA[h * 2]; b.uv[u + 1] = uvA[h * 2 + 1]; } }
           else if (uvp) { b.uv[u] = 0; b.uv[u + 1] = 0; }
           else if (ik) { b.uv[u] = ik[0] * x + ik[1] * y + ik[2] * z + ik[3]; b.uv[u + 1] = ik[4] * x + ik[5] * y + ik[6] * z + ik[7]; }   // = imageUV(paint, p)
-          else { const w = tex.uv([x, y, z], fn); b.uv[u] = w[0]; b.uv[u + 1] = w[1]; }
+          else { const w = tex.uv([x, y, z], fn, paint); b.uv[u] = w[0]; b.uv[u + 1] = w[1]; }
           b.o++;
         }
         continue;
@@ -700,18 +700,20 @@ export class View3D {
       front = new THREE.MeshBasicMaterial({ color: this.c.bg, side: THREE.DoubleSide, ...common });
       back = null;
     } else {
-      // one pass for both sides (half the triangles to draw): the back of a face takes the back colour in the shader
+      // one pass for both sides (half the triangles to draw): the back of a face takes the back colour in the shader, while the face has no
+      // paint: a painted one wears it on both sides (there is no second paint for the back, and a wall drawn inside out must not stay blue)
       front = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide, ...common });
-      const backColor = new THREE.Color(this.c.back);
+      const backColor = new THREE.Color(this.c.back), plainColor = new THREE.Color(this.c.front);
+      const TWO = 'uniform vec3 backColor;\nuniform vec3 plainColor;\n', BACK = '#include <color_fragment>\n\tif (!gl_FrontFacing && distance(vColor.rgb, plainColor) < 0.003) diffuseColor.rgb = backColor;';
       front.onBeforeCompile = (sh) => {
-        sh.uniforms.backColor = { value: backColor };
-        sh.fragmentShader = 'uniform vec3 backColor;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n\tif (!gl_FrontFacing) diffuseColor.rgb = backColor;');
+        sh.uniforms.backColor = { value: backColor }; sh.uniforms.plainColor = { value: plainColor };
+        sh.fragmentShader = TWO + sh.fragmentShader.replace('#include <color_fragment>', BACK);
       };
       if (st.mode === 'concept') {   // 0.14 MW.579 Conceptual: cool-to-warm tone by how far a face turns to a light fixed to the camera, kept apart by a share of the face colour
         front.onBeforeCompile = (sh) => {
-          sh.uniforms.backColor = { value: backColor };
-          sh.fragmentShader = 'uniform vec3 backColor;\n' + sh.fragmentShader
-            .replace('#include <color_fragment>', '#include <color_fragment>\n\tif (!gl_FrontFacing) diffuseColor.rgb = backColor;')
+          sh.uniforms.backColor = { value: backColor }; sh.uniforms.plainColor = { value: plainColor };
+          sh.fragmentShader = TWO + sh.fragmentShader
+            .replace('#include <color_fragment>', BACK)
             .replace('#include <opaque_fragment>', 'float ccT = smoothstep(0.2, 0.8, dot(normalize(normal), normalize(vec3(-0.45, 0.6, 0.65))) * 0.5 + 0.5);\n\toutgoingLight = mix(vec3(0.22, 0.38, 0.85), vec3(1.0, 0.78, 0.42), ccT) * mix(vec3(1.0), diffuseColor.rgb, 0.55);\n#include <opaque_fragment>');
         };
         front.customProgramCacheKey = () => 'mc-concept';
@@ -720,7 +722,7 @@ export class View3D {
       back = null;
       texBack = new THREE.MeshLambertMaterial({ color: this.c.back, side: THREE.BackSide, ...common });   // behind textured faces (their material is one-sided)
     }
-    const edge = new THREE.LineBasicMaterial({ color: this.c.ink, transparent: faded, opacity: faded ? 0.3 : 1, clippingPlanes: this.clip });
+    const edge = new THREE.LineBasicMaterial({ color: this.c.edge, transparent: faded, opacity: faded ? 0.3 : 1, clippingPlanes: this.clip });
     return { front, back, texBack, edge };
   }
 
@@ -801,7 +803,8 @@ export class View3D {
       const pb = this.placedBox(def, g, wm);
       if (pb) { box = bboxAdd(box, pb.min); box = bboxAdd(box, pb.max); }
       // presentation view (0.6 DC.21): the whole model as it is, so nothing fades outside an open group
-      const active = u.present || (path.length >= u.path.length && u.path.every((x, i) => path[i] === x));
+      // (Dravo: nor in a photo-real view, whatever is open for editing: view.noFade, dravo-realistic.js)
+      const active = u.present || this.noFade || (path.length >= u.path.length && u.path.every((x, i) => path[i] === x));
       const see = !!seeCut && active && !ghost && seeCut.cuts(path);
       const m = see ? seeMats() : active && !ghost ? mats.on : mats.off;
       const own = active || !hideRest;   // its own faces and edges (its placements are visited either way: the open one is inside)
@@ -822,7 +825,7 @@ export class View3D {
           tm.castShadow = st.shadows && !see; tm.receiveShadow = st.shadows && !see;
           parent.add(tm);
           if (closed) { tm.userData.secStyle = ss ? (resolveStyle(this.model, ss.own, ss.tag)?.id || 0) : 0; tm.userData.hatch = hatchOf(g, tm.userData.secStyle); solids.push(tm); }
-          const bm = textured ? m.texBack : m.back;
+          const bm = textured ? (textured.side === THREE.DoubleSide ? null : m.texBack) : m.back;
           if (bm) { const b = new THREE.Mesh(x.geometry, bm); b.castShadow = false; b.receiveShadow = st.shadows; parent.add(b); }
         }
         if (this.fur && def.fur && st.mode !== 'xray' && !see) for (const o of this.fur(def, st)) { parent.add(o); decorated = true; }
@@ -1006,14 +1009,14 @@ float ccInk(float kind, vec2 q) {
     const axis = (dir, color) => {
       const o = apply(am, [0, 0, 0]), p = apply(am, mul(dir, L)), n = apply(am, mul(dir, -L));
       const pos = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...o), new THREE.Vector3(...p)]);
-      this.extras.add(new THREE.Line(pos, this.xmat('axis+' + color, () => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 }))));
-      const dm = this.xmat('axis-' + color, () => new THREE.LineDashedMaterial({ color, transparent: true, opacity: 0.6 }));
+      this.extras.add(new THREE.Line(pos, this.xmat('axis+' + color, () => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8, userData: { axis: 0.8 } }))));
+      const dm = this.xmat('axis-' + color, () => new THREE.LineDashedMaterial({ color, transparent: true, opacity: 0.6, userData: { axis: 0.6 } }));
       dm.dashSize = dm.gapSize = R / 60;
       const neg = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...o), new THREE.Vector3(...n)]), dm);
       neg.computeLineDistances();
       this.extras.add(neg);
     };
-    if (!u.present && !u.hideAxes) { axis([1, 0, 0], this.c.red); axis([0, 1, 0], this.c.green); axis([0, 0, 1], this.c.blue); }
+    if (!u.present && !u.hideAxes && !this.noFade) { axis([1, 0, 0], this.c.red); axis([0, 1, 0], this.c.green); axis([0, 0, 1], this.c.blue); }
     // 0.13 ORS4.33: the floor grid (a square of lines on the drawing floor; the two through the origin drawn stronger)
     if (u.floorGrid && !u.present) {
       const fg = floorGridLines(R * 1.2), segs = (from, to) => {
@@ -1154,15 +1157,24 @@ float ccInk(float kind, vec2 q) {
       if (grow) r.setSize(this.w, this.h, false); else r.setViewport(0, 0, this.w, this.h);
     }
   }
+  /** Dravo: work of a feature around each frame, without replacing draw(): `{ before(), built(), drawn(cam), after() }` (built: the scene is up to date, not drawn yet; drawn: its picture is on the canvas, a saved picture's too) → a function that takes it away. */
+  addDrawHook(h) {
+    (this.drawHooks ||= new Set()).add(h);
+    this.invalidate?.();
+    return () => { this.drawHooks.delete(h); this.invalidate?.(); };
+  }
   draw() {
     const t0 = this.onFrame ? performance.now() : 0;   // 0.13 MW.117: the Speed meter's hook; unset = one check
+    if (this.drawHooks?.size) for (const h of this.drawHooks) h.before?.();
     const u = this.ui();
     this.softCheck?.();   // 0.14 MW.237: the Soften preview follows a model that changed under it
     const key = this.model.version + '|' + u.path.join('/') + '|' + JSON.stringify(this.style) + '|' + u.sel.map((s) => s.t + s.id).join(',') + '|' + this.c.bg + '|' + !!u.present + '|' + !!u.hideRest + '|' + !!u.showHidden + '|' + !!u.softDashed + '|' + (this.softRev || 0) + '|' + (this.seeCut?.sig || '');
     if (key !== this.builtFor) { this.build(); this.builtFor = key; }
     if (this.meshEditState) this.buildMeshEdit();   // 0.7 MD.2: the mesh being edited
     if (this.curveEditState) this.buildCurveEdit();   // 0.7 MD.6: the curve being edited
+    if (this.drawHooks?.size) for (const h of this.drawHooks) h.built?.();
     this.cam.clip(this.radius || 20);
+    if (this.reach) this.cam.far = Math.max(this.cam.far, this.cam.distance + this.reach);   // Dravo: a world round the model (dravo-realistic.js)
     this.floats?.draw();   // 0.14 MW.156: floating views that are stale; before the others, which draw over the same canvas
     this.panes?.drawOthers();   // 0.9 RH.1: the other views of a four-view window are drawn first; the active one last, so it is what stays on the canvas
     const tc = this.tcam;
@@ -1180,6 +1192,7 @@ float ccInk(float kind, vec2 q) {
       ? this.lod?.apply((def) => (!!this.meshEditState && (def.mesh === this.meshEditState.mesh || def.shown === this.meshEditState.mesh)) || this.uvPreview?.defId === def.id) : null;
     try { this.drawScene(tc); } finally { lodBack?.(); }
     this.drawOverlay(u);
+    if (this.drawHooks?.size) for (const h of this.drawHooks) h.after?.();
     this.onFrame?.(t0, performance.now());
   }
 
@@ -1191,7 +1204,11 @@ float ccInk(float kind, vec2 q) {
   stereoOn() { return !!(this.stereo && this.stereo.on && this.cam.persp); }
   drawScene(tc) {
     this.underlay?.();   // MW.534: the map under the model follows its square (map-under-mc.js)
-    if (!this.stereoOn()) { this.renderer.render(this.scene, tc); return; }
+    if (!this.stereoOn()) {
+      this.renderer.render(this.scene, tc);
+      if (this.drawHooks?.size) for (const h of this.drawHooks) h.drawn?.(tc);
+      return;
+    }
     const st = this.stereo, focus = this.cam.distance * (Number.isFinite(st.depth) && st.depth > 0 ? st.depth : 1);
     const eyes = stereoEyes(this.cam, { focus, eye: focus / 30 * (Number.isFinite(st.strength) ? st.strength : 1) });
     this.stereoPass ||= new StereoPass(THREE, this.renderer);
@@ -1399,8 +1416,50 @@ float ccInk(float kind, vec2 q) {
       }
       g.globalAlpha = 1;
     }
-    if (o.poly) for (let i = 0; i < o.poly.length; i++) line(o.poly[i], o.poly[(i + 1) % o.poly.length], o.polyKind ? this.color(o.polyKind) : this.c.ink, 1.5);
-    for (const l of o.lines || []) line(l.a, l.b, this.color(l.kind), l.dash ? 1.25 : 2, l.dash ? [6, 4] : null);
+    if (o.poly) for (let i = 0; i < o.poly.length; i++) line(o.poly[i], o.poly[(i + 1) % o.poly.length], o.polyKind ? this.color(o.polyKind) : this.c.ink, 1.75);
+    // Mini 3-axis RGB hairline gizmo at Line start anchor
+    if (o.gizmoOrigin) {
+      const p0 = o.gizmoOrigin;
+      const s0 = this.cam.project(p0, vp);
+      if (s0) {
+        g.save();
+        g.setLineDash([]);
+        g.lineWidth = 1.2;
+        g.globalAlpha = 0.7;
+        for (const [vec, col] of [[[1, 0, 0], '#EF4444'], [[0, 1, 0], '#22C55E'], [[0, 0, 1], '#3B82F6']]) {
+          const s1 = this.cam.project(add(p0, vec), vp);
+          if (!s1) continue;
+          const dx = s1[0] - s0[0], dy = s1[1] - s0[1], d = Math.hypot(dx, dy);
+          if (d < 0.5) continue;
+          const ux = (dx / d) * 20, uy = (dy / d) * 20;
+          g.strokeStyle = col;
+          g.beginPath(); g.moveTo(s0[0] - ux * 0.35, s0[1] - uy * 0.35); g.lineTo(s0[0] + ux, s0[1] + uy); g.stroke();
+        }
+        g.restore();
+      }
+    }
+    for (const l of o.lines || []) {
+      const col = l.kind === 'dravo-guide' ? '#D97757' : this.color(l.kind);
+      const isInfer = l.kind === 'axis-x' || l.kind === 'axis-y' || l.kind === 'axis-z' || l.kind === 'parallel' || l.kind === 'perp' || l.kind === 'lock';
+      const w = l.thin ? 1.15 : l.dash ? 1.5 : isInfer ? 2.5 : 2;
+      const dash = Array.isArray(l.dash) ? l.dash : l.dash ? [6, 4] : null;
+      g.save();
+      if (l.faint) g.globalAlpha = 0.55;
+      else if (l.thin) g.globalAlpha = 0.85;
+      line(l.a, l.b, col, w, dash);
+      g.restore();
+    }
+    for (const ap of o.alignPoints || []) {
+      const s = this.cam.project(ap, vp);
+      if (!s) continue;
+      g.save();
+      g.setLineDash([]);
+      g.strokeStyle = '#D97757';
+      g.fillStyle = 'rgba(217, 119, 87, 0.25)';
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(s[0], s[1], 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.restore();
+    }
     for (const p of o.points || []) this.cross(g, this.cam.project(p, vp), this.c.ink2);
     // a curve's points while it is edited (M27): squares, the one under the pointer filled
     (o.grips || []).forEach((p, i) => {
@@ -1436,16 +1495,52 @@ float ccInk(float kind, vec2 q) {
       const s = this.cam.project(o.marker.p, vp);
       if (s) this.markerAt(g, s, o.marker.kind);
     }
-    if (o.tip && u.mouse) {
-      g.setLineDash([]);
-      g.font = '600 12px Archivo, system-ui, sans-serif';
-      const w = g.measureText(o.tip).width + 10;
-      let x = u.mouse.x + 16, y = u.mouse.y + 18;
-      if (x + w > this.w - 4) x = u.mouse.x - w - 12;
-      if (y + 20 > this.h - 4) y = u.mouse.y - 28;
-      g.fillStyle = this.c.bg; g.strokeStyle = this.c.ink; g.lineWidth = 1;
-      g.fillRect(x, y, w, 19); g.strokeRect(x + 0.5, y + 0.5, w - 1, 18);
-      g.fillStyle = this.c.ink; g.fillText(o.tip, x + 5, y + 13.5);
+    if ((o.tip || o.marker) && u.mouse) {
+      const vcbEl = document.querySelector('[data-vcb]');
+      const liveVal = vcbEl && vcbEl.value && (o.lines?.length || o.poly?.length || o.faces?.length) ? vcbEl.value.trim() : '';
+      const label = o.tip && liveVal ? `${o.tip}  ·  ${liveVal}` : (o.tip || liveVal);
+      if (label) {
+        g.save();
+        g.setLineDash([]);
+        g.font = '500 11.5px Inter, system-ui, sans-serif';
+        const dotKind = o.marker?.kind || '';
+        const dotColor = dotKind === 'end' ? '#10B981'
+          : dotKind === 'mid' ? '#06B6D4'
+          : dotKind === 'edge' || dotKind === 'guide' ? '#EF4444'
+          : dotKind === 'face' ? '#3B82F6'
+          : dotKind === 'axis-x' ? '#EF4444'
+          : dotKind === 'axis-y' ? '#22C55E'
+          : dotKind === 'axis-z' ? '#3B82F6'
+          : dotKind === 'parallel' || dotKind === 'perp' ? '#D946EF'
+          : '#D97757';
+        const padL = dotKind ? 18 : 9;
+        const w = g.measureText(label).width + padL + 9;
+        const h = 23;
+        let x = u.mouse.x + 16, y = u.mouse.y + 18;
+        if (x + w > this.w - 8) x = u.mouse.x - w - 12;
+        if (y + h > this.h - 8) y = u.mouse.y - h - 10;
+        g.shadowColor = 'rgba(0,0,0,0.16)';
+        g.shadowBlur = 10;
+        g.shadowOffsetY = 3;
+        g.fillStyle = this.c.bg;
+        g.strokeStyle = dotKind ? dotColor : 'rgba(128,128,128,0.28)';
+        g.lineWidth = 1;
+        g.beginPath();
+        if (g.roundRect) g.roundRect(x, y, w, h, 7);
+        else g.rect(x, y, w, h);
+        g.fill();
+        g.shadowColor = 'transparent';
+        g.stroke();
+        if (dotKind) {
+          g.fillStyle = dotColor;
+          g.beginPath();
+          g.arc(x + 9.5, y + h / 2, 3.2, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.fillStyle = this.c.ink;
+        g.fillText(label, x + padL, y + 15.2);
+        g.restore();
+      }
     }
   }
   /** A dimension: extension lines, the dimension line with ticks at its ends, and its length in a box. */
@@ -1577,14 +1672,34 @@ float ccInk(float kind, vec2 q) {
     g.fillStyle = color; g.textAlign = 'center'; g.fillText(text, l.M[0], b.y + b.h * 0.7); g.textAlign = 'start';
   }
   markerAt(g, s, kind) {
-    const col = this.color(kind);
-    g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = col; g.fillStyle = col;
+    const col = kind === 'end' ? '#10B981'
+      : kind === 'mid' ? '#06B6D4'
+      : kind === 'edge' || kind === 'guide' ? '#EF4444'
+      : kind === 'face' ? '#3B82F6'
+      : kind === 'center' || kind === 'origin' ? '#D97757'
+      : this.color(kind);
     const [x, y] = s;
-    g.beginPath();
-    if (kind === 'end' || kind === 'mid' || kind === 'center' || kind === 'origin' || kind === 'guidept') { g.arc(x, y, 5.5, 0, Math.PI * 2); g.globalAlpha = 0.35; g.fill(); g.globalAlpha = 1; g.stroke(); }
-    else if (kind === 'edge' || kind === 'guide') { g.rect(x - 4.5, y - 4.5, 9, 9); g.stroke(); }
-    else if (kind === 'face') { g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke(); }
-    else { g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); }
+    g.save();
+    g.setLineDash([]);
+    // Crisp halo for instant contrast on both Light and Dark canvases
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = 3.5;
+    if (kind === 'end' || kind === 'mid' || kind === 'center' || kind === 'origin' || kind === 'guidept') {
+      g.beginPath(); g.arc(x, y, 5.2, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = col; g.fill();
+      g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
+    } else if (kind === 'edge' || kind === 'guide') {
+      g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+      g.strokeStyle = col; g.lineWidth = 2; g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+    } else if (kind === 'face') {
+      const diamond = () => { g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); };
+      diamond(); g.stroke();
+      g.strokeStyle = col; g.fillStyle = 'rgba(59,130,246,0.22)'; g.lineWidth = 1.8; diamond(); g.fill(); g.stroke();
+    } else {
+      g.beginPath(); g.arc(x, y, 3.8, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = col; g.fill();
+    }
+    g.restore();
   }
   cross(g, s, color) {
     if (!s) return;

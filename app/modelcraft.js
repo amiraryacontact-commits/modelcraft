@@ -218,7 +218,8 @@ function init(root) {
   // (0.7 UNITS: or the length unit starred in Settings › General › Units, when ModelCraft has it)
   const MC_UNITS = Object.keys(UNIT_LABELS);   // the model units ModelCraft has (ids as in the shared table)
   // (0.7.1 71.13: Preferences › New models first, when it keeps a start)
-  const newUnits = () => readTemplate(MC_UNITS)?.units || defaultUnit('length', { offer: MC_UNITS, fallback: localeUnits((navigator.languages && navigator.languages[0]) || navigator.language || '') });
+  const savedUnit = (() => { try { const u = localStorage.getItem('sg-units'); return MC_UNITS.includes(u) ? u : null; } catch { return null; } })();
+  const newUnits = () => savedUnit || readTemplate(MC_UNITS)?.units || 'mm';
   model.units = newUnits();
 
   // ---- host for the tools ----
@@ -369,7 +370,7 @@ function init(root) {
   window.modelcraft = { selFilter, viewports, docData: () => docData, file: () => JSON.parse(modelText()), model, cam, tools, view, host, ui, viewCube, axisIcon, cubeView: cubeOpts.getView, presenting: () => ST.presentation,
     afterHistory, print, get timeline() { return ST.timeline; }, get xrmc() { return ST.xrmc; },
     setWorkspace, get workspace() { return ST.wsId; },   // 0.7: workspaces (tests, the console)
-    get fileName() { return ST.fileName; }, get sceneIndex() { return ST.sceneIndex; }, goScene: (i) => goScene(i),
+    get fileName() { return ST.fileName; }, get untitled() { return ST.fileName === t('app.file.untitled'); }, get sceneIndex() { return ST.sceneIndex; }, goScene: (i) => goScene(i),
     // 0.8 EG.41 (round 3): what the person is looking at, in plan (live.js here(): "Give it what I'm looking at" in Studio Live)
     here: () => {
       const pts = [], z0 = cam.target[2], far = 1e5;
@@ -669,7 +670,8 @@ function init(root) {
   // ---- tools: buttons and pressed state ----
   const setTool = (name, arg) => {
     // 0.7: Model's tools work in the Model workspace (the others bring their own)
-    if (ST.wsId !== 'model' && name !== 'select') { print(t('app.ws.model_tool', { ws: t(getWorkspace(ST.wsId).labelKey) })); return; }
+    // (Dravo: a workspace that can go on afterwards lets the camera tools in: getWorkspace().camera, ws-sculpt.js)
+    if (ST.wsId !== 'model' && name !== 'select' && !(getWorkspace(ST.wsId).camera && ['orbit', 'pan', 'zoom'].includes(name))) { print(t('app.ws.model_tool', { ws: t(getWorkspace(ST.wsId).labelKey) })); return; }
     tools.set(name, arg);
     ST.shell?.tool(name);   // 0.8 EG.23: lessons hear which tool ran
     for (const b of tearAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === name));
@@ -798,6 +800,8 @@ function init(root) {
     get importFile() { return importFile; },
     get t() { return t; },
   });
+  // Dravo (dravo-core.js): the page's own tool and command switches, for the shared core (one set of tools for every add-on)
+  Object.assign(window.modelcraft, { act, setTool, zoomExtents, download, frameSelection, onSelection: (fn) => { selListeners.add(fn); return () => selListeners.delete(fn); } });
   ST.groupBool = mountGroupBool({ model, host, solidsLib, print, t, afterHistory });   // 0.14 MW.514
   setMeshHooks(ST.groupBool.hooks);
   host.meshParts = mountMeshParts({ model, host, print, ask, settle: () => view.settle(), refresh: () => { scheduleInfo(); view.invalidate(); } });   // 0.15: Separate / Combine meshes
@@ -1023,7 +1027,7 @@ function init(root) {
     get t() { return t; },
   });
   function download(bytes, name, type) { return fileHost.download(bytes instanceof Blob || typeof bytes === 'string' ? bytes : new Blob([bytes], { type }), name, type); }
-  function base() { return ST.fileName.replace(/\.(modelcraft|json|usd|usda|usdc|usdz)$/i, '') || t('app.file.untitled'); }
+  function base() { return ST.fileName.replace(/\.(dravo|modelcraft|json|usd|usda|usdc|usdz)$/i, '') || t('app.file.untitled'); }
   // ---- 0.8 SU.747b (round 3, model_PART_3): NURBS curves and surfaces — the shared Surfaces panel (nurbs-ui/) over cc-nurbs (nurbs/),
   // ModelCraft's adapter surfaces-mc.js. Loaded on first use, or at once when an opened file carries a patch set (addons.nurbs). ----
   ST.surfaces = null; ST.surfacesLoading = null;
@@ -1289,6 +1293,9 @@ function init(root) {
   }
   window.modelcraft.fileText = () => modelText();   // tests: what Save writes
   window.modelcraft.fileTextAsync = () => modelTextAsync();   // 0.10 PERF.38: the same text from the worker pool (Save in place, autosave)
+  // Dravo's start screen: a project's text opened, or a new one begun, as File > Open and File > New do (unsaved work is asked about); false: not done
+  window.modelcraft.openText = async (text, name) => (await confirmDiscard()) && openFile({ name: name + '.dravo', size: text.length, text: async () => text });
+  window.modelcraft.newFile = async () => { if (!(await confirmDiscard())) return false; newModel(); return true; };
   window.modelcraft.exportAsync = async (kind) => { const w = await exportInWorker(kind); return w && (w.bytes || w.text); };   // tests and perf-010.mjs: an export from the pool (null: none)
 
   async function confirmDiscard() {
@@ -1336,7 +1343,7 @@ function init(root) {
       const copy = typeof rec.data === 'string' ? rec.data : (rec.data && rec.data.kind === 'm3d' ? recoverModelText(rec) : null);   // 0.10: the old whole text, or a base and its changes
       if (typeof copy !== 'string') throw new Error('This copy is empty.');   // i18n-ignore: shown by the shell's dialog for a damaged copy
       const name = String(rec.meta?.name || rec.name || 'Recovered.modelcraft');
-      const ok = await openFile({ name: /\.modelcraft$/i.test(name) ? name : name + '.modelcraft', size: copy.length, text: async () => copy }, { recovered: true });
+      const ok = await openFile({ name: /\.(dravo|modelcraft)$/i.test(name) ? name : name + '.modelcraft', size: copy.length, text: async () => copy }, { recovered: true });
       if (!ok) throw new Error('This copy could not be read.');   // i18n-ignore: shown by the shell's dialog
       ST.seenVersion = -1;
     },

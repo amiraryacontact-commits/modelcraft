@@ -6,8 +6,10 @@
  *   libTextures(id, size = 256) → {map, bump, w, h, size: [w, h] metres} | null   cached per (id, size); map is sRGB, bump
  *                                  carries the height in red and the roughness in green (three reads .r for bump, .g for
  *                                  roughness), both repeat. Callers never dispose them (they are shared): disposeLibTextures().
- *   libMaterial(id, {size, clipping, front, lambert, fog}) → THREE.Material   a new material using the cached textures; UVs
+ *   libMaterial(id, {size, clipping, front, lambert, fog, live}) → THREE.Material (live: onSharper of liveTextures)   a new material using the cached textures; UVs
  *                                  in metres (materials.js planarUVs), so the textures repeat every `size` metres
+ *   liveTextures(id, onSharper) → the same set for a view that is on screen: a small picture at once, the sharp one (512) drawn in a worker
+ *                                  (tex-async.js) and put into the same textures when it is ready (onSharper then: draw again)
  *   uvTransform(tex, sizeM)        set a texture's repeat so UVs in metres land on one copy per `sizeM`
  *   swatchPixels(id, px) → {w, h, data: Uint8ClampedArray}   a small square for a library button (the texture's corner)
  *   imageTexture({mime, data}, onLoad) → THREE.Texture           an imported image (base64) as a repeating texture; the
@@ -25,6 +27,8 @@
 import * as THREE from 'three';
 import { material, onMaterialsChanged } from './materials.js';
 import { makeTexture } from './textures.js';
+import { packBump } from './tex-tools.js';
+import { textureAsync } from './tex-async.js';
 
 const cache = new Map();
 
@@ -86,12 +90,50 @@ export function libTextures(id, size = 256) {
   const key = id + '@' + size;
   let c = cache.get(key);
   if (c) return c;
+  if (m.base && !m.recolored) {   // a paint's own size or direction: the same pictures (one upload), another repeat
+    const b = libTextures(m.base, size);
+    c = { ...b, map: b.map.clone(), bump: b.bump.clone(), size: m.tex.size };
+    uvTransform(c.map, c.size); uvTransform(c.bump, c.size);
+    cache.set(key, c);
+    return c;
+  }
   const t = makeTexture(m.tex, size);
-  const br = new Uint8ClampedArray(t.w * t.h * 4);
-  for (let i = 0; i < t.w * t.h; i++) { br[i * 4] = t.height[i] * 255; br[i * 4 + 1] = t.rough[i] * 255; br[i * 4 + 2] = 0; br[i * 4 + 3] = 255; }
-  c = { map: dataTexture(t.albedo, t.w, t.h, true), bump: dataTexture(br, t.w, t.h, false), w: t.w, h: t.h, size: m.tex.size || [1, 1] };
+  c = { map: dataTexture(t.albedo, t.w, t.h, true), bump: dataTexture(packBump(t), t.w, t.h, false), w: t.w, h: t.h, size: m.tex.size || [1, 1] };
   uvTransform(c.map, c.size); uvTransform(c.bump, c.size);
   cache.set(key, c);
+  return c;
+}
+
+const LIVE = 512, QUICK = 64;
+export function liveTextures(id, onSharper = null) {
+  const m = material(id);
+  if (!m || m.node || !m.tex) return libTextures(id);
+  const key = id + '@live', own = m.base && !m.recolored ? m.base : id;   // own: whose pictures they are
+  let c = cache.get(key);
+  if (!c) {
+    if (own !== id) {
+      const b = liveTextures(own);
+      c = { ...b, map: b.map.clone(), bump: b.bump.clone(), size: m.tex.size };
+      uvTransform(c.map, c.size); uvTransform(c.bump, c.size);
+    } else {
+      c = { ...libTextures(id, QUICK) };
+      cache.delete(id + '@' + QUICK);
+      c.waits = [];
+      textureAsync(m.tex, LIVE).then((t) => {
+        for (const [k, data] of [['map', t.albedo], ['bump', t.br]]) {
+          const users = [...cache].filter(([q]) => q.endsWith('@live')).map(([, x]) => x[k]).filter((x) => x && x.source === c[k].source);
+          for (const x of users) x.dispose();   // the size changes: the picture on the graphics card is made anew
+          c[k].source.data = { data, width: t.w, height: t.h };
+          for (const x of users) x.needsUpdate = true;
+        }
+        const w = c.waits; c.waits = null;
+        for (const f of w) f();
+      }, (e) => { c.waits = null; console.warn('texture', id, e); });
+    }
+    cache.set(key, c);
+  }
+  const root = own === id ? c : cache.get(own + '@live');
+  if (onSharper && root?.waits) root.waits.push(onSharper);
   return c;
 }
 
@@ -178,7 +220,7 @@ function setGeo(mat, geo) {
 }
 function nodeMaterial(m, { size, clipping, front, lambert, fog }) {
   const common = { side: front ? THREE.FrontSide : THREE.DoubleSide, fog, clippingPlanes: clipping, clipShadows: true };
-  const mat = lambert ? new THREE.MeshLambertMaterial({ ...common, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+  const mat = lambert ? new THREE.MeshLambertMaterial({ ...common, shadowSide: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
     : new THREE.MeshStandardMaterial({ ...common, shadowSide: THREE.BackSide });
   setNodeMaterial(mat, m, size, lambert);
   live.push({ ref: new WeakRef(mat), id: m.id, size, lambert });
@@ -194,15 +236,17 @@ onMaterialsChanged(() => {
   }
 });
 
-export function libMaterial(id, { size = 256, clipping = [], front = false, lambert = false, fog = false } = {}) {
+export function libMaterial(id, { size = 256, clipping = [], front = false, lambert = false, fog = false, live = null } = {}) {
   const m = material(id);
   if (!m) return null;
   if (m.node) return nodeMaterial(m, { size, clipping, front, lambert, fog });
-  const tx = libTextures(id, size);
+  const tx = live ? liveTextures(id, live) : libTextures(id, size);
   const common = { side: front ? THREE.FrontSide : THREE.DoubleSide, fog, clippingPlanes: clipping, clipShadows: true };
   if (lambert) {
     // the live 3D views: Lambert like the rest of the view, the texture on a white base
-    return new THREE.MeshLambertMaterial({ ...common, color: tx ? 0xffffff : m.color, map: tx ? tx.map : null, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const mat = new THREE.MeshLambertMaterial({ ...common, shadowSide: THREE.BackSide, color: tx ? 0xffffff : m.color, map: tx ? tx.map : null, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    mat.userData.ccMat = id;   // whose look it is: the Realistic mode shows glass as glass
+    return mat;
   }
   if (m.glass > 0) {
     return new THREE.MeshPhysicalMaterial({ ...common, color: m.color, roughness: m.rough, metalness: m.metal, transparent: true, opacity: Math.max(0.08, 1 - m.glass), depthWrite: false, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.4 });
@@ -263,7 +307,7 @@ export function imageTexture(im, onLoad) {
 export function imageTextureReady(im) { return new Promise((res) => { const t = imageTexture(im, (ok) => res(ok ? t : null)); }); }
 export function imageMaterial(tex, { lambert = false, front = false, clipping = [] } = {}) {
   const common = { side: front ? THREE.FrontSide : THREE.DoubleSide, fog: false, clippingPlanes: clipping, clipShadows: true, map: tex, color: 0xffffff };
-  return lambert ? new THREE.MeshLambertMaterial({ ...common, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+  return lambert ? new THREE.MeshLambertMaterial({ ...common, shadowSide: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
     : new THREE.MeshStandardMaterial({ ...common, roughness: 0.7, metalness: 0, shadowSide: THREE.BackSide });
 }
 

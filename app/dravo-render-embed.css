@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Dravo Render: the 3DGEN Render Studio's page in Dravo's look (devshell/render/vite.dravo.mjs adds it).
+   One font (Inter, Dravo's own copy), Dravo's accent in place of the studio's orange, Dravo's mark in its loader.
+   Inside Dravo the studio's own header and studios panel go: Dravo's starter and view switch are those. */
+html[data-dravo="render"] {
+  --tw-aqua: #DF7F5F; --tw-aqua-rgb: 223, 127, 95;
+  --tw-sun: #C96A4B; --tw-sun-rgb: 201, 106, 75;
+  --tw-font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+html[data-dravo="render"] body, html[data-dravo="render"] button, html[data-dravo="render"] input, html[data-dravo="render"] select,
+html[data-dravo="render"] textarea { font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif !important; }
+html[data-dravo="render"] .loader-logo { width: 72px; height: auto; color: #DF7F5F; }
+html[data-dravo="render"] .loader-title { background: none !important; -webkit-text-fill-color: #DF7F5F; color: #DF7F5F !important; }   /* one plain colour, Dravo's */
+html[data-dravo="render"] .loader-env[aria-checked="true"] { border-color: #DF7F5F; box-shadow: 0 0 0 1px #DF7F5F, 0 16px 40px -18px rgba(0, 0, 0, .7); }
+html[data-dravo="render"] .loader-env:hover:not(:disabled) { border-color: rgba(223, 127, 95, .6); }
+html[data-dravo="render"] .loader-env[aria-checked="true"] img { filter: drop-shadow(0 0 6px rgba(223, 127, 95, .55)); }
+html[data-dravo="render"] .loader-env-text { background-image: linear-gradient(90deg, rgba(223, 127, 95, 0), rgba(223, 127, 95, .85) 18%, rgba(223, 127, 95, .85) 82%, rgba(223, 127, 95, 0)); }
+html[data-dravo="render"].in-dravo .eco-header, html[data-dravo="render"].in-dravo #eco-panel { display: none !important; }
+html[data-dravo="render"] ::selection { background: rgba(223, 127, 95, .35); }

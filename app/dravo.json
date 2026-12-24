@@ -1,0 +1,101 @@
+{
+  "note": "The Dravo layer of the page, in one place (nothing from a CDN: vendorCss is served by the app, devshell/dravo-ui.json): serve.mjs (pre-rendered index.html) and render.php (dev shell and editions) both read it. Paths: css and scripts relative to the app build; imports relative to the site root. addons: add-on package folders (each with an addon.json: its css and scripts, relative to the folder), put in after these; a folder that is not there is left out.",
+  "vendorCss": [
+    "/assets/dravo-ui/tabler-icons/tabler-icons.min.css",
+    "/assets/dravo-ui/bootstrap-icons/bootstrap-icons.min.css"
+  ],
+  "css": [
+    "dravo/fonts.css",
+    "sketchgen-theme.css",
+    "dravo/ui.css",
+    "dravo/dravo.css",
+    "dravo-mode.css",
+    "dravo/panels.css",
+    "dravo/materials.css",
+    "dravo-hybrid.css"
+  ],
+  "imports": {
+    "three": "assets/dravo-rt/three/build/three.module.js",
+    "three/webgpu": "assets/dravo-rt/three/build/three.webgpu.js",
+    "three/tsl": "assets/dravo-rt/three/build/three.tsl.js",
+    "three/examples/jsm/": "assets/dravo-rt/three/examples/jsm/",
+    "three-gpu-pathtracer": "assets/dravo-rt/three-gpu-pathtracer/src/index.js",
+    "three-gpu-pathtracer/webgpu": "assets/dravo-rt/three-gpu-pathtracer/src/webgpu/index.js",
+    "three-mesh-bvh": "assets/dravo-rt/three-mesh-bvh/src/index.js",
+    "three-mesh-bvh/webgpu": "assets/dravo-rt/three-mesh-bvh/src/webgpu/index.js",
+    "oidn-webgpu": "assets/dravo-rt/oidn-webgpu/oidn.js",
+    "oidn-weights": "assets/dravo-rt/oidn/rt_hdr_alb_nrm.tza"
+  },
+  "scripts": [
+    {
+      "src": "sketchgen-tabler.js",
+      "defer": true
+    },
+    {
+      "src": "sketchgen-param-hud.js"
+    },
+    {
+      "src": "sketchgen-follow-studio.js"
+    },
+    {
+      "src": "sketchgen-face-studio.js"
+    },
+    {
+      "src": "dravo-core.js"
+    },
+    {
+      "src": "dravo-viewbar.js"
+    },
+    {
+      "src": "dravo-ai.js"
+    },
+    {
+      "src": "dravo-i18n.js",
+      "defer": true
+    },
+    {
+      "src": "dravo-shell.js"
+    },
+    {
+      "src": "dravo-mode.js"
+    },
+    {
+      "src": "dravo-look.js"
+    },
+    {
+      "src": "dravo-materials.js"
+    },
+    {
+      "src": "dravo-assist.js"
+    },
+    {
+      "src": "dravo-make.js"
+    },
+    {
+      "src": "dravo-addons.js"
+    },
+    {
+      "src": "dravo-hybrid.js"
+    },
+    {
+      "src": "dravo-welcome.js"
+    },
+    {
+      "src": "dravo-references.js"
+    },
+    {
+      "src": "dravo-realistic.js"
+    },
+    {
+      "src": "dravo-factory.js"
+    }
+  ],
+  "addons": [
+    "dravo/addons/bim",
+    "dravo/addons/smeta",
+    "dravo/addons/metal",
+    "dravo/addons/sculpt",
+    "dravo/addons/render",
+    "dravo/addons/factory"
+  ]
+}

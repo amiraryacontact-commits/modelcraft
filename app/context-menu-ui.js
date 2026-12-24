@@ -58,6 +58,9 @@ export function mountContextMenu(mnt) {
       if (sel.length === 1 && has('i')) it('grow-fur', 'bi-brush', mnt.t('app.fur.menu'), () => mnt.act('grow-fur'));
       it('zoom', 'bi-zoom-in', mnt.t('app.ctx.zoom_sel'), () => mnt.frameSelection());
     }
+    // Dravo's features add their own (Dravo Factory, Dravo Kitchen…): dravo/kernel.js api.menu.context
+    const dv = window.dravo?.contextItems?.(sel, { path: [...host.path] }) || [];
+    if (dv.length) { sep(); for (const x of dv) it('dv-' + x.k, x.icon, x.label, x.run, x.off); }
     sep();
     if (!sel.length) it('soft-new', 'bi-droplet', mnt.t('app.soft.new'), () => addSoftObject());
     it('paste', 'bi-clipboard-plus', mnt.t('input.cmd.edit.paste'), () => mnt.act('paste'), !window.modelcraft.clip());
@@ -82,6 +85,7 @@ export function mountContextMenu(mnt) {
     }
     if (!ST.ctxMenu) {
       ST.ctxMenu = el('div', { className: 'shell-ctx mc-ctx', role: 'menu', 'aria-label': mnt.t('app.ctx.aria'), dataset: { mcCtx: '' }, hidden: true });
+      ST.ctxMenu.addEventListener('contextmenu', (e) => e.preventDefault());
       ST.ctxMenu.addEventListener('click', (e) => {
         const b = e.target.closest('[role="menuitem"]');
         if (!b || b.getAttribute('aria-disabled') === 'true') return;

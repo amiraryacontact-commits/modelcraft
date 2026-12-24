@@ -20,7 +20,8 @@ export const SCALE_MIN = 0.25, SCALE_MAX = 8, SPACING_M = 0.05;
 export const HATCH_INK = '#2f3842', HATCH_PAPER = '#eeeae0';
 export const TABLE_MAX = 400;
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const KEY = /^mat:[a-z0-9][a-z0-9-]{0,39}$/;
+const KEY = /^mat:[a-z0-9][a-z0-9-]{0,79}$/;
+const own = (matId) => String(matId || '').replace(/--.*$/, '');   // a paint's own angle, size and colours do not make another material (render/materials.js variantId)
 
 const kindOf = (v, dflt) => (HATCH_KINDS.includes(v) ? v : dflt);
 const colorOf = (v) => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : null);
@@ -55,6 +56,7 @@ export function writeSectionHatch(sh) {
   return { mode: sh.mode, one: { kind: sh.one.kind, ...(sh.one.color ? { color: sh.one.color } : {}), scale: sh.one.scale }, ...(Object.keys(table).length ? { table } : {}) };
 }
 
+const PATTERN_HATCH = { diagonal: 'diagonal', double: 'diagonal', cross: 'crossed', concrete: 'concrete', brick: 'brick', earth: 'earth' };
 /**
  * The hatch a material takes when the file has no row for it, from its kind. `entry` = the material's entry
  * ({id, cat, tex: {kind}}, render/materials.js) or null. A kind with no hatch of its own gives null: the dark fill.
@@ -62,11 +64,13 @@ export function writeSectionHatch(sh) {
 export function defaultKind(entry) {
   if (!entry) return null;
   const id = String(entry.id || ''), cat = String(entry.cat || ''), tk = String(entry.tex && entry.tex.kind || '');
-  if (/insul|batt|foam|wool/i.test(id + ' ' + (entry.name || '') + ' ' + tk)) return 'insulation';
-  if (cat === 'concrete' || tk === 'concrete' || tk === 'stucco') return 'concrete';
+  if (/insul|\bbatts?\b|foam|wool/i.test(id + ' ' + (entry.name || '') + ' ' + tk)) return 'insulation';
+  if (cat === 'pattern') return PATTERN_HATCH[id.replace(/^pattern-/, '')] || null;   // a drawn hatch on the faces is the same hatch on the cut
+  if (/^(water|snow)/.test(id)) return null;
+  if (cat === 'ground' || tk === 'grass' || tk === 'gravel' || /rammed/.test(id)) return 'earth';
+  if (cat === 'concrete' || cat === 'paving' || tk === 'concrete' || tk === 'stucco' || /^plaster/.test(id)) return 'concrete';
   if (cat === 'brick' || tk === 'brick' || tk === 'block') return 'brick';
-  if (cat === 'wood' || tk === 'planks') return 'wood';
-  if (cat === 'ground' || tk === 'grass' || tk === 'gravel') return 'earth';
+  if (cat === 'wood' || tk === 'planks' || (cat === 'siding' && entry.tex?.grain)) return 'wood';
   if (cat === 'stone' || tk === 'stone') return 'crossed';
   if (cat === 'metal') return 'diagonal';
   return null;
@@ -75,7 +79,8 @@ export function defaultKind(entry) {
 /** The material of a solid: the one that covers most of its face area. groups = [{id, area}] (id null = plainly colored faces). null = no material (the dark fill). */
 export function dominantMaterial(groups) {
   let best = null, area = 0;
-  for (const g of groups) if (g.area > area + 1e-12) { best = g.id; area = g.area; }
+  const by = new Map();
+  for (const g of groups) { const id = g.id && own(g.id), a = (by.get(id) || 0) + g.area; by.set(id, a); if (a > area + 1e-12) { best = id; area = a; } }
   return typeof best === 'string' && KEY.test(best) ? best : null;
 }
 
@@ -89,6 +94,7 @@ export function hatchFor(sh, matId, lookup) {
   if (sh.mode === 'one') h = sh.one;
   else {
     if (!matId) return null;
+    matId = own(matId);
     const row = sh.table[matId];
     if (row) h = row;
     else { const k = defaultKind(lookup ? lookup(matId.slice(4)) : null); if (!k) return null; h = { kind: k, color: null, scale: 1 }; }
@@ -115,6 +121,7 @@ export function setOne(model, patch) {
 /** Set (some of) the file's row for a material; the row starts from what the material shows now. Returns the row, or null for a bad id. */
 export function setMaterial(model, matId, patch, lookup) {
   if (!KEY.test(matId || '')) return null;
+  matId = own(matId);
   const t = model.sectionHatch.table;
   if (!t[matId] && Object.keys(t).length >= TABLE_MAX) return null;
   const now = t[matId] || (() => { const k = defaultKind(lookup ? lookup(matId.slice(4)) : null); return { kind: k || 'none', color: null, scale: 1 }; })();
@@ -125,6 +132,7 @@ export function setMaterial(model, matId, patch, lookup) {
 }
 /** Put a material back to what its kind gives (drop the file's row). */
 export function clearMaterial(model, matId) {
+  matId = own(matId);
   const had = !!model.sectionHatch.table[matId];
   delete model.sectionHatch.table[matId];
   return had;

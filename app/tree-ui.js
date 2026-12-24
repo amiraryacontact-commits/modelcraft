@@ -496,6 +496,8 @@ export function mountTree(ctx) {
   onUnitsChange(showUnits);
   ui.units.addEventListener('change', () => {
     model.units = ui.units.value;
+    try { localStorage.setItem('sg-units', model.units); } catch {}
+    window.dispatchEvent(new CustomEvent('sg-units-change', { detail: { units: model.units } }));
     print(ctx.t(model.units === 'ft-in' ? 'app.units.set.ftin' : 'app.units.set', { unit: ctx.unitWords(model.units) }));
     scheduleInfo();
     view.invalidate();

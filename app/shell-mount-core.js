@@ -102,7 +102,7 @@ export function mountShellModules(host, { titleFollow = true, opened } = {}) {
   });
   // DI.1 drawing details — what the app counts, and where the written details are kept in its file
   when('ccDocInfo', 'docinfo', () => {
-    ccDocInfo.attach({ read: host.docinfo?.read, persist: (json) => host.file.set('docinfo', json), step: host.step, onChange: host.docinfo?.onChange });   // read() → { units, extents, counts, extra, bytes, path }
+    ccDocInfo.attach({ read: host.docinfo?.read, persist: (json, why) => host.file.set('docinfo', json, why), step: host.step, onChange: host.docinfo?.onChange });   // read() → { units, extents, counts, extra, bytes, path }
     ccDocInfo.registerTools(host.control);
   });
   // AC.12 Suggest, AC.13 activity log, AC.8 Ask box — they ride on host.control, so the app hands over very little

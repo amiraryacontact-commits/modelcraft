@@ -57,7 +57,7 @@ export function modelHost(mc, keep) {
     control: mc.control,
     units: UNITS,
     step: (label, fn) => { const r = model.change(label, () => fn()); mc.changed(); return r; },
-    file: { set: (key, json) => keep(key, json) },
+    file: { set: (key, json, why) => keep(key, json, why) },
     docinfo: docInfoOf(mc),
     selection: () => { const s = mc.selection()[0]; return s ? one(s) : null; },
     onSelection: (fn) => mc.onSelection(fn),
@@ -119,7 +119,8 @@ function lessonPointer() {
 /** Mounts everything; the page calls opened() after a file opens or New, save(file) / load(file) in its two file places, tool(name) on a command. */
 export function mountModelShell(mc) {
   const kept = { calcs: null, reasons: null, docinfo: null };
-  const keep = (key, json) => { if (!(key in kept)) return; kept[key] = json || null; mc.model.dirty = true; mc.changed(); };
+  // a new model's date and author ('begin') go into its file, but nobody has to save an empty model for them
+  const keep = (key, json, why) => { if (!(key in kept)) return; kept[key] = json || null; if (why !== 'begin') mc.model.dirty = true; mc.changed(); };
   const host = modelHost(mc, keep);
   mountShellModules(host);
   const reload = () => {

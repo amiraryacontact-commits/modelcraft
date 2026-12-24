@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Dravo's two modes (app/dravo-mode.js). Advanced is the page as it is; Minimal hides Dravo's own interface, all but the
+   parts Dravo AI brought out (html[data-dv-show]), and docks Dravo AI on the left (the scene on the right). Nothing here touches the studios'
+   own panels (Factory, Kitchen, Render Studio, Sculpt, Dravo CAD, Realistik). */
+:root { --dv-ai-w: 380px; }
+
+/* ---- what Minimal hides (until Dravo AI shows it) ---- */
+html[data-dravo-mode="minimal"]:not([data-dv-show~="header"]) header.app-bar,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="toolbar"]) main.mc > .mc-tools,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="tools"]) nav.sg-tool-rail,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="tools"]) .mc-stage > .sf,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="left"]) aside.mc-left,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="right"]) aside.mc-right,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="dock"]) .sg-bottom-dock,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="dock"]) .sg-bim-dock,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="measure"]) footer.mc-status,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="views"]) .sg-bvs,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="views"]) .dv-ext-head,
+html[data-dravo-mode="minimal"]:not([data-dv-show~="navcube"]) .cc-vc,
+html[data-dravo-mode="minimal"] .tour-toast { display: none !important; }
+
+/* ---- the AI panel docked on the left, the scene and the studios to its right ---- */
+html[data-dravo-mode="minimal"] .sg-ai-drawer {
+  top: 12px; left: 12px; bottom: 12px; right: auto; transform: none; width: min(var(--dv-ai-w), calc(100vw - 24px));
+  border-radius: 14px; z-index: var(--dv-z-drawer, 45);
+}
+html[data-dravo-mode="minimal"] .sg-ai-drawer .sg-ai-messages { flex: 1; max-height: none; min-height: 0; }
+html[data-dravo-mode="minimal"].dv-ai-open .mc-stage,
+html[data-dravo-mode="minimal"].dv-ai-open .dv-ext,
+html[data-dravo-mode="minimal"].dv-ai-open .sg-cad { left: calc(var(--dv-ai-w) + 24px) !important; }
+html[data-dravo-mode="minimal"].dv-ai-open nav.sg-tool-rail { left: calc(var(--dv-ai-w) + 24px) !important; right: auto !important; }
+html[data-dravo-mode="minimal"].dv-ai-open aside.mc-left { left: calc(var(--dv-ai-w) + 24px + var(--dv-rail, 0px)) !important; right: auto !important; }
+html[data-dravo-mode="minimal"][data-dv-show~="tools"].dv-ai-open { --dv-rail: 86px; }
+html[data-dravo-mode="minimal"][data-dv-show~="measure"].dv-ai-open footer.mc-status { left: calc(var(--dv-ai-w) + 24px) !important; }
+
+/* ---- the corner chip: Dravo, what Dravo AI brought out (×), the way back to Advanced ---- */
+.dv-mode-chip {
+  position: fixed; left: 12px; top: 12px; z-index: var(--dv-z-dock, 36);
+  display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 5px 0 10px; max-width: calc(100vw - var(--dv-ai-w) - 48px);
+  background: var(--sg-surface-solid); color: var(--ink); border: 1px solid var(--sg-border); border-radius: 11px;
+  box-shadow: var(--sg-shadow); font: 500 12.5px/1 var(--font, Inter, system-ui, sans-serif); overflow: hidden;
+}
+.dv-mode-chip[hidden] { display: none !important; }
+html[data-dravo-mode="minimal"][data-dv-show~="header"] .dv-mode-chip { top: 52px; }
+html[data-dravo-mode="minimal"][data-dv-show~="toolbar"] .dv-mode-chip { top: 94px; }
+.dv-mode-mark { display: inline-flex; color: var(--sg-accent); }
+.dv-mode-chip b { font-weight: 700; }
+.dv-mode-tag { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sg-accent); padding: 3px 6px; border-radius: 6px; background: color-mix(in srgb, var(--sg-accent) 14%, transparent); }
+.dv-mode-part { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 7px; border: 1px solid var(--sg-border); white-space: nowrap; font-size: 11.5px; }
+.dv-mode-part button { width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; display: inline-grid; place-items: center; opacity: .7; }
+.dv-mode-part button:hover { opacity: 1; background: var(--sg-hover); }
+.dv-mode-adv { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; margin-left: 4px; border: 1px solid var(--sg-border); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.dv-mode-adv:hover { background: var(--sg-hover); }
+.dv-mode-chip button:focus-visible, .dv-mode-aitab:focus-visible { outline: 2px solid var(--sg-accent); outline-offset: 1px; }
+
+/* the AI panel folded away: a tab on the left edge */
+.dv-mode-aitab {
+  position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: var(--dv-z-dock, 36);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 7px; border: 1px solid var(--sg-border); border-left: 0;
+  border-radius: 0 11px 11px 0; background: var(--sg-accent); color: #fff; cursor: pointer; box-shadow: var(--sg-shadow);
+  font: 600 12px/1 var(--font, Inter, system-ui, sans-serif);
+}
+.dv-mode-aitab span { writing-mode: vertical-rl; transform: rotate(180deg); }
+.dv-mode-aitab[hidden] { display: none !important; }
+
+/* Settings › Dravo › İş rejimi, and the start page's switch */
+.dv-mode-seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; border: 1px solid var(--sg-border); }
+.dv-mode-seg button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: 500 12.5px/1 var(--font, Inter, system-ui, sans-serif); cursor: pointer; }
+.dv-mode-seg button.is-on { background: var(--sg-accent); color: #fff; }
+.dv-mode-note { margin: 8px 0 0; font-size: 12px; opacity: .7; }
+
+/* a studio or Dravo CAD over the scene: the chip goes to the bottom left, out of the studio's own bar */
+html[data-dravo-mode="minimal"] body.dv-ext-on .dv-mode-chip,
+html[data-dravo-mode="minimal"] body.sg-cad-on .dv-mode-chip { top: auto; bottom: 12px; }
+
+/* Realistik's bar, the view switch and the docks: centred over the scene, not under Dravo AI */
+html[data-dravo-mode="minimal"].dv-ai-open .sg-rt-hud,
+html[data-dravo-mode="minimal"].dv-ai-open .sg-bottom-dock,
+html[data-dravo-mode="minimal"].dv-ai-open .sg-bvs { left: calc((100vw + var(--dv-ai-w) + 24px) / 2) !important; max-width: calc(100vw - var(--dv-ai-w) - 48px); }
+html[data-dravo-mode="minimal"] .sg-rt-hud { top: 56px !important; }
+
+/* Advanced: Realistik's bar and the view switch under it are centred over what the side panels leave of the scene (their places: sketchgen-theme.css) */
+html[data-dravo-mode="advanced"] { --rt-l: 96px; --rt-r: 0px; }
+html[data-dravo-mode="advanced"]:has(body.sg-labels-on) { --rt-l: 166px; }
+html[data-dravo-mode="advanced"]:has(body:not(.sg-hide-left) .mc-left:not(.shell-pinned):not(.shell-hidden)) { --rt-l: 308px; }
+html[data-dravo-mode="advanced"]:has(body.sg-labels-on:not(.sg-hide-left) .mc-left:not(.shell-pinned):not(.shell-hidden)) { --rt-l: 378px; }
+html[data-dravo-mode="advanced"]:has(body:not(.sg-hide-right) .mc-right:not(.shell-pinned):not(.shell-hidden)) { --rt-r: 262px; }
+html[data-dravo-mode="advanced"] .sg-rt-hud { left: calc((100vw + var(--rt-l) - var(--rt-r)) / 2); max-width: calc(100vw - var(--rt-l) - var(--rt-r) - 24px); }
+html[data-dravo-mode="advanced"].sg-realistic-on .sg-bvs { left: calc((100vw + var(--rt-l) - var(--rt-r)) / 2) !important; }
+html[data-dravo-mode="advanced"].sg-realistic-on body.app-shell .mc-stage :is(.sf.sf, .vc-wrap, .cc-vc.at-top-right, [data-viewcube]) { top: 142px !important; }   /* under that bar, as in Hybrid */
+
+/* the chip sits on the scene, right of Dravo AI */
+html[data-dravo-mode="minimal"].dv-ai-open .dv-mode-chip { left: calc(var(--dv-ai-w) + 36px); }
+.dv-look-grid { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }

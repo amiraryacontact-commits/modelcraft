@@ -35,7 +35,7 @@ import { Camera } from './camera.js';
 import { sunPosition } from './sun.js';
 import { invert, dot, mmul, IDENT } from './vec.js';
 import { colorKey } from './render/looks.js';
-import { material, planarUV } from './render/materials.js';
+import { material, materialUV, patternUV, pictureOf, planarUV } from './render/materials.js';
 import { MAPPING } from './render/pt-spec.js';
 import { cameraAt, propsAt } from './render/anim.js';
 import { deformerOf, modelReadVar, animateDeformer } from './anim/deform.js';
@@ -49,10 +49,13 @@ export const DEFAULT_FACE = '#e6e3dc';   // unpainted faces in a render: a warm 
 /** A face's look: its own paint, else its placement's — a colour '#rrggbb', a library material 'mat:<id>' (0.5 RC.7) or 'default'. */
 function keyOf(f, paint) {
   const p = f.color || paint;
-  if (isMaterialPaint(p)) return material(p.slice(4)) ? p : 'default';
+  if (isMaterialPaint(p)) return material(p.slice(4)) ? pictureOf(p) : 'default';
   if (isImagePaint(p)) return 'img:' + imageId(p);   // an imported texture (0.5 RC.11 (b))
   return colorKey(p) || 'default';
 }
+
+/** Where a point falls on its paint's texture, metres: level along the surface and up it, turned and sized as the paint says (materials.js). */
+const surfaceUV = (paint, p, n) => (isMaterialPaint(paint) ? materialUV(paint.slice(4), p, n) : planarUV(p, n));
 
 /** A material's tile size in metres (node materials: their output's; library: the texture's), [1, 1] otherwise. */
 function tileOf(key) {
@@ -87,7 +90,7 @@ function buildMeshDef(def, paint) {
   let vn = null;
   const disp = new Map();
   for (let i = 0; i < T.n; i++) {
-    const f = T.face[i], fp = R.facePaint(f) || paint, k = isMaterialPaint(fp) ? (material(fp.slice(4)) ? fp : 'default') : isImagePaint(fp) ? 'img:' + imageId(fp) : colorKey(fp) || 'default';
+    const f = T.face[i], fp = R.facePaint(f) || paint, k = isMaterialPaint(fp) ? (material(fp.slice(4)) ? pictureOf(fp) : 'default') : isImagePaint(fp) ? 'img:' + imageId(fp) : colorKey(fp) || 'default';
     let b = by.get(k);
     if (!b) {
       b = { pos: [], nor: [], uv: k.startsWith('mat:') || k.startsWith('img:') ? [] : null, uv1: maps ? [] : null, tile: tileOf(k), own: k.startsWith('img:') ? fp : null };
@@ -104,7 +107,7 @@ function buildMeshDef(def, paint) {
       const h = T.tri[i * 3 + q], v = hV[h] * 3;
       let p = [P[v], P[v + 1], P[v + 2]];
       let w = null;
-      if (b.uv) w = uvA ? [uvA[h * 2] * (b.own ? 1 : b.tile[0]), uvA[h * 2 + 1] * (b.own ? 1 : b.tile[1])] : b.own ? imageUV(b.own, p) : planarUV(p, fn);
+      if (b.uv) w = uvA ? (b.own ? [uvA[h * 2], uvA[h * 2 + 1]] : patternUV(fp.slice(4), uvA[h * 2] * b.tile[0], uvA[h * 2 + 1] * b.tile[1])) : b.own ? imageUV(b.own, p) : surfaceUV(fp, p, fn);
       if (D) {
         const l = Math.hypot(vn[v], vn[v + 1], vn[v + 2]) || 1, n = [vn[v] / l, vn[v + 1] / l, vn[v + 2] / l];
         let tu, tv;
@@ -154,11 +157,11 @@ function buildDef(def, paint) {
     const n = faceNormal(def, f), k = keyOf(f, paint);
     let b = by.get(k);
     if (!b) { b = { pos: [], nor: [], uv: k.startsWith('mat:') || k.startsWith('img:') ? [] : null }; by.set(k, b); }
-    const own = k.startsWith('img:') ? (f.color || paint) : null;   // the image's placement rides in the paint
+    const wears = f.color || paint, own = k.startsWith('img:') ? wears : null;   // the image's placement rides in the paint
     for (const tri of faceTris(def, f)) for (const v of tri) {
       const p = def.verts.get(v), q = smooth.get(fid + '|' + v) || n;
       b.pos.push(p[0], p[1], p[2]); b.nor.push(q[0], q[1], q[2]);
-      if (b.uv) { let w = own ? imageUV(own, p) : planarUV(p, n); if (!own && def.texScale && def.texScale !== 1) w = [w[0] / def.texScale, w[1] / def.texScale]; b.uv.push(w[0], w[1]); }   // image: its own placement; material: metres along the face
+      if (b.uv) { let w = own ? imageUV(own, p) : surfaceUV(wears, p, n); if (!own && def.texScale && def.texScale !== 1) w = [w[0] / def.texScale, w[1] / def.texScale]; b.uv.push(w[0], w[1]); }   // image: its own placement; material: metres along the face
     }
   }
   const meshes = [];

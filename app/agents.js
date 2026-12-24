@@ -16,7 +16,7 @@
  * The page (modelcraft.js) calls installAgents({...}) once.
  */
 import { meshDef, solidInfo, pushPull, paintFaces, paintInstance, faceNormal, faceArea, isPaint, PALETTE, cleanScene } from './model.js';
-import { MATERIALS, material, documentMaterials } from './render/materials.js';
+import { MATERIALS, material, documentMaterials, editPaint, unitOf, variantId } from './render/materials.js';
 import { makePrimitive, PRIMITIVES } from './mesh/primitives.js';
 import { MODS, MOD_TYPES, cleanMods, newMod } from './mesh/modifiers.js';
 import { parseLength, formatLength } from './units.js';
@@ -115,8 +115,17 @@ export function paintOf(v) {
   const pal = PALETTE.find(([n]) => n.toLowerCase() === s.toLowerCase());
   if (pal) return pal[1];
   const id = s.replace(/^mat:/i, '').toLowerCase();
-  if (material(id)) return 'mat:' + id;   // the library's, then the open file's own (0.8 EG.62: a material made from a photo)
+  if (material(id)) return 'mat:' + variantId(id);   // the library's, then the open file's own (0.8 EG.62: a material made from a photo)
   throw new Error('"' + s + '" is not a colour (#rrggbb), a palette colour (' + PALETTE.map(([n]) => n).join(', ') + ') or a material (materials_list).');
+}
+
+/** A paint with its pattern turned, sized and recolored: angle °, width and height of one piece (or repeat) in meters, colors #rrggbb. */
+export function patternOf(paint, { angle, width, height, color, second_color: second } = {}) {
+  if ([angle, width, height, color, second].every((v) => v === undefined || v === null)) return paint;
+  if (!paint) throw new Error('Name the paint whose pattern is to be changed.');
+  for (const [k, v] of [['width', width], ['height', height]]) if (v !== undefined && v !== null && !(v > 0)) throw new Error('The ' + k + ' of a piece must be more than 0.');
+  for (const c of [color, second]) if (c !== undefined && c !== null && !/^#[0-9a-f]{6}$/i.test(c)) throw new Error('"' + c + '" is not a colour (#rrggbb).');
+  return editPaint(paint, { angle: angle ?? undefined, w: width ?? undefined, h: height ?? undefined, color: color ?? undefined, second: second ?? undefined });
 }
 
 /** Push or pull a face by `distance` (meters, + = out of its front). Call inside model.change. → pushPull's result. */
@@ -276,8 +285,8 @@ export function installAgents(app) {
   C.tool({ name: 'faces_list', group: 'read', title: 'List faces', description: 'Faces of the loose geometry or of a group or component (in its own axes): id, outward normal, area (m²), center (meters), paint. Push/pull and paint take these ids.',
     inputSchema: obj({ instance: INST, offset: { description: 'How many results to skip, for paging (default 0).', type: 'integer', minimum: 0, default: 0 }, limit: { description: 'Most results to return in one call (use offset for the next page).', type: 'integer', minimum: 1, maximum: 2000, default: 200 } }),
     run: async (a) => facesOf(model, a.instance, a) });
-  C.tool({ name: 'materials_list', group: 'read', untrusted: true, title: 'List materials', description: 'The materials paint takes (by id), by category, with the color each shows in the view; the open file\'s own materials (fileMaterials: names come from the file); also the palette colors by name.',
-    run: async () => ({ materials: MATERIALS.map((m) => ({ id: m.id, category: m.cat, color: m.color })), fileMaterials: documentMaterials().map((m) => ({ id: m.id, name: m.name || '', color: m.color })), palette: PALETTE.map(([name, hex]) => ({ name, hex })) }) });
+  C.tool({ name: 'materials_list', group: 'read', untrusted: true, title: 'List materials', description: 'The materials paint takes (by id), by category, with the color each shows in the view and, for a pattern, the size of one piece (or of its repeat) in meters; the open file\'s own materials (fileMaterials: names come from the file); also the palette colors by name.',
+    run: async () => ({ materials: MATERIALS.map((m) => { const u = unitOf('mat:' + m.id); return { id: m.id, category: m.cat, color: m.color, ...(u ? { [u.piece ? 'piece' : 'repeat']: [r6(u.w), r6(u.h)] } : {}) }; }), fileMaterials: documentMaterials().map((m) => ({ id: m.id, name: m.name || '', color: m.color })), palette: PALETTE.map(([name, hex]) => ({ name, hex })) }) });
   C.tool({ name: 'push_pull', group: 'edit', rollbackPreview: true, title: 'Push/pull a face', description: 'Push or pull a face (id from faces_list) of the loose geometry or a group by a distance (display unit, or text with a unit; positive = out of its front), as the Push/Pull tool does: a face on a solid moves, a lone face becomes a solid. In a component every copy follows. One undo step.',
     inputSchema: obj({ instance: INST, face: { description: 'Face id, from faces_list.', type: 'integer', minimum: 0 }, distance: { description: 'How far to push (negative) or pull (positive), in the display unit.', ...lenAny, description: 'How far to push (negative) or pull (positive), in the display unit.' } }, ['face', 'distance']),
     run: async (a) => {
@@ -285,9 +294,11 @@ export function installAgents(app) {
       const r = edit('push/pull', (m) => pushPullFace(m, a.instance, a.face, d));
       return { mode: r.mode, distance: r6(r.distance), face: r.face, undo: PREFIX + 'push/pull' };
     } });
-  C.tool({ name: 'paint', group: 'edit', rollbackPreview: true, title: 'Paint', description: 'Paint faces (ids from faces_list, of the loose geometry or a group) or a whole group or component (its faces without their own paint) with a color (#rrggbb or a palette name) or a material from materials_list; null = the default. One undo step.',
-    inputSchema: obj({ instance: INST, faces: { description: 'Face ids to paint, from faces_list.', type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: 100000 }, paint: { description: 'Name of a paint or material (PALETTE or a material key); null clears the paint.', type: ['string', 'null'], maxLength: 60 } }, ['paint']),
-    run: async (a) => { const p = paintOf(a.paint); const r = edit('paint', (m) => paintWith(m, { instance: a.instance ?? null, faces: a.faces, paint: p })); return { ...r, paint: p, undo: PREFIX + 'paint' }; } });
+  C.tool({ name: 'paint', group: 'edit', rollbackPreview: true, title: 'Paint', description: 'Paint faces (ids from faces_list, of the loose geometry or a group) or a whole group or component (its faces without their own paint) with a color (#rrggbb or a palette name) or a material from materials_list; null = the default. A material\'s pattern can be turned, sized and recolored. One undo step.',
+    inputSchema: obj({ instance: INST, faces: { description: 'Face ids to paint, from faces_list.', type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: 100000 }, paint: { description: 'Name of a paint or material (PALETTE or a material key); null clears the paint.', type: ['string', 'null'], maxLength: 90 },
+      angle: { description: 'Direction of the material\'s pattern, degrees counter-clockwise.', type: 'number', minimum: -360, maximum: 360 }, width: { ...lenAny, description: 'Width of one piece of the pattern (a tile, a board), in the display unit.' }, height: { ...lenAny, description: 'Height of one piece of the pattern, in the display unit.' },
+      color: { description: 'Color of the pieces (#rrggbb).', type: 'string', maxLength: 7 }, second_color: { description: 'Color of the joints or drawn lines (#rrggbb).', type: 'string', maxLength: 7 } }, ['paint']),
+    run: async (a) => { const len = (v) => (v === undefined || v === null ? undefined : lengthOf(v, unit())); const p = patternOf(paintOf(a.paint), { ...a, width: len(a.width), height: len(a.height) }); const r = edit('paint', (m) => paintWith(m, { instance: a.instance ?? null, faces: a.faces, paint: p })); return { ...r, paint: p, undo: PREFIX + 'paint' }; } });
   C.tool({ name: 'group_make', group: 'edit', rollbackPreview: true, title: 'Make a group', description: 'Make a group (or a component, whose copies all change together) of loose faces (ids from faces_list) and placed groups (ids from model_describe). One undo step. → the new group\'s id.',
     inputSchema: obj({ faces: { description: 'Face ids of the loose geometry to make into the group, from faces_list.', type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: 100000 }, instances: { description: 'Ids of existing groups or components to put into the new one.', type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 10000 }, component: { description: 'true makes a component (copies change together); default false makes a group.', type: 'boolean', default: false }, name: { description: 'Name of the new group or component.', type: 'string', maxLength: 80 } }),
     run: async (a) => { const id = edit(a.component ? 'make component' : 'make group', (m) => makeGroupOf(m, { faces: a.faces || [], instances: a.instances || [], component: a.component, name: a.name })); return { instance: id, undo: PREFIX + (a.component ? 'make component' : 'make group') }; } });

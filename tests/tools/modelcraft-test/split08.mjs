@@ -255,7 +255,10 @@ export async function run({ ok, close, section, APP }) {
     ok(open.cuts([1]) && open.cuts([1, 3]) && !open.cuts([]) && !open.cuts([2]), 'inside an open group: that group only');
     ok(all.sig !== one.sig && one.sig !== face.sig && all.sig !== open.sig, 'each choice has its own signature (the view redraws)');
 
-    const T = await import(pathToFileURL(path.resolve(APP, '../../partcraft/dev/split-seethrough.js')));
+    // PartCraft is a sibling app in the getcadcraft.com repository, not in this one: its checks run only where it is there
+    const PART = path.resolve(APP, '../../partcraft/dev');
+    if (!fs.existsSync(path.join(PART, 'split-seethrough.js'))) { console.log('  skip PartCraft is not in this repository: its split see-through and bed-cut checks are left out'); return; }
+    const T = await import(pathToFileURL(path.join(PART, 'split-seethrough.js')));
     const bodies = [{ id: 'f2@f5#1' }, { id: 'f2@f5#2' }, { id: 'f5:1' }, { id: 'f9' }];
     ok(T.splitCutIds('f5', null, bodies).join() === 'f2@f5#1,f2@f5#2', 'the bodies a Split cuts are its pieces; dowels stay solid');
     ok(T.splitCutIds('f6', 'f9', bodies).join() === 'f9' && T.splitCutIds('f6', null, bodies).join() === 'f2@f5#1,f2@f5#2,f5:1,f9', 'no pieces: the body it names, else all');
@@ -268,7 +271,7 @@ export async function run({ ok, close, section, APP }) {
     ok(at(0) === '0.2' && at(2) === String(T.SEE_OPACITY) && at(3) === '0.6' && at(4) === '0.4' && got.nopick === mine.nopick, 'thinner see-through by hand stays, cut bodies go see-through, the rest keeps its look');
     ok(JSON.stringify(mine.clear.map((c) => [c.opacity, [...c.faces]])) === before, 'the look the part gives is not changed');
     ok(T.seeThroughLook(null, {}, null).clear[0].faces === null && T.seeThroughLook({ clear: [{ opacity: 0.15, faces: null }] }, {}, null).clear[0].opacity === 0.15, 'the whole part; a thinner one set by hand stays');
-    const PX = await import(pathToFileURL(path.resolve(APP, '../../partcraft/dev/print-export.js')));
+    const PX = await import(pathToFileURL(path.join(PART, 'print-export.js')));
     const box = boxTris(0, 0, 0, 400, 100, 50), mesh = { positions: box.flatMap((t) => t.p.flat()), indices: box.flatMap((_, i) => [3 * i, 3 * i + 1, 3 * i + 2]) };
     const f = { bed: [220, 220, 250], connector: 'peg', pegL: 6 };
     const lines = PX.bedCutLines(mesh, f);

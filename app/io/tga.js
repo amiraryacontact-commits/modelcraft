@@ -10,6 +10,7 @@
  *   tgaToPng(bytes) → Uint8Array (PNG) | null when it is not a TGA we read
  *   decodeTga(bytes) → { width, height, rgba: Uint8Array } | null
  *   encodePng(width, height, rgba) → Uint8Array
+ *   encodePngRgb(width, height, rgba) → Uint8Array   without the alpha, each row filtered (None, Sub or Up): a third of the size
  */
 import { deflateZlib } from '../exr/zlib.js';
 
@@ -105,6 +106,29 @@ function crc32(b) {
 export function encodePng(w, h, rgba) {
   const raw = new Uint8Array(h * (w * 4 + 1));
   for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1); }
+  return pngFile(w, h, 6, raw);
+}
+
+export function encodePngRgb(w, h, rgba) {
+  const st = w * 3, raw = new Uint8Array(h * (st + 1)), px = new Uint8Array(h * st), tmp = new Uint8Array(st);
+  for (let i = 0, n = w * h; i < n; i++) { px[i * 3] = rgba[i * 4]; px[i * 3 + 1] = rgba[i * 4 + 1]; px[i * 3 + 2] = rgba[i * 4 + 2]; }
+  for (let y = 0; y < h; y++) {
+    const row = y * st, at = y * (st + 1);
+    let least = Infinity;
+    for (let f = 0; f < (y ? 3 : 2); f++) {   // the filter with the smallest sum of differences
+      let sum = 0;
+      for (let x = 0; x < st; x++) {
+        const v = (px[row + x] - (f === 0 ? 0 : f === 1 ? (x < 3 ? 0 : px[row + x - 3]) : px[row + x - st])) & 255;
+        tmp[x] = v; sum += v < 128 ? v : 256 - v;
+      }
+      if (sum < least) { least = sum; raw[at] = f; raw.set(tmp, at + 1); }
+    }
+  }
+  return pngFile(w, h, 2, raw);
+}
+
+/** colour: 6 RGBA, 2 RGB; raw: the rows, each after its filter byte. */
+function pngFile(w, h, colour, raw) {
   const chunk = (type, data) => {
     const out = new Uint8Array(12 + data.length);
     const dv = new DataView(out.buffer);
@@ -117,7 +141,7 @@ export function encodePng(w, h, rgba) {
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
   dv.setUint32(0, w); dv.setUint32(4, h);
-  ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;   // 8-bit RGBA, deflate, adaptive filters (0 here), no interlace
+  ihdr[8] = 8; ihdr[9] = colour; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;   // 8-bit, deflate, adaptive filters, no interlace
   const parts = [Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk('IHDR', ihdr), chunk('IDAT', deflateZlib(raw)), chunk('IEND', new Uint8Array(0))];
   const total = parts.reduce((s, x) => s + x.length, 0);
   const out = new Uint8Array(total);

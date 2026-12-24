@@ -1473,6 +1473,7 @@ export function mountWorkspaces(A0) {
     root.classList.add('ws-on'); root.dataset.wsLayout = cur.key;
     root.classList.toggle('ws-active', cur.blocks.has('titlebar') || cur.blocks.has('menubar')); root.classList.toggle('tbx-active', cur.blocks.has('toolbox'));
     cur.cls = bodyCls(); document.body.classList.add(...cur.cls); applyLook(); stackHome();
+    if (cur.cls.includes('ws-skin-pro') && !document.querySelector('link[data-ws-pro]')) { const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('../css/app-workspace-pro.css', import.meta.url).href }); l.setAttribute('data-ws-pro', ''); document.head.append(l); }   // rules only this look needs, slow for the whole page
     stageObs.observe(stage, { childList: true }); markFill();
     A.entered?.(ctx);
     if (next.key === 'simple') import('./app-simple.js').then((m) => { if (cur === next && !next.simpleOff) next.simpleOff = m.simpleMode({ app: A.app, T, say, setLayout: (k) => { if (window.ccShellWorkspace) window.ccShellWorkspace.set(k); else { try { localStorage.setItem('cc-workspace', k); } catch (e) { /* this page only */ } decide(true); } } }); }).catch((e) => console.error('simple', e));   // DC.128: Show all tools + the Simple stylesheet

@@ -138,7 +138,14 @@ export function mountImport(ctx) {
       print((await import('./nurbs-ui/panel.js')).report3dm(ctx.t, r.report, file.name));
     } catch (e) { print(e && e.code ? ctx.t(e.code, e.vars) : ctx.t('nurbs.ui.err.failed', { error: String(e?.message || e) })); }
   }
+
+  // Dravo: a file being read is a wait the page shows (the 'cc-busy' event; dravo/kernel.js puts its loader up)
+  const busyEvent = (on, file) => { try { window.dispatchEvent(new CustomEvent('cc-busy', { detail: { key: 'import', on, label: file?.name ? `${file.name} idxal olunur…` : 'Fayl idxal olunur…' } })); } catch { /* no window */ } };
   async function importFile(file, companions = []) {
+    busyEvent(true, file);
+    try { return await importFileNow(file, companions); } finally { busyEvent(false, file); }
+  }
+  async function importFileNow(file, companions = []) {
     if (/\.ccbundle$|ccbundle\.zip$/i.test(file.name)) {   // 0.8 BIM-BUNDLE-OPEN: a project bundle imports its first drawing (no IFC reader here; shared reader and plan, ./bundle/plan.js)
       const r = await (await import('./bundle/plan.js')).expandBundles([file], 'modelcraft', { prefer: ['dwg'], limit: 1 });
       const n = r.notes[0];

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { wholeScope, clearOwnColors, flipSel, isColor, PALETTE, paintFaces, paintInstance, isMaterialPaint, isImagePaint, setMaterialColors, setImageColors } from './model.js';
 import { el } from './ui-util.js';
-import { material as libMat, planarUV, onMaterialsChanged, CATEGORIES, MATERIALS } from './render/materials.js';
+import { material as libMat, materialUV, patternUV, pictureOf, onMaterialsChanged, CATEGORIES, MATERIALS } from './render/materials.js';
 import { imageMaterial as imgMaterial, imageTexture, libMaterial, swatchPixels } from './render/three-mats.js';
 import { decalMeshes } from './decals-mc.js';
 import { materials as fileMaterials, addMaterial, exportMaterialSet, importMaterialSet } from './ws-shading.js';
@@ -62,6 +62,7 @@ export function mountPaintLights(mnt) {
       if (tools.name !== 'paint') { /* stays in the tool the person was using */ }
     } else { setTool('paint'); print(mnt.t('app.paint.start', { color: name })); }
   }
+  host.choosePaint = choosePaint;   // the Material panel (dravo-materials.js) picks with it
   const swatch = (c, name, cls = '') => {
     const b = el('button', { type: 'button', role: 'radio', className: 'mc-swatch ' + cls, title: name, 'aria-label': name, 'aria-checked': 'false', dataset: { paint: c || 'default' } });
     if (c) b.style.background = c;
@@ -70,7 +71,9 @@ export function mountPaintLights(mnt) {
     return b;
   };
   const colorName = (name) => mnt.t('app.color.' + name.toLowerCase().replace(/\s+/g, '_'));
-  mnt.colorLabel = (c) => { if (isMaterialPaint(c)) { const m = libMat(c.slice(4)); return m ? (m.node ? m.name || c.slice(4) : mnt.t('render.mat.' + c.slice(4))) : c.slice(4); } if (isImagePaint(c)) { const im = model.images.get(c.slice(4, c.indexOf('|'))); return mnt.t('app.color.image', { name: im?.name || '?' }); } const p = c && PALETTE.find(([, h]) => h === c); return !c ? mnt.t('app.color.default') : p ? colorName(p[0]) : c; };
+  /** A paint's own angle and size, after its material's name: " · 90° · 150%". */
+  const placeWords = (m) => (m.base ? (m.angle ? ' · ' + m.angle + '°' : '') + (m.scale !== 1 || m.scaleV !== 1 ? ' · ' + Math.round(m.scale * 1000) / 10 + (m.scaleV !== m.scale ? ' × ' + Math.round(m.scaleV * 1000) / 10 : '') + '%' : '') : '');
+  mnt.colorLabel = (c) => { if (isMaterialPaint(c)) { const m = libMat(c.slice(4)); return m ? (m.node ? m.name || c.slice(4) : mnt.t('render.mat.' + (m.base || m.id))) + placeWords(m) : c.slice(4); } if (isImagePaint(c)) { const im = model.images.get(c.slice(4, c.indexOf('|'))); return mnt.t('app.color.image', { name: im?.name || '?' }); } const p = c && PALETTE.find(([, h]) => h === c); return !c ? mnt.t('app.color.default') : p ? colorName(p[0]) : c; };
   // owner 2026-12-12: a palette to choose from (Basic, Pastels, Rainbow, Neons, Earth, Grays) and "My colors": every color added with [+] stays, kept in this
   // browser's ModelCraft settings (not in the drawing: the colors you paint with are in the drawing, on the faces). Right-click a color of your own to remove it.
   const PALS = {
@@ -134,18 +137,20 @@ export function mountPaintLights(mnt) {
   host.paintName = (c) => mnt.colorLabel(c);   // the Paint tool's messages name a material, not its 'mat:' id
   const texMats = new Map();
   // imported images (0.5 RC.11 (b)): one texture per image, drawn once the browser has decoded it
-  const imageMaterial = (id) => imgMaterial(imageTexture(model.images.get(id), () => view.invalidate()), { lambert: true, front: true, clipping: view.clip });
+  const imageMaterial = (id) => imgMaterial(imageTexture(model.images.get(id), () => view.invalidate()), { lambert: true, clipping: view.clip });
   setImageColors((id) => model.images.get(id)?.avg || null);
   view.textures = {
     material: (key) => {
       if (texMats.has(key)) return texMats.get(key);
       let m = null;
-      if (key.startsWith('mat:') && libMat(key.slice(4))) m = libMaterial(key.slice(4), { lambert: true, front: true, clipping: view.clip });
+      if (key.startsWith('mat:') && libMat(key.slice(4))) m = libMaterial(key.slice(4), { lambert: true, clipping: view.clip, live: () => view.invalidate() });
       else if (key.startsWith('img:') && model.images.has(key.slice(4))) m = imageMaterial(key.slice(4));
       texMats.set(key, m);
       return m;
     },
-    uv: planarUV,
+    key: pictureOf,   // a paint can turn, size and move its pattern (render/materials.js variantId): that is in its coordinates, the picture is shared
+    uv: (p, n, paint) => materialUV(paint.slice(4), p, n),
+    turn: (paint, u, v) => patternUV(paint.slice(4), u, v),
     tile: (key) => { const m = key.startsWith('mat:') && libMat(key.slice(4)); return m ? (m.node ? m.size : m.tex?.size) || null : null; },   // 0.7 MT.1: mesh UVs × the tile
   };
   // 0.14 MW.596: a mesh's baked maps (def.maps → pictures in model.images): the textured material copied with a normal and an occlusion map
@@ -254,6 +259,7 @@ export function mountPaintLights(mnt) {
     sb.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); withSync((sync) => sync.openSets(matSpec)); });
     matsHead.append(sb);
   }
+  host.paintUI = { colors: [palRow, palette, mineLabel, mineColors], addMaterial: addMaterialDialog, openSets: () => withSync((sync) => sync.openSets(matSpec)) };   // for a panel that shows them itself
   mnt.selListeners?.add(scaleSync);
   scaleRow.addEventListener('pointerenter', scaleSync);   // opening or closing a group changes what it shows without changing the selection
   queueMicrotask(scaleSync);

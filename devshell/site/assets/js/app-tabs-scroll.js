@@ -96,7 +96,8 @@
   var queued = false; function later() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; scan(); }); }
   // PERF.81: only a change that adds or removes an element can bring or take a tab strip. Text replaced in place (a status bar's
   // coordinates on every pointer move) was a whole-page scan and a forced layout per frame in every app.
-  var elems = function (list) { for (var i = 0; i < list.length; i++) if (list[i].nodeType === 1) return true; return false; };
+  // Dravo: nor does any other element (the axes' sign on every frame of an orbit): only one that is, holds or was a strip.
+  var elems = function (list) { for (var i = 0; i < list.length; i++) { var n = list[i]; if (n.nodeType === 1 && (strips.has(n) || n.matches('[role="tablist"]') || n.querySelector('[role="tablist"]'))) return true; } return false; };
   new MutationObserver(function (m) { if (m.some(function (r) { return (elems(r.addedNodes) || elems(r.removedNodes)) && !(r.target.closest && r.target.closest('[data-shell-tabs-nav]')); })) later(); }).observe(document.documentElement, { childList: true, subtree: true });
   window.addEventListener('resize', later); window.addEventListener('load', later);
   window.ccTabsScroll = { scan: scan };

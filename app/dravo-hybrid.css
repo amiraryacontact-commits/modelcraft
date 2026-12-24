@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Dravo's one screen (app/dravo-hybrid.js), only under html[data-dravo-mode="hybrid"]. The core's own bars stay laid out but
+   unseen (so what measures them, clicks them or searches them still works); the parts of the unified screen stand in their place.
+   The header and the footer lie along the window's edges, the docks between them; the bars float over the scene. Everything is
+   on one ground (--sheet) and symmetrical: --dvh-w is the width of either dock, --dvh-l / --dvh-r how much of it is taken now
+   (set by dravo-hybrid.js), --dvh-x the scene's middle line, --dvh-y halfway up it. */
+:root {
+  --dvh-l: 0px; --dvh-r: 0px; --dvh-top: 46px; --dvh-foot: 32px; --dvh-gap: 12px; --dvh-w: min(324px, calc(100vw - 84px));
+  --dvh-x: calc((100vw + var(--dvh-l) - var(--dvh-r)) / 2); --dvh-y: calc((100vh + var(--dvh-top) - var(--dvh-foot)) / 2);
+  --dvh-side: calc(var(--dvh-gap) * 2 + 42px); --dvh-room: calc(100vw - var(--dvh-l) - var(--dvh-r) - 2 * var(--dvh-gap)); --dvh-row2: calc(var(--dvh-top) + var(--dvh-gap) + 48px);
+}
+
+/* ---- the core's bars, unseen; the tool bar's bottom edge is the header's, the dock's box is the toolbar's ---- */
+html[data-dravo-mode="hybrid"] :is(header.app-bar, main.mc > .mc-tools, nav.sg-tool-rail, .sg-bottom-dock, .sg-bvs),
+html[data-dravo-mode="hybrid"] :is(header.app-bar, main.mc > .mc-tools, nav.sg-tool-rail, .sg-bottom-dock, .sg-bvs) * { visibility: hidden !important; pointer-events: none !important; }
+html[data-dravo-mode="hybrid"] :is(header.app-bar, main.mc > .mc-tools, nav.sg-tool-rail, .sg-bottom-dock, .sg-bvs) { opacity: 0 !important; transition: none !important; }
+html[data-dravo-mode="hybrid"] .shell-phone-bar { display: none !important; }   /* the small screen's own row: the bars and the docks have its buttons */
+html[data-dravo-mode="hybrid"] main.mc > .mc-tools { top: 0 !important; height: 46px !important; min-height: 0 !important; max-height: 46px !important; overflow: hidden !important; z-index: 1 !important; }
+html[data-dravo-mode="hybrid"] nav.sg-tool-rail { z-index: 1 !important; }
+html[data-dravo-mode="hybrid"] .sg-bottom-dock { left: var(--dvh-tx, 50%) !important; bottom: calc(var(--dvh-foot) + var(--dvh-gap)) !important; width: var(--dvh-tw, 320px) !important; max-width: none !important; height: 40px !important; overflow: hidden; transform: none !important; z-index: 1 !important; }
+html[data-dravo-mode="hybrid"] :is(.tour-toast, .newhere-ring, .shell-hint, .shell-showbars) { display: none !important; }
+html[data-dravo-mode="hybrid"] aside > .shell-grip,
+html[data-dravo-mode="hybrid"] aside.mc-right > .sg-panel-tabs,
+html[data-dravo-mode="hybrid"] .shell-split { display: none !important; }
+
+/* ---- the header: the project on the left, the search in the middle, the app on the right ---- */
+.dvh-head { position: fixed; top: 0; left: 0; right: 0; height: var(--dvh-top); z-index: 46; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px) minmax(0, 1fr); gap: 12px; padding: 0 10px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+.dvh-zone { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.dvh-zone.is-end { justify-content: flex-end; }
+.dvh-brand > svg { width: 20px; height: 20px; color: var(--dvu-accent); }
+.dvh-brand > .dvu-label { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; }
+.dvh-project { min-width: 0; }
+.dvh-project > .dvu-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; line-height: 1.4; }
+.dvh-project.is-dirty::after { content: ''; order: 1; width: 6px; height: 6px; border-radius: 50%; background: var(--dvu-accent); }
+.dvh-project > .dvu-chev { order: 2; }
+.dvh-find.dvu-btn { width: 100%; min-width: 0; justify-content: flex-start; border-color: transparent; background: var(--sg-field); }
+.dvh-find.dvu-btn:hover { background: var(--dvu-hover); border-color: var(--dvu-line); }
+.dvh-find > .dvu-label { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- on the scene's middle line: the sub-header above, the toolbar below ---- */
+.dvh-sub, .dvh-tool { position: fixed; left: var(--dvh-x); transform: translateX(-50%); width: max-content; height: 40px; }
+.dvh-sub { top: calc(var(--dvh-top) + var(--dvh-gap)); z-index: 39; max-width: var(--dvh-room); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.dvh-sub::-webkit-scrollbar { display: none; }
+.dvh-sub[hidden], .dvh-sub > [hidden], .dvh-strip[hidden], .dvh-phead[hidden] { display: none; }
+.dvh-sub.is-tight .dvh-views .dvu-btn:not(.is-on):not([aria-haspopup]) > .dvu-label { display: none; }
+.dvh-views, .dvh-draw, .dvh-addons { flex: none; display: flex; align-items: center; gap: 2px; }
+.dvh-sub > div:not([hidden]) ~ div:not([hidden])::before { content: ''; flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--dvu-line); }
+.dvh-tool { bottom: calc(var(--dvh-foot) + var(--dvh-gap)); z-index: 36; max-width: var(--dvh-room); }
+.dvh-pins, .dvh-pins .dv-slot-toolbar { display: contents; }
+.dvh-pins .dv-addons-pins:not([hidden]) { display: flex; align-items: center; gap: 2px; margin-left: 4px; padding-left: 5px; border-left: 1px solid var(--dvu-line); }
+
+/* ---- the two bars, each beside its dock, halfway up the scene ---- */
+.dvh-side, .dvh-strip { position: fixed; top: var(--dvh-y); transform: translateY(-50%); width: 42px; max-height: calc(100vh - var(--dvh-top) - var(--dvh-foot) - 2 * var(--dvh-gap)); z-index: 32; padding: 5px; overflow-y: auto; scrollbar-width: none; }
+.dvh-side { left: calc(var(--dvh-l) + var(--dvh-gap)); flex-direction: column; }
+.dvh-strip { right: calc(var(--dvh-r) + var(--dvh-gap)); }
+.dvh-side::-webkit-scrollbar, .dvh-strip::-webkit-scrollbar { display: none; }
+.dvh-side > .dvu-sep { width: 20px; height: 1px; margin: 4px 0; }
+
+/* ---- the docks: along the edge, a head, and under it the core's panel or an add-on's ---- */
+.dvh-phead { position: fixed; top: var(--dvh-top); width: var(--dvh-w); height: 44px; z-index: 38; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; background: var(--dvu-bg); border: 0 solid var(--dvu-line); border-bottom-width: 1px; color: var(--dvu-text); font: 600 13px/1.2 var(--dvu-font); }
+.dvh-phead b { font: inherit; }
+.dvh-phead.is-left { left: 0; border-right-width: 1px; }
+.dvh-phead.is-right { right: 0; border-left-width: 1px; }
+html:not([data-dvh-left="tree"]) .dvh-phead.is-left, html:not([data-dvh-right="core"]) .dvh-phead.is-right { display: none; }
+html[data-dravo-mode="hybrid"] body.app-shell > main.mc > aside.mc-panel.mc-panel.mc-panel {
+  top: calc(var(--dvh-top) + 44px) !important; bottom: var(--dvh-foot) !important; width: var(--dvh-w) !important; height: auto !important; max-height: none !important; border-width: 0 !important; border-radius: 0 !important; box-shadow: none !important; transition: none !important;
+}
+html[data-dravo-mode="hybrid"] body.app-shell > main.mc > aside.mc-left.mc-left.mc-left.mc-left { left: 0 !important; border-right-width: 1px !important; }
+html[data-dravo-mode="hybrid"] body.app-shell > main.mc > aside.mc-right.mc-right.mc-right.mc-right { right: 0 !important; border-left-width: 1px !important; }
+html[data-dravo-mode="hybrid"] body.sg-hide-left > main.mc > aside.mc-left { visibility: hidden !important; opacity: 0 !important; transform: none !important; transition: none !important; }
+html[data-dravo-mode="hybrid"]:not([data-dvh-right="core"]) main.mc > aside.mc-right { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; transform: none !important; transition: none !important; }
+html[data-dravo-mode="hybrid"] .dv-panel.dv-panel:not([hidden]) {
+  top: var(--dvh-top) !important; right: 0 !important; bottom: var(--dvh-foot) !important; left: auto !important; width: var(--dvh-w) !important; max-height: none !important; height: auto !important;
+  border: 0 solid var(--dvu-line) !important; border-left-width: 1px !important; border-radius: 0 !important; box-shadow: none !important; z-index: 37;
+}
+html[data-dravo-mode="hybrid"] .sg-ai-drawer.sg-ai-drawer {
+  top: var(--dvh-top) !important; bottom: var(--dvh-foot) !important; left: 0 !important; right: auto !important; width: var(--dvh-w) !important; transform: none !important; translate: none !important; max-height: none !important;
+  border: 0 solid var(--dvu-line) !important; border-right-width: 1px !important; border-radius: 0 !important; box-shadow: none !important; z-index: 40 !important;
+}
+html[data-dravo-mode="hybrid"] .sg-ai-drawer .sg-ai-messages { flex: 1; min-height: 0; max-height: none; }
+
+/* ---- the footer ---- */
+html[data-dravo-mode="hybrid"] .mc .mc-status { left: 0 !important; right: 0 !important; bottom: 0 !important; height: var(--dvh-foot) !important; padding: 0 12px !important; border-width: 1px 0 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+
+/* ---- what floats in the scene keeps clear of the bars ---- */
+html[data-dravo-mode="hybrid"] body.app-shell .mc-stage .sf.sf { transition: none; top: var(--dvh-row2) !important; left: calc(var(--dvh-l) + var(--dvh-gap)) !important; }
+html[data-dravo-mode="hybrid"] body.app-shell .mc-stage :is(.vc-wrap, .cc-vc.at-top-right, [data-viewcube]) { transition: none; top: var(--dvh-row2) !important; right: calc(var(--dvh-r) + var(--dvh-gap)) !important; }
+html[data-dravo-mode="hybrid"] body.app-shell .mc-stage .mc-scenebar { top: var(--dvh-row2) !important; left: calc(var(--dvh-l) + var(--dvh-side)) !important; right: calc(var(--dvh-r) + var(--dvh-side)) !important; }
+html[data-dravo-mode="hybrid"] body.app-shell .mc .mc-timeline:not([hidden]) { left: calc(var(--dvh-l) + var(--dvh-side)) !important; right: calc(var(--dvh-r) + var(--dvh-side)) !important; bottom: calc(var(--dvh-foot) + 64px) !important; }
+html[data-dravo-mode="hybrid"] .sg-rt-hud { top: var(--dvh-row2) !important; left: var(--dvh-x) !important; max-width: var(--dvh-room); }
+/* Realistik's own bar takes that row: the selection filter and the view cube go under it */
+html[data-dravo-mode="hybrid"].sg-realistic-on body.app-shell .mc-stage :is(.sf.sf, .vc-wrap, .cc-vc.at-top-right, [data-viewcube]) { top: calc(var(--dvh-row2) + 46px) !important; }
+html[data-dravo-mode="hybrid"] .dv-toasts { bottom: calc(var(--dvh-foot) + 64px); left: var(--dvh-x); }
+
+/* ---- a studio or Dravo CAD over the scene: the header, its views and Dravo AI stay; the scene's own tools go ---- */
+html[data-dravo-mode="hybrid"][data-dvh-over] :is(.dvh-side, .dvh-tool, .dvh-strip, .dvh-phead, .dv-panel) { display: none !important; }
+/* the view switch in the middle of the studio's own band (50 px) */
+html[data-dravo-mode="hybrid"][data-dvh-over] .dvh-sub { top: calc(var(--dvh-top) + 5px); box-shadow: none; }
+html[data-dravo-mode="hybrid"][data-dvh-over][data-dvh-left="ai"] :is(.dv-ext, .sg-cad) { left: var(--dvh-w) !important; }
+
+@media (max-width: 1080px) {
+  .dvh-head { grid-template-columns: minmax(0, 1fr) var(--dvu-h) minmax(0, 1fr); }
+  .dvh-find > .dvu-label, .dvh-find > kbd { display: none; }
+  .dvh-find.dvu-btn { padding: 0; justify-content: center; }
+}
+@media (max-width: 980px) {
+  .dvh-zone > .dvu-btn:not(.dvh-project) > .dvu-label { display: none; }
+  .dvh-project > .dvu-label { max-width: 110px; }
+}
+@media (max-width: 560px) {   /* a phone: every button of the header fits; an open panel has the screen, a strip of the scene beside it */
+  .dvh-head { grid-template-columns: auto auto auto; justify-content: space-between; gap: 2px; padding: 0 6px; }
+  .dvh-head .dvu-sep, .dvh-head .dvu-chev { display: none; }
+  .dvh-head .dvu-btn { padding-inline: 7px; }
+  .dvh-project > .dvu-label { max-width: 64px; }
+  html[data-dravo-mode="hybrid"] .mc-touchbar { bottom: calc(var(--dvh-foot) + var(--dvh-gap) + 48px) !important; }
+  html[data-dravo-mode="hybrid"]:is([data-dvh-left]:not([data-dvh-left=""]), [data-dvh-right]:not([data-dvh-right=""])) :is(.dvh-side, .dvh-tool, .dvh-strip, .dvh-sub, .sg-rt-hud, .mc-stage .sf, .mc-stage [data-viewcube], .mc-stage .vc-wrap, .mc-stage .cc-vc) { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) { .dvu-btn { transition: none; } }
+/* round a studio: the app's plain ground, not strips of the 3D scene above and below it */
+html[data-dravo-mode="hybrid"][data-dvh-over] .mc-stage { background: var(--sheet); }
+html[data-dravo-mode="hybrid"][data-dvh-over] .mc-stage > :is(canvas, svg) { visibility: hidden; }

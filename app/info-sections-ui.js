@@ -5,7 +5,7 @@
  * accessors for the variables mountInfo() assigns (read and written as ctx.<name>, exactly as the closure's own variable was).
  */
 import { setZone } from './scale-zones.js';
-import { isMaterialPaint, hiddenCount, setCurveRadius, faceArea, reverseFaces, solidInfo, isStacked } from './model.js';
+import { isMaterialPaint, hiddenCount, setCurveRadius, divideEdges, faceArea, reverseFaces, solidInfo, isStacked } from './model.js';
 import { formatLength, formatArea, formatVolume, parseLength } from './units.js';
 import { el } from './ui-util.js';
 import { dist, dot, add, mul } from './vec.js';
@@ -51,7 +51,43 @@ export function mountInfoSections(ctx) {
     const round = ci.round && ci.kind !== 'curve';   // 0.14 MW.237: four welded corners lie on a circle too; a curve has no radius to set
     if (round && ci.flat) lenBox(mnt.t('app.info.radius'), 'mc-radius', ci.radius, (L) => model.change(mnt.t('app.info.radius'), (m) => setCurveRadius(m.context(host.path).def, cid, L), [model.context(host.path).def.id]));
     else if (round) row(mnt.t('app.info.radius'), formatLength(ci.radius, u));
-    row(ci.kind === 'polygon' ? mnt.t('app.info.sides') : mnt.t('app.info.segments'), String(ci.segs));
+    const segLabel = ci.kind === 'polygon' ? mnt.t('app.info.sides') : mnt.t('app.info.segments');
+    if (round && ci.flat) {
+      const minSeg = ci.closed ? 3 : 2;
+      const segInp = el('input', {
+        id: 'mc-segments',
+        type: 'number',
+        min: String(minSeg),
+        max: '256',
+        step: '1',
+        value: String(ci.segs),
+        className: 'mc-input mc-num',
+      });
+      segInp.addEventListener('change', () => {
+        const n = Math.round(Number(segInp.value));
+        if (!Number.isFinite(n) || n < minSeg || n > 256 || n === ci.segs) {
+          segInp.value = String(ci.segs);
+          return;
+        }
+        try {
+          model.change(segLabel + ' → ' + n, (m) => {
+            const d = m.context(host.path).def;
+            const res = divideEdges(d, { curve: cid }, n);
+            if (res?.edges?.length) host.setSel(res.edges.map((id) => ({ t: 'e', id })));
+          }, [model.context(host.path).def.id]);
+          scheduleInfo();
+        } catch (err) {
+          print(err.message);
+          segInp.value = String(ci.segs);
+        }
+      });
+      segInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); segInp.blur(); }
+      });
+      P.props.append(el('label', { for: 'mc-segments' }, segLabel), segInp);
+    } else {
+      row(segLabel, String(ci.segs));
+    }
     if (ci.kind === 'arc' && ci.round) row(mnt.t('app.info.angle'), (Math.round((ci.sweep * 180) / Math.PI * 100) / 100) + '°');
     row(mnt.t('app.info.length'), formatLength(ci.length, u));
     if (ci.kind === 'curve' && def.splines.has(cid)) { row(mnt.t('app.info.points'), String(def.splines.get(cid).pts.length)); btn(mnt.t('app.info.edit_points'), () => { tools.set('curve', { edit: cid }); syncTool(); ui.over.focus({ preventScroll: true }); }); }
@@ -78,9 +114,10 @@ export function mountInfoSections(ctx) {
   }
   /** 0.14 MW.415: the user text of one placement (kept from a .3dm file): edit a value or key, add, remove; one undo step each. */
   function userTextBox(notes, iid, inst) {
-    const list = inst.userText || [];
+    const own = (x) => x.key.startsWith('dravo.');   // an add-on's own record on the placement (a Dravo Factory product): kept, not shown
+    const list = (inst.userText || []).filter((x) => !own(x)), kept = (inst.userText || []).filter(own);
     const box = el('div', { className: 'mc-usertext', dataset: { userText: '' } }, el('h4', {}, mnt.t('ccdm.app.ut.title')));
-    const commit = (label, next) => { model.change(mnt.t(label), (m) => m.setUserText(m.context(host.path).def, iid, next), [model.context(host.path).def.id]); scheduleInfo(); };
+    const commit = (label, next) => { model.change(mnt.t(label), (m) => m.setUserText(m.context(host.path).def, iid, [...next, ...kept]), [model.context(host.path).def.id]); scheduleInfo(); };
     const clash = (key, except) => list.some((x, n) => n !== except && x.key === key);
     list.forEach((e, n) => {
       const k = el('input', { type: 'text', className: 'mc-input', value: e.key, maxLength: 200, dataset: { utKey: String(n) }, 'aria-label': mnt.t('ccdm.app.ut.key') });

@@ -42,6 +42,8 @@
  * message; the app keeps working without autosave.
  */
 
+import { whenText } from './when-text.js';
+
 export const FORMAT = 1;
 export const DB_NAME = 'cadcraft-autosave';
 export const DB_VERSION = 1;
@@ -643,21 +645,6 @@ export class AutosaveDoc {
 }
 
 // ------------------------------------------------------------------ the dialog
-
-/** "5 minutes ago" / "yesterday at 9:41 AM"-style text in the page's language. */
-export function whenText(t, now = Date.now(), locale) {
-  const diff = Math.round((t - now) / 1000);
-  const abs = Math.abs(diff);
-  try {
-    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-    if (abs < 45) return rtf.format(0, 'second');
-    if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
-    if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour');
-    return new Date(t).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  } catch {
-    return new Date(t).toLocaleString();
-  }
-}
 
 export function sizeText(n, locale) {
   const u = n < 1024 ? ['byte', n] : n < 1048576 ? ['kilobyte', n / 1024] : n < 1073741824 ? ['megabyte', n / 1048576] : ['gigabyte', n / 1073741824];

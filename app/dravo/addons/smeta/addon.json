@@ -1,0 +1,10 @@
+{
+  "note": "Dravo Smeta as one add-on package: the cost estimate of the building in Dravo BIM. The quantities are the BIM engine's; the prices, the norms, the terms and what links the model to the price list are the user's own library, edited here. Its routes (/api/bim/cost/*) are Dravo BIM's, so it needs that add-on; without this folder Dravo and Dravo BIM start without it. estimate.js: the reckoning without a page (what is missing, numbers, a file's rows into the list, the report).",
+  "id": "smeta",
+  "title": "Dravo Smeta",
+  "version": "1.0.0",
+  "provides": ["smeta"],
+  "requires": ["core", "viewbar", "bim"],
+  "css": ["smeta.css"],
+  "scripts": [{ "src": "smeta.js" }]
+}

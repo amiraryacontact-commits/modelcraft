@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Dravo Factory's panel (factory.js): where its parts stand; how a panel looks is said in dravo/panels.css, the tokens in dravo/ui.css */
+.dv-fc {
+  position: fixed; top: max(92px, calc(var(--dv-bar-bottom, 84px) + 8px)); right: 12px; width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - max(92px, calc(var(--dv-bar-bottom, 84px) + 8px)) - 112px);
+  z-index: 37; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  background: var(--dvu-surface); color: var(--dvu-text); border: 1px solid var(--dvu-line); border-radius: var(--dvu-r-lg); box-shadow: var(--dvu-shadow);
+}
+.dv-fc[hidden] { display: none; }
+.dv-fc *, .dv-fc *::before { box-sizing: border-box; }
+.dv-fc button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 4px 7px; cursor: pointer;
+  border: 1px solid var(--dvu-line); border-radius: var(--dvu-r); background: transparent; color: inherit; font: inherit;
+}
+.dv-fc button:hover { background: var(--dvu-hover); }
+.dv-fc button:disabled { opacity: .4; cursor: default; }
+.dv-fc button:focus-visible, .dv-fc summary:focus-visible { outline: 2px solid var(--dvu-ring); outline-offset: 1px; }
+.dv-fc button.is-primary { background: var(--dvu-accent); border-color: var(--dvu-accent); color: var(--dvu-on-accent); font-weight: 550; }
+.dv-fc button.is-primary:hover { background: var(--sg-accent-hover); }
+.dv-fc button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dv-fc .ti { font-size: 16px; }
+.dv-fc-head { display: flex; align-items: center; }
+.dv-fc-title { display: inline-flex; align-items: center; }
+.dv-fc-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* it is being built: a thin line under the head, the scene stays in sight */
+.dv-fc-bar { flex: none; height: 2px; margin-bottom: -2px; z-index: 1; background: linear-gradient(90deg, transparent, var(--dvu-accent), transparent) 0 0 / 40% 100% no-repeat; animation: dv-fc-bar 1s linear infinite; }
+@keyframes dv-fc-bar { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+@media (prefers-reduced-motion: reduce) { .dv-fc-bar { animation: none; background: var(--dvu-accent); } }
+.dv-fc-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+
+/* what to make */
+.dv-fc-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dv-fc .dv-fc-tiles button { flex-direction: column; gap: 5px; min-height: 58px; padding: 8px 2px; font-size: 11px; line-height: 1.15; }
+.dv-fc-tiles .ti { font-size: 20px; }
+.dv-fc-link, .dv-fc-note { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--dvu-accent-soft); font-size: 11.5px; }
+.dv-fc-note { padding: 10px; background: var(--sg-field); color: var(--dvu-muted); line-height: 1.5; }
+.dv-fc-note button { flex: none; }
+.dv-fc-link > span { flex: 1; min-width: 0; }
+.dv-fc .dv-fc-link button { width: 26px; min-height: 26px; padding: 0; border-color: transparent; }
+
+/* pictures: the thing alone, on a quiet light ground in both themes */
+.dv-fc-pic { display: block; background: #d8d5cf center / contain no-repeat; background-origin: content-box; border-radius: 7px; }
+.dv-fc-hero { margin: 0; }
+.dv-fc-pic.is-hero { height: 168px; padding: 12px; border-radius: 10px; }
+.dv-fc-shelf { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.dv-fc-shelf.is-wide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dv-fc .dv-fc-shelf button { flex-direction: column; justify-content: flex-start; gap: 5px; padding: 3px 3px 6px; font-size: 11px; line-height: 1.2; }
+.dv-fc-shelf .dv-fc-pic { width: 100%; height: 82px; padding: 5px; }
+.dv-fc-shelf.is-wide .dv-fc-pic { height: 70px; }
+.dv-fc-shelf button > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow-wrap: anywhere; }
+
+/* a part: its name and what it is now, folded */
+.dv-fc-part > summary { display: flex; align-items: center; gap: 10px; min-height: 24px; cursor: pointer; list-style: none; }
+.dv-fc-part > summary::-webkit-details-marker, .dv-fc-sw > summary::-webkit-details-marker { display: none; }
+.dv-fc-part > summary > b { flex: none; font: inherit; }
+.dv-fc-part > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-weight: 450; font-size: 11.5px; color: var(--dvu-muted); }
+.dv-fc-part > summary::after { content: ''; flex: none; width: 6px; height: 6px; margin: -3px 3px 0 0; border: solid var(--dvu-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.dv-fc-part[open] > summary::after { margin-top: 3px; transform: rotate(225deg); }
+.dv-fc-in { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; }
+.dv-fc-field { display: flex; flex-direction: column; gap: 6px; }
+.dv-fc-field > select { width: 100%; }
+.dv-fc-l, .dv-fc-rl > span, .dv-fc-line > span, .dv-fc-sw > summary > span { color: var(--dvu-muted); font-size: 11.5px; }
+.dv-fc-grid { display: grid; }
+.dv-fc-grid.is-one { grid-template-columns: 1fr; }
+.dv-fc-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dv-fc-line > span { flex: 1; min-width: 0; }
+.dv-fc-line > select { flex: none; width: 56%; }
+.dv-fc-range { display: flex; flex-direction: column; gap: 4px; }
+.dv-fc-rl { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dv-fc-num { display: flex; align-items: center; gap: 5px; }
+.dv-fc-num em { width: 18px; font-style: normal; font-size: 11px; color: var(--dvu-muted); }
+.dv-panel.dv-panel .dv-fc-num input { width: 62px; height: 26px; padding: 0 7px; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.dv-fc-num input::-webkit-inner-spin-button { display: none; }
+.dv-fc-range > input { width: 100%; margin: 0; }
+.dv-fc-chk { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; cursor: pointer; }
+
+/* materials */
+.dv-fc-sw > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; list-style: none; }
+.dv-fc-sw > summary > span { flex: 1; }
+.dv-fc-sw > summary > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 450; }
+.dv-fc-chip { flex: none; display: block; width: 24px; height: 24px; border-radius: 7px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent); }
+.dv-fc-chip.is-none { background: linear-gradient(135deg, transparent 47%, var(--dvu-muted) 47% 53%, transparent 53%); }
+.dv-fc-sw > :not(summary) { margin-top: 8px; }
+.dv-fc-sw > .dv-fc-l { display: block; }
+.dv-fc-dots { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 6px; }
+.dv-fc .dv-fc-dots button { min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; aspect-ratio: 1; }
+.dv-fc-dots .dv-fc-chip { width: 100%; height: 100%; border-radius: 8px; }
+.dv-fc-dots button.is-on { outline: 2px solid var(--dvu-accent); outline-offset: 2px; }
+
+/* a kitchen's cabinets */
+.dv-fc-seg { display: flex; }
+.dv-fc .dv-fc-seg button { flex: 1; }
+.dv-fc-mods { display: flex; flex-direction: column; gap: 4px; }
+.dv-fc-mod { display: grid; grid-template-columns: minmax(0, 1fr) 66px 24px 24px 24px; gap: 3px; align-items: center; }
+.dv-panel.dv-panel .dv-fc-mod select { width: 100%; text-overflow: ellipsis; height: 30px; padding-left: 8px; }
+.dv-fc .dv-fc-mod button { min-height: 30px; padding: 0; border-color: transparent; color: var(--dvu-muted); }
+
+/* its size and price, and what to do with it */
+.dv-fc-foot { flex: none; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--dvu-line); }
+.dv-fc-sum { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.dv-fc-what, .dv-fc-price { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dv-fc-what { flex: 1; }
+.dv-fc-sum b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-fc-sum span { font-size: 11.5px; color: var(--dvu-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-fc-price { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.dv-fc-acts { display: flex; gap: 6px; }
+.dv-fc .dv-fc-acts button { flex: none; min-height: 32px; padding: 0 12px; }
+.dv-fc .dv-fc-acts button:first-child { flex: 1; }

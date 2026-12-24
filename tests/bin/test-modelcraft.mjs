@@ -311,9 +311,9 @@ section('orbit about the cursor, orbit/pan speeds, Shift pans mid-orbit, rectang
   const lastFace = () => { const fs = [...m2.root.faces.values()]; return fs[fs.length - 1]; };
   T2.set('rect');
   click([0, 0, 0]);
-  ok(T2.key('ArrowUp') && T2.lock?.kind === 'axis-z', 'Rectangle: Up after the first click locks (blue)');
+  ok(T2.key('ArrowUp') && T2.planeSel?.kind === 'axis-z', 'Rectangle: Up after the first click locks (blue)');
   move([3, 2, 0]);
-  ok(T2.tool.wh && close(Math.abs(T2.tool.wh[0]), 3, 1e-6) && close(Math.abs(T2.tool.wh[1]), 2, 1e-6) && /blue plane/.test(T2.tool.lockText()), `Up keeps a rectangle on the level (blue) plane, two dimensions, not a line (${T2.tool.wh})`);
+  ok(T2.tool.wh && close(Math.abs(T2.tool.wh[0]), 3, 1e-6) && close(Math.abs(T2.tool.wh[1]), 2, 1e-6) && /blue plane|facing blue/.test(T2.tool.lockText()), `Up keeps a rectangle on the level (blue) plane, two dimensions, not a line (${T2.tool.wh})`);
   click([3, 2, 0]);
   ok(m2.root.faces.size === 1 && close(faceArea(m2.root, lastFace()), 6, 1e-6), 'and clicking makes the 3 × 2 face');
   cam.eye = [-8, -12, 9];   // (the plane x = 6 seen at an angle, not edge-on)
@@ -2758,7 +2758,9 @@ section('components that stretch or repeat their parts (0.4 M26)');
   const CA = await import(path.join(APP, 'comp-attrs.js'));
   model.change('a', (m) => { m.def(rail.id).attrs = CA.cleanAttrs({ list: [{ name: 'length', kind: 'length', text: '4 m', axis: 'x' }], units: 'm' }); });
   const r6 = model.change('s', (m) => DY.stretchDef(m, m.def(rail.id), [6, 0.05, 1.0], 'Railing'));
-  ok(r6.dyn.values.length === '6 m' && close(model.bbox(r6).max[0] - model.bbox(r6).min[0], 6, 1e-9), 'with a size attribute, stretching sets the attribute');
+  // the value is written in the model's own unit ("6000 mm" in a mm model, "6 m" where 6 m has no exact ft-in text): read it back
+  const U6 = await import(path.join(APP, 'units.js'));
+  ok(close(U6.parseLength(r6.dyn.values.length, model.units), 6, 1e-9) && close(model.bbox(r6).max[0] - model.bbox(r6).min[0], 6, 1e-9), `with a size attribute, stretching sets the attribute (${r6.dyn.values.length})`);
 }
 
 section('view cube with this build\'s camera');

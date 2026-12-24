@@ -204,7 +204,7 @@ export async function run({ ok, close, section, APP }) {
   section('mesh: definitions in the kernel');
   {
     const md = new M.Model();
-    const d = md.root;
+    let d = md.root;
     M.addPolygon(d, M.rectPts([0, 0, 0], [1, 0, 0], [0, 1, 0], 2, 3));
     const fid = [...d.faces.keys()][0];
     M.pushPull(d, fid, 4);
@@ -267,6 +267,7 @@ export async function run({ ok, close, section, APP }) {
     try { new M.Model().load(broken); } catch (e) { msg = e.message; }
     ok(/mesh is wrong/.test(msg), 'a broken mesh in a file is refused: ' + msg);
     // copy and paste a placement of the mesh
+    d = md.root;   // the edit that threw put the model back with new definition objects
     const clip = md.copyClip([], [{ t: 'i', id: iid }]);
     ok(clip && clip.defs.some((x) => x.kind === 'mesh' && x.mesh.fi), 'copy: the clipboard holds the mesh as data');
     const pasted = md.change('paste', () => md.pasteClip([], JSON.parse(JSON.stringify(clip)), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 20, 0, 1]));
